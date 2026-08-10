@@ -135,6 +135,7 @@ CREATE TABLE vault (
   kdf_iterations            INTEGER NOT NULL,
   auth_hash                 BLOB    NOT NULL,
   auth_salt                 BLOB    NOT NULL,
+  recovery_auth_hash        BLOB    NOT NULL,
   wrapped_dek_pw            BLOB    NOT NULL,
   wrapped_dek_pw_iv         BLOB    NOT NULL,
   recovery_salt             BLOB    NOT NULL,
@@ -234,6 +235,7 @@ Only `records` grows. Phases 2–5 add values to `type`, not tables.
 |---|---|
 | `POST /api/setup` | First run only. Creates the vault row. 409 once claimed. |
 | `POST /api/login` | Body carries `authToken`. Sets session cookie, returns wrapped DEK + salts. |
+| | **The recovery code is simply a second password.** Setup derives a second auth token from it, stored as `recovery_auth_hash`; login accepts either and reports `unlockedVia`. This avoids a separate unauthenticated recovery endpoint, and means the recovery path reuses the login path that is already tested. |
 | `POST /api/logout` | Revokes this session. |
 | `POST /api/password` | Re-wraps the DEK. Body carries new `authToken` + new wrapped DEK. |
 | `GET  /api/sync?since=<ms>` | Rows with `updated_at > since`, paginated. |
