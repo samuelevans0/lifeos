@@ -3,6 +3,7 @@ node_modules/
 .dev.vars
 .wrangler/
 *.png
+!docs/screenshots/*.png
 public/_worker.js
 public/app.js
 public/sw.js

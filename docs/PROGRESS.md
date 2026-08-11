@@ -623,3 +623,90 @@
 - Full suite: `npx vitest run` -- 184 passed (183 prior + 1 new; no
   regressions elsewhere).
 - Commit: `e0f66f2` (cover habits not yet created in debrief composer)
+
+## Task 12: Build pipeline and app shell
+
+- The first task that produces something the owner can look at: the chrome
+  around the not-yet-built cards, and the esbuild pipeline that produces the
+  three shipped bundles.
+- **Font**: Space Grotesk Bold (700), self-hosted at `public/fonts/display.woff2`.
+  Downloaded from Google Fonts' `css2` API (`family=Space+Grotesk:wght@700`),
+  Latin subset, version **v22**:
+  `https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj4PVnskPMA.woff2`.
+  The CSS API URL is only a build-time fetch source, never shipped -- the
+  app's own CSS and HTML reference nothing but the local `/fonts/display.woff2`
+  path, and the CSP has no exception for `fonts.gstatic.com`. Verified the
+  downloaded file's first four bytes are the ASCII string `wOF2` (`77 6f 46
+  32`) before using it, per the brief's requirement. 12,840 bytes. SIL OFL
+  licensed, matching the choice already recorded in the ClaudeBrain project
+  hub before this task started.
+- `client/ui/shell.js`, `public/index.html`, `public/app.css` written
+  verbatim from the task brief -- Console tokens, the greeting as the one
+  loud element, a `--cards`-driven grid, and a disabled-by-default dock.
+- `client/sw.js`: two-line stub per the brief, replaced in Task 19.
+- `client/main.js` (not given verbatim -- the brief only fixed `shell.js`,
+  `index.html`, `app.css`): boots straight to `renderShell` with two
+  placeholder cards (`habits`, `tasks` -- ids chosen to match the real
+  mounts Tasks 14/15 will swap in) and a five-tile dock (**Notes, Calendar,
+  Temp Mail, Timer, Settings**, per the Canva layout sketch recorded in the
+  ClaudeBrain project hub). Every tile ships `enabled: false` in this task:
+  Settings is the one tile that becomes real within Phase 1 (Task 16 wires
+  it), but nothing has a destination yet as of Task 12, so `onNavigate`
+  would fire at a screen that doesn't exist if any tile were enabled early.
+  Each placeholder card renders 24 dummy rows so the card chrome and the
+  internal scroll are both visible in the screenshot, not just asserted from
+  the CSS.
+- `scripts/shot.mjs`: authenticated screenshot driver, adapted from
+  `../Undercut/scripts/shot.mjs`'s proven pattern (POST setup, fall back to
+  login on 409, extract `set-cookie`, send an `origin` header so the
+  cross-origin write guard doesn't 403 it) with one SamuelOS-specific change
+  -- the password never reaches the server. The script derives an
+  `authToken` client-side via `deriveAuthToken` (PBKDF2) from
+  `client/core/crypto.js`, imported directly since Node 24 provides
+  `globalThis.crypto`. **Uses `kdfIterations: 1000`** for the setup call
+  (the real client will use 600,000 -- Task 13); this vault only ever gates
+  local screenshot runs, so there's no reason to pay production's PBKDF2
+  cost on every invocation. A second invocation (e.g. the mobile shot after
+  the desktop one) gets a 409 on `/api/setup` and falls back to `/api/login`
+  after reading the real salt/iterations back from `/api/kdf`, exactly like
+  production login will. Accepts a hash route (`argv[2]`) and output path
+  (`argv[3]`), plus optional `--width=`/`--height=` (default 1440x900).
+  `puppeteer` resolves from the parent `Websites/node_modules` by normal
+  upward module resolution -- not added to `package.json`.
+- **Local D1 gotcha**: `wrangler dev`'s local D1 file starts with no schema
+  applied (`vitest`'s Workers-pool tests apply `schema.sql` themselves per
+  run, but that's a separate in-memory instance). First `/api/setup` call
+  against a fresh `wrangler dev` 500'd with `no such table: vault` until
+  running `npx wrangler d1 execute samuelos-db --local --file=schema.sql`
+  once. Needed again after deleting `.wrangler/state`.
+- **`.gitignore` had a blanket `*.png`** that would have silently dropped
+  the screenshots this and every remaining task in the plan needs to commit.
+  Added `!docs/screenshots/*.png` immediately after it -- ad hoc screenshots
+  elsewhere stay ignored, the intentional verification artifacts don't.
+- Build: `npm run build` produces `public/_worker.js` (12.3kb),
+  `public/app.js` (3.2kb), `public/sw.js` (95b). All three gitignored
+  (generated, never edited directly).
+- Full suite: `npx vitest run` -- 184 passed, unchanged from Task 11 (this
+  task ships no unit tests -- verification is by screenshot, per the brief).
+- **Screenshot verification**, both against `npx wrangler dev --port 8787`:
+  - Desktop (1440x900, `docs/screenshots/shell-desktop.png`): two cards
+    (Habits, Tasks) fill the width side by side, each showing its dummy rows
+    clipped by the card boundary. Confirmed programmatically, not just by
+    eye: `document.documentElement.scrollHeight === clientHeight ===
+    window.innerHeight === 900` (no page-level scroll) while
+    `.card-body.scrollHeight (997) > .card-body.clientHeight (647)` (the
+    card itself does scroll). `document.fonts` reports `{family:
+    "SamuelOS Display", weight: "700", status: "loaded"}`, and the
+    `.greeting` element's computed `font-family` resolves to
+    `"SamuelOS Display", ...` -- the font actually loaded, this isn't the
+    fallback sans (letterforms are visibly Space Grotesk's, not the system
+    UI font).
+  - Mobile (390x844, `docs/screenshots/shell-mobile.png`): single column,
+    only the Habits card visible above the fold, dock pinned at the
+    viewport bottom. Confirmed programmatically that the pin holds during
+    scroll, not just in the first frame: `getComputedStyle(dock).position
+    === "sticky"`, and the dock's `getBoundingClientRect().bottom` stayed
+    at the viewport edge (844 before scrolling, 843.5 after scrolling
+    1400px) rather than scrolling away with the content.
+- Both verification scripts (`scripts/_verify-tmp*.mjs`) were scratch files,
+  deleted after use -- not part of the commit.

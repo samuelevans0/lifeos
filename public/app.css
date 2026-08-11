@@ -1,0 +1,95 @@
+:root {
+  --bg: #101312; --panel: #181c1a; --line: #2a302c;
+  --ink: #d6dbd2; --dim: #7d857c;
+  --ok: #8fd460; --bad: #ff6b57; --warn: #ffb454;
+  --accent: #7fd4c1;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --dock-h: 4.5rem;
+}
+
+@font-face {
+  font-family: "SamuelOS Display";
+  src: url("/fonts/display.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+
+.greeting {
+  font-family: "SamuelOS Display", var(--sans);
+  font-weight: 700;
+  font-size: clamp(2rem, 6vw, 4.5rem);
+  letter-spacing: -0.02em;
+  padding: clamp(1rem, 3vh, 2.5rem) 1.25rem 0.75rem;
+  text-align: center;
+}
+
+.grid {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0 0.75rem 0.75rem;
+  min-height: 0;
+  grid-template-columns: repeat(var(--cards, 2), minmax(0, 1fr));
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+}
+
+.card > h2 {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--dim);
+  padding: 0.85rem 1rem 0.6rem;
+}
+
+/* Cards scroll internally; the page itself never scrolls on desktop. */
+.card-body { overflow-y: auto; padding: 0 1rem 1rem; min-height: 0; }
+
+.dock {
+  height: var(--dock-h);
+  border-top: 2px solid var(--ink);
+  display: flex; gap: 0.75rem;
+  align-items: center; justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tile {
+  width: 2.75rem; height: 2.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.tile:disabled { opacity: 0.35; cursor: default; }
+.tile:not(:disabled):hover { border-color: var(--accent); }
+
+@media (max-width: 860px) {
+  /* Mobile: one column, the page scrolls, the dock stays pinned. */
+  #root { height: auto; min-height: 100dvh; }
+  .grid { grid-template-columns: 1fr; }
+  .card { min-height: 60vh; }
+  .card-body { overflow-y: visible; }
+  .dock { position: sticky; bottom: 0; background: var(--bg); }
+}
