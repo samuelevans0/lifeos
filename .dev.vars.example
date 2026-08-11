@@ -1,0 +1,9 @@
+# Copy to .dev.vars (gitignored) and fill in real values for local `wrangler dev`.
+# In production these are set as Cloudflare Pages secrets, never committed.
+
+SESSION_SECRET=change-me-session-secret
+TICK_SECRET=change-me-tick-secret
+PUBLIC_ORIGIN=http://localhost:8788
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=mailto:you@example.com
