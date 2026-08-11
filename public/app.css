@@ -93,3 +93,91 @@ body {
   .card-body { overflow-y: visible; }
   .dock { position: sticky; bottom: 0; background: var(--bg); }
 }
+
+/* Login / first-run setup gate. Extends the same panel/mono-label language
+   as .card and .card > h2 rather than inventing a second visual system for
+   one screen. */
+.auth {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.auth-panel {
+  width: min(23rem, 100%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 1.75rem;
+}
+
+.auth-kicker {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--dim);
+  margin-bottom: 0.75rem;
+}
+
+.auth-heading {
+  font-family: "SamuelOS Display", var(--sans);
+  font-weight: 700;
+  font-size: 2rem;
+  letter-spacing: -0.01em;
+  margin-bottom: 0.5rem;
+}
+
+.auth-hint {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--dim);
+  margin-bottom: 1.5rem;
+}
+
+.auth-form { display: grid; }
+
+.auth-label {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  margin-top: 1rem;
+}
+.auth-label:first-child { margin-top: 0; }
+
+.auth-input {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  padding: 0.6rem 0.7rem;
+  margin-top: 0.35rem;
+}
+.auth-input:focus { outline: none; border-color: var(--accent); }
+
+.auth-submit {
+  margin-top: 1.5rem;
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: 0.35rem;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 0.7rem;
+  cursor: pointer;
+}
+.auth-submit:hover { opacity: 0.9; }
+.auth-submit:disabled { opacity: 0.5; cursor: default; }
+
+.auth-error {
+  margin-top: 0.85rem;
+  font-size: 0.8rem;
+  color: var(--bad);
+  min-height: 1em;
+}

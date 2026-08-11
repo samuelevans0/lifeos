@@ -711,3 +711,137 @@
 - Both verification scripts (`scripts/_verify-tmp*.mjs`) were scratch files,
   deleted after use -- not part of the commit.
 - Commit: `9ebf616` (app shell with greeting header, column grid and dock)
+
+## Task 13: First-run setup and login
+
+- The screen standing between a stranger with the URL and the owner's data.
+  Two files: `client/core/auth.js` (network + PBKDF2 derivation, no DOM) and
+  `client/ui/login.js` (the screen, no PBKDF2 details), wired into
+  `client/main.js`.
+- `client/core/auth.js` -- copied verbatim from the task brief, five exports:
+  `checkSetup(fetchImpl)` (`GET /api/kdf`), `setupVault(password, fetchImpl)`,
+  `login(password, fetchImpl)`, `changePassword(current, next, fetchImpl)`,
+  `logout(fetchImpl)`, plus the private-ish `deviceId()` helper (dynamic
+  `import("./idb.js")`, stores a `crypto.randomUUID()` under `meta.deviceId`
+  so it survives reloads). All four network actions throw
+  `new Error("wrong-password")` on a 401/403 (`postJson`'s single shared
+  status check). `setupVault` generates its own 16-byte `kdfSalt` via
+  `randomBytes`/`toHex` and always sends `kdfIterations: 600000`. `login`
+  fetches the salt **and** iteration count fresh from `/api/kdf` on every
+  call rather than hardcoding either -- the brief's two named risks (a stale
+  salt or a hardcoded iteration count would both permanently 401 a correct
+  password with no client-side fix short of a rebuild). `changePassword`
+  never sends a `kdfSalt` at all -- only `currentAuthToken`/`newAuthToken` --
+  so the server-side `kdf_salt` is structurally never touched by a password
+  change; only `password_salt` rotates (`src/db/vault.js`, Task 7), which is
+  why no other device is locked out by the change.
+- `client/ui/login.js` -- `mountLogin(el, { onAuthenticated, fetchImpl })`.
+  Calls `checkSetup(fetchImpl)` once to decide which of two forms to render:
+  first-run (`setup: false` -- password + confirm, "Create vault") or login
+  (`setup: true` -- password only, "Unlock", "Welcome back"). First-run
+  blocks submission client-side for a password under 12 characters or a
+  confirm mismatch, showing an inline `.auth-error` message without calling
+  the network at all. A `wrong-password` rejection from `login()`/
+  `setupVault()` shows "Wrong password." on the same still-mounted screen;
+  any other rejection (e.g. `checkSetup` itself failing, or a non-2xx from
+  the server) shows a generic "could not reach the server" message. Success
+  calls `onAuthenticated()` and does nothing else -- `main.js` owns the
+  screen swap. No inline `style="..."` attributes or `on*=""` handlers
+  anywhere -- every element is styled via a class name resolved in
+  `public/app.css`, every handler wired with `addEventListener` -- required
+  by the CSP (`style-src 'self'`, no `unsafe-inline`).
+- `public/app.css` -- new `.auth`/`.auth-panel`/`.auth-kicker`/
+  `.auth-heading`/`.auth-hint`/`.auth-form`/`.auth-label`/`.auth-input`/
+  `.auth-submit`/`.auth-error` rules, extending the same panel/mono-label
+  visual language `.card`/`.card > h2` already established (Task 12) rather
+  than inventing a second design system for one screen: same `--panel`/
+  `--line` bordered box, same uppercase-tracked mono kicker/labels, the
+  "SamuelOS Display" bold face for the heading (same face as the greeting),
+  `--accent` for the focused input border and the submit button. No emoji,
+  no pill buttons, no centered marketing-hero copy -- a small bordered panel
+  is the correct, expected shape for a password gate, not a hero cliché.
+- `client/main.js` wiring: every page load now starts on `mountLoginScreen()`
+  rather than `renderShell()` directly. **Judgment call**: the session
+  cookie is `HttpOnly` (`src/lib/session.js`), so client JS has no cheap way
+  to know it is still valid without a round trip, and nothing in Task 13's
+  interfaces adds a "check session" endpoint -- so this build always opens
+  on the login gate and swaps to the shell only once `mountLogin`'s
+  `onAuthenticated` actually fires in that page load (proven by the E2E
+  check below: a page reload after a successful login re-shows "Welcome
+  back", it does not silently resume the shell). An alternative -- probing
+  `GET /api/sessions` (session-gated, Task 7, otherwise unused this early)
+  as a "is the 90-day cookie still valid" check to skip login on a return
+  visit -- was considered and deliberately not built, to avoid depending on
+  an endpoint outside this task's stated interfaces; flagged as a possible
+  follow-up. `apiFetch`/401-interception plumbing was drafted and then
+  deliberately **not** kept: no post-login authenticated call exists
+  anywhere in `main.js` yet for a 401 to occur on (Tasks 14+ add the first
+  ones with the real Habits/Tasks/Settings mounts), so wiring it now would
+  have been untestable, unexercised dead code. The one live case of "a 401
+  returns to login without wiping local data" in this task's actual scope is
+  the wrong-password path on the login form itself -- verified end to end
+  below (stays on the same screen, shows an inline error, touches no
+  IndexedDB store).
+- Tests: `npx vitest run --project client auth` -- 9 passed, matching the
+  brief's eight enumerated behaviours one-for-one plus one addition. All run
+  against a real in-memory fake server (`tests/client/auth.test.js`) that
+  tracks one vault row and actually verifies the PBKDF2 output via
+  `deriveAuthToken` -- not canned responses -- mirroring `src/db/vault.js`'s
+  401-on-login-mismatch / 403-on-wrong-current-password / 409-on-double-setup
+  shape.
+  - `setupVault` (2): generates a 32-hex-char (16-byte) `kdfSalt` and sends
+    `kdfIterations: 600000`; never sends the raw password (asserted against
+    the actual serialized `init.body` string, not a parsed/reconstructed
+    object -- the brief's single most important assertion).
+  - `login` (4): derives the same token as `setupVault` for the same
+    password (round trip); throws `wrong-password` for an incorrect one;
+    fetches the salt from `/api/kdf` rather than assuming one (a salt
+    `setupVault` itself would never generate is planted directly into the
+    fake vault, and the test also asserts a real `GET /api/kdf` call
+    happened); uses the server's stated iteration count, not a hardcoded one
+    (a vault planted with `kdfIterations: 4242` -- deliberately neither
+    600000 nor a typical test constant -- still logs in successfully).
+  - `changePassword` (3, one beyond the brief's eight): sends both tokens as
+    64-hex-char values that differ from each other; never sends either raw
+    password (checked against the serialized body of both the `/api/setup`
+    and `/api/password` calls); **addition**, justified by the self-review
+    checklist's explicit "password change reuses kdf_salt" requirement --
+    derives both tokens against the salt `setupVault` actually received back
+    from the server, asserts `passwordBody.kdfSalt` is `undefined` (no salt
+    field sent at all), and proves it end to end by logging in with the new
+    password afterward against the unrotated salt.
+- Full suite: `npx vitest run` -- 193 passed (184 prior + 9 new; no
+  regressions elsewhere).
+- Build: `npm run build` still succeeds; `public/app.js` grew from 3.2kb to
+  11.3kb (the new `login.js`/`auth.js`/`crypto.js` bundled in). Gitignored,
+  not committed, same as every prior task.
+- **Runtime verification beyond the test suite**, against
+  `npx wrangler dev --port 8787` with puppeteer (three scratch scripts,
+  deleted after use, same convention as Task 12's `_verify-tmp*.mjs`):
+  - First-run form (`{ setup: false }` forced via request interception,
+    without touching the real local D1 vault row which was already claimed
+    by an earlier task's screenshot run): renders exactly two `.auth-input`
+    fields, heading "First run", submit label "Create vault". Both
+    client-side validation paths fired live in a real browser: a 5-character
+    password produced "Password must be at least 12 characters." with no
+    network call, and a 23-character password with a non-matching confirm
+    produced "Passwords do not match."
+  - End to end against the real dev worker (real vault, real password, no
+    interception): submitting the wrong password showed "Wrong password.",
+    stayed on the login screen, and `document.cookie` read back empty (the
+    session cookie is `HttpOnly` -- confirms no session leaked to JS and
+    none was created). Submitting the correct password mounted the real
+    shell (`.greeting` present, `.auth-panel` gone, 2 `.card` elements).
+    Reloading the page afterward re-showed "Welcome back" rather than
+    silently resuming the shell -- the documented judgment call (no session
+    probe) behaving as designed, not as an accidental bug.
+- **Screenshot** (`docs/screenshots/login.png`, 1440x900): the returning-user
+  login form against the local dev vault that was already set up by an
+  earlier task's screenshot run -- "SamuelOS · Vault" kicker, "Welcome back"
+  heading in the Space Grotesk display face, "Enter your password to
+  continue." hint, a focused password field with the accent-teal focus ring,
+  "Unlock" button. Captured with a small pre-auth variant of
+  `scripts/shot.mjs` (`scripts/_shot-login-tmp.mjs`, deleted after use) since
+  the real `shot.mjs` always authenticates first and this screenshot needed
+  to show the actual gate, not the shell -- it skips the setup/login POSTs
+  entirely and just navigates unauthenticated to `/`.
