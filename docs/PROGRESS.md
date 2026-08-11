@@ -406,3 +406,5 @@
   new: 4 intra-batch duplicate-id cases, 1 `limit=0` case).
 - Full suite: `npx vitest run` — 144 passed (139 prior + 5 new; no
   regressions elsewhere).
+- Commit: `34c5ff8` (fold intra-batch duplicate ids in sync, honor limit=0,
+  fix D1-cap wording)
