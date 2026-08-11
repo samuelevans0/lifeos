@@ -85,10 +85,38 @@ describe("sectionTasks", () => {
 
   it("places each task in exactly one section", () => {
     const tasks = [
-      t("a", { due: "2026-08-01" }), t("b", { due: TODAY }),
-      t("c", { scheduled: TODAY }), t("d", { scheduled: "2026-09-01" }), t("e"),
+      t("a", { due: "2026-08-01" }), // overdue
+      t("b", { due: TODAY }),         // dueToday
+      t("c", { scheduled: TODAY }),   // scheduledToday
+      t("d", { scheduled: "2026-09-01" }), // scheduled
+      t("e"),                         // projects
     ];
     const out = sectionTasks(tasks, TODAY);
+
+    // Count how many times each task id appears across all sections.
+    // Catches both duplication and dropping.
+    const taskIdCounts = {};
+    const taskToSection = {};
+    for (const [sectionName, section] of Object.entries(out)) {
+      for (const task of section) {
+        taskIdCounts[task.id] = (taskIdCounts[task.id] || 0) + 1;
+        taskToSection[task.id] = sectionName;
+      }
+    }
+
+    // Every input task must appear exactly once.
+    for (const task of tasks) {
+      expect(taskIdCounts[task.id]).toBe(1);
+    }
+
+    // Assert each task lands in the correct section.
+    expect(taskToSection["a"]).toBe("overdue");
+    expect(taskToSection["b"]).toBe("dueToday");
+    expect(taskToSection["c"]).toBe("scheduledToday");
+    expect(taskToSection["d"]).toBe("scheduled");
+    expect(taskToSection["e"]).toBe("projects");
+
+    // Total count verification (redundant but harmless).
     const total = out.overdue.length + out.dueToday.length + out.scheduledToday.length
       + out.scheduled.length + out.projects.length;
     expect(total).toBe(5);

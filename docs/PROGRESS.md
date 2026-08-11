@@ -153,4 +153,4 @@
   - Sorting (2): overdue oldest first, scheduled soonest first.
   - Exactly one section per task (1).
 - Full client suite: 84 passed (21 civil + 25 repeat + 24 streak + 14 sort-tasks + 4 server).
-- Commit: `<hash>` (five-section task ordering)
+- Commit: `ce3234c` (five-section task ordering)
