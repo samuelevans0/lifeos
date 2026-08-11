@@ -349,3 +349,4 @@
   true or both false for a tie).
 - Full suite: `npx vitest run` — 139 passed (122 prior + 17 new; no
   regressions elsewhere).
+- Commit: `1dc8ed8` (record sync with server-side LWW and D1 chunking)
