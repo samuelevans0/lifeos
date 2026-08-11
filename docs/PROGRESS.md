@@ -599,3 +599,4 @@
     against the format ever growing a new, longer part.
 - Full suite: `npx vitest run` -- 183 passed (172 prior + 11 new; no
   regressions elsewhere).
+- Commit: `b6fd6f5` (server-side debrief composer)
