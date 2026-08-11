@@ -5,12 +5,28 @@ export function greetingFor(hour) {
   return "GN";
 }
 
-export function renderShell({ root, name, cards, dock, onNavigate, now = new Date() }) {
+export function renderShell({ root, name, cards, dock, onNavigate, now = new Date(), offline = false }) {
   root.textContent = "";
 
   const header = document.createElement("header");
   header.className = "greeting";
   header.textContent = `${greetingFor(now.getHours())}, ${name}`;
+
+  // A quiet indicator, not a gate: `#root`'s grid-template-rows is exactly
+  // `auto 1fr auto` for exactly three direct children (header/grid/dock),
+  // so this lives *inside* the auto-sized header row rather than as a
+  // fourth root-level sibling, which would silently misalign every row
+  // below it. Added by Task 13's follow-up fix -- see docs/PROGRESS.md --
+  // for the case where the boot-time session probe can't reach the server
+  // at all: local-first data is still usable offline, so the shell mounts
+  // anyway rather than gating behind a login form whose submission
+  // couldn't succeed either.
+  if (offline) {
+    const notice = document.createElement("p");
+    notice.className = "offline-banner";
+    notice.textContent = "Offline · showing cached data";
+    header.append(notice);
+  }
 
   const grid = document.createElement("main");
   grid.className = "grid";

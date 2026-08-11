@@ -36,6 +36,15 @@ body {
   text-align: center;
 }
 
+.offline-banner {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--warn);
+  margin-top: 0.5rem;
+}
+
 .grid {
   display: grid;
   gap: 0.75rem;

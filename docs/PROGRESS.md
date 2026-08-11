@@ -846,3 +846,95 @@
   to show the actual gate, not the shell -- it skips the setup/login POSTs
   entirely and just navigates unauthenticated to `/`.
 - Commit: `6be0fbc` (first-run setup and login)
+
+### Review fix
+
+- **The login gate appeared on every page load even with a valid session
+  cookie** (Important, product-requirement miss) -- the owner's stated
+  requirement is "password lock, but stay signed in via cookies," so the
+  90-day session cookie (`src/lib/session.js`) was supposed to make repeat
+  visits skip the password prompt. As first built, `main.js` always mounted
+  `mountLoginScreen()` with no session check at all, so the cookie bought
+  nothing -- flagged as a concern in the original submission, sent back
+  before review rather than after.
+- **Fix**: `client/core/auth.js` gets one new export, `checkSession
+  (fetchImpl)`, which probes `GET /api/sessions` (session-gated since Task
+  7, otherwise only consumed by the future Settings screen) purely as an
+  "is the cookie still good" check -- `/api/kdf` carries no auth signal, and
+  the cookie itself is `HttpOnly` (unreadable from JS either way, so there
+  is no cheaper client-side check). Returns one of three strings, not a
+  boolean:
+  - `"authenticated"` (200) -- `client/main.js`'s `boot()` skips the login
+    screen entirely and mounts the shell directly.
+  - `"unauthenticated"` (401) -- mounts the login screen, as before.
+  - `"offline"` (the fetch itself throws -- no network) -- **deliberately
+    not folded into "unauthenticated."** The local-first store still holds
+    the owner's data, and gating it behind a login form whose submission
+    cannot possibly succeed (no network to send it over) is the wrong
+    failure mode for a local-first app. `boot()` mounts the shell anyway,
+    passing `offline: true` through to `renderShell` (`client/ui/shell.js`,
+    new optional parameter, default `false`), which appends a small
+    `.offline-banner` ("Offline · showing cached data", `--warn` colored,
+    mono, inside the existing `.greeting` header) rather than a new
+    root-level element -- `#root`'s `grid-template-rows: auto 1fr auto` is
+    sized for exactly three direct children, so a fourth sibling would have
+    silently misaligned the header/grid/dock rows; the banner lives inside
+    the already-auto-sized header row instead.
+  - Neither the `"offline"` nor the `"unauthenticated"` branch touches
+    IndexedDB -- confirmed by code inspection (`checkSession` only calls
+    `fetchImpl`) and, for the offline branch specifically, by an
+    instrumented `indexedDB.open` probe during a live boot: zero calls
+    recorded (see verification below).
+- **The debatable branch, decided**: a thrown probe request (offline) mounts
+  the shell with an indicator rather than showing the login form. The
+  alternative -- treating "can't reach the server" the same as "not
+  authenticated" -- would block access to data that is already sitting in
+  IndexedDB for a failure the login form couldn't fix anyway (its own
+  submission would hit the same network problem). Chose usability of
+  already-cached local-first data over a stricter "always demand the
+  password when in doubt" reading, consistent with the app's local-first
+  design principle (IndexedDB is the source of truth, spec's own framing).
+- Tests: `npx vitest run --project client auth` -- 12 passed (9 prior + 3
+  new), added in TDD order (RED: `checkSession is not a function` against
+  all three new tests; GREEN after implementing it):
+  - `"authenticated"` on a 200 from `/api/sessions`, asserting the exact
+    call (`fetchImpl` called with `"/api/sessions"`).
+  - `"unauthenticated"` on a 401.
+  - `"offline"`, not `"unauthenticated"`, when the probe throws a
+    `TypeError` -- the same offline/error distinction `sync.js`'s
+    `runOnce()` already draws (Task 10), applied here to the boot path.
+- Full suite: `npx vitest run` -- 196 passed (193 prior + 3 new; no
+  regressions elsewhere).
+- Build: `npm run build` still succeeds; `public/app.js` grew from 11.3kb to
+  11.9kb.
+- **Runtime verification**, against `npx wrangler dev --port 8787` with
+  puppeteer, three isolated browser contexts in one scratch script
+  (`scripts/_verify-session-probe-tmp.mjs`, deleted after use) so cookies
+  from one scenario couldn't leak into the next (an early version of the
+  script reused one browser context across scenarios and produced a false
+  pass on scenario 2 for exactly that reason -- caught and fixed before
+  trusting the result):
+  - **Authenticated** (a real session cookie obtained via `/api/login`,
+    set on a fresh context): `{"hasAuthPanel":false,"hasGreeting":true,
+    "hasOfflineBanner":false,"cardCount":2}` -- shell mounted directly, no
+    login screen ever rendered.
+  - **Unauthenticated** (fresh context, no cookie):
+    `{"hasAuthPanel":true,"heading":"Welcome back"}` -- login screen shown,
+    unchanged from before this fix.
+  - **Offline** (fresh context, `/api/sessions` request aborted via
+    Puppeteer request interception, `indexedDB.open` instrumented before
+    navigation): `{"hasAuthPanel":false,"hasGreeting":true,
+    "offlineBannerText":"Offline · showing cached data","cardCount":2}`
+    with **zero** recorded `indexedDB.open` calls during the entire boot --
+    the shell mounted, the banner showed, and local data was structurally
+    untouched.
+- **Screenshot**: `docs/screenshots/login.png` not re-captured -- the
+  unauthenticated/no-cookie path (what the screenshot shows) is byte-for-
+  byte the same code path as before this fix, confirmed by the
+  "unauthenticated" runtime check above matching the screenshot's prior
+  "Welcome back" state exactly.
+- `wrangler dev`/`workerd` processes from both this fix and the prior
+  session were left running on port 8787 (a respawning-child quirk of this
+  stack outlasted individual `Stop-Process` calls); fully cleared this time
+  via `taskkill /F /T` on both root process trees, confirmed by re-checking
+  `Get-NetTCPConnection -LocalPort 8787` returned empty.

@@ -51,6 +51,28 @@ export async function logout(fetchImpl = fetch) {
   return postJson(fetchImpl, "/api/logout", {});
 }
 
+// The product requirement is "password lock, but stay signed in via
+// cookies" -- the session cookie is good for 90 days
+// (src/lib/session.js), so a fresh page load must not force the password
+// prompt while it's still valid. checkSetup()/`/api/kdf` carries no auth
+// signal, and the cookie is HttpOnly (unreadable from JS either way), so
+// this probes GET /api/sessions -- session-gated since Task 7, otherwise
+// only consumed by the Settings screen -- purely to answer "is the cookie
+// still good." Three outcomes, not two: a thrown request (offline, DNS
+// failure) is deliberately not folded into "unauthenticated" -- the
+// local-first store is still usable without the network, and showing a
+// login form whose submission cannot succeed would be the wrong failure
+// mode for a local-first app.
+export async function checkSession(fetchImpl = fetch) {
+  let res;
+  try {
+    res = await fetchImpl("/api/sessions");
+  } catch {
+    return "offline";
+  }
+  return res.ok ? "authenticated" : "unauthenticated";
+}
+
 export async function deviceId() {
   const { openDb, get, put } = await import("./idb.js");
   const db = await openDb();

@@ -3,6 +3,7 @@
 // the screen standing between a stranger with the URL and the owner's data.
 // Tasks 14 and 15 replace the placeholder cards with the real Habits and
 // Tasks mounts, and Task 16 wires the Settings dock tile.
+import { checkSession } from "./core/auth.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
 
@@ -71,23 +72,41 @@ function onNavigate(id) {
 
 const root = document.getElementById("root");
 
-function mountShell() {
-  renderShell({ root, name: NAME, cards: CARDS, dock: DOCK, onNavigate });
+function mountShell(offline = false) {
+  renderShell({ root, name: NAME, cards: CARDS, dock: DOCK, onNavigate, offline });
 }
 
 function mountLoginScreen() {
-  mountLogin(root, { onAuthenticated: mountShell, fetchImpl: fetch });
+  mountLogin(root, { onAuthenticated: () => mountShell(false), fetchImpl: fetch });
 }
 
-// Every page load starts here: there is no cheap client-side way to know
-// whether the (HttpOnly) session cookie is still valid without a round
-// trip, so the app always opens on the login gate and only swaps to the
-// shell once mountLogin's onAuthenticated fires -- i.e. once setupVault()
-// or login() has actually created a session this page load. A 401 mid-use
-// (the session dying while the shell is open) is the other half of the
-// brief's "return to login" requirement; there is no such call in main.js
-// yet to wire it to -- Tasks 14+ add the first authenticated calls once
-// the real Habits/Tasks/Settings mounts land, and should route a 401
-// there back through mountLoginScreen() the same way, without touching
-// IndexedDB.
-mountLoginScreen();
+// Product requirement: "password lock, but stay signed in via cookies." The
+// session cookie is good for 90 days, so a fresh page load must not force
+// the password prompt while it's still valid -- checkSession() probes
+// GET /api/sessions (session-gated since Task 7) to find out:
+//   "authenticated"   -- a valid session cookie is present; skip the login
+//                        screen entirely and go straight to the shell.
+//   "unauthenticated" -- no session (401); show the login gate.
+//   "offline"         -- the probe request itself failed (no network). Not
+//                        the same as "unauthenticated": the local-first
+//                        store still holds the owner's data, and a login
+//                        form whose submission can't succeed either would
+//                        gate off data that's already there for no reason.
+//                        Mounts the shell with a quiet offline indicator
+//                        instead of a form. Neither branch touches
+//                        IndexedDB.
+// A 401 mid-use (the session dying while the shell is open) is the other
+// half of the brief's "return to login" requirement; there is no such call
+// in main.js yet to wire it to -- Tasks 14+ add the first authenticated
+// calls once the real Habits/Tasks/Settings mounts land, and should route a
+// 401 there back through mountLoginScreen() the same way.
+async function boot() {
+  const state = await checkSession(fetch);
+  if (state === "unauthenticated") {
+    mountLoginScreen();
+    return;
+  }
+  mountShell(state === "offline");
+}
+
+boot();

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { deriveAuthToken } from "../../client/core/crypto.js";
-import { setupVault, login, changePassword } from "../../client/core/auth.js";
+import { setupVault, login, changePassword, checkSession } from "../../client/core/auth.js";
 
 // A tiny in-memory server that actually verifies the PBKDF2 output the way
 // src/db/vault.js does -- not a canned-response stub. It tracks one vault
@@ -196,5 +196,37 @@ describe("changePassword", () => {
     // still succeeds against the unrotated kdf_salt -- no other device would
     // be locked out by this change.
     await expect(login(newPassword, fetchImpl)).resolves.toEqual({ ok: true });
+  });
+});
+
+// Follow-up fix, post-review: the product requirement is "password lock, but
+// stay signed in via cookies," so a fresh page load must not force the
+// password prompt when the 90-day session cookie is still valid. `/api/kdf`
+// carries no auth signal and the cookie is HttpOnly (unreadable from JS), so
+// `checkSession` probes `GET /api/sessions` (session-gated since Task 7)
+// purely as a "is the cookie still good" check. Three outcomes, not two: a
+// thrown request (offline) must not collapse into "unauthenticated" -- the
+// local-first store is still usable without the network, and gating behind
+// a login form whose submission cannot succeed serves no one.
+describe("checkSession", () => {
+  it('reports "authenticated" on a 200 from /api/sessions -- boot must skip the login screen', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ sessions: [] }) }));
+
+    await expect(checkSession(fetchImpl)).resolves.toBe("authenticated");
+    expect(fetchImpl).toHaveBeenCalledWith("/api/sessions");
+  });
+
+  it('reports "unauthenticated" on a 401 from /api/sessions -- boot must show the login screen', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "unauthorized" }) }));
+
+    await expect(checkSession(fetchImpl)).resolves.toBe("unauthenticated");
+  });
+
+  it('reports "offline" (not "unauthenticated") when the probe throws', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+
+    await expect(checkSession(fetchImpl)).resolves.toBe("offline");
   });
 });
