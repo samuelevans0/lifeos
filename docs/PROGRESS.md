@@ -154,3 +154,60 @@
   - Exactly one section per task (1).
 - Full client suite: 84 passed (21 civil + 25 repeat + 24 streak + 14 sort-tasks + 4 server).
 - Commit: `ce3234c` (five-section task ordering)
+
+## Task 6: The crypto layer
+
+- `client/core/crypto.js`: The E2E key hierarchy root. Every task, habit and
+  note downstream is encrypted with the key this module derives. Zero
+  runtime dependencies — native WebCrypto (`crypto.subtle`) only.
+- **The password is not the encryption key.** A random 256-bit data key
+  (DEK) is generated once via `generateDek()` and encrypts every record.
+  The DEK is stored *wrapped* (AES-GCM) under a key derived from the
+  password (`kekFrom`). Changing the password re-wraps the DEK — it never
+  re-encrypts a single record. (Sibling project Crossposter has the
+  opposite, broken construction; this module deliberately avoids it.)
+- Key hierarchy: `deriveMasterKey(password, saltKdf, iterations)` (PBKDF2-
+  SHA256, iteration count supplied by the caller — 600,000 in production,
+  not hardcoded here) → `deriveSubkey(masterKeyBytes, info)` (HKDF-SHA256)
+  splits the master key into two **independent** subkeys via distinct
+  `info` strings: `"samuelos:auth"` (sent to the server at login, via
+  `authTokenFrom`) and `"samuelos:wrap"` (used locally only, via
+  `kekFrom`, never leaves the client). The server can never derive the
+  wrapping key from what it's handed at login.
+- `wrapDek`/`unwrapDek` (AES-GCM around the KEK) and `encryptRecord`/
+  `decryptRecord` (AES-GCM around the DEK, JSON in/out) both go through a
+  private `seal`/`open` pair that generates a **fresh random IV per call**
+  — GCM IV reuse is catastrophic, so this is not exposed for callers to
+  get wrong.
+- `importDek(dekBytes, extractable=false)` defaults to non-extractable:
+  Task 19's service worker holds this key in IndexedDB to decrypt the
+  morning debrief, and non-extractable means injected script can use the
+  key but can never read its raw bytes back out.
+- `makeVerifier`/`checkVerifier`: encrypts a fixed constant under the DEK;
+  checking with the wrong key fails the GCM auth tag (caught, returns
+  `false`) rather than throwing, distinguishing "wrong password" from
+  "corrupted data" at the unlock screen.
+- `generateRecoveryCode()`: 24 chars of Crockford base32 (32-char alphabet,
+  excludes I, L, O, U — characters people mistranscribe from a printed
+  code), grouped `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`. 256 mod 32 = 0, so the
+  byte-to-alphabet mapping introduces no bias.
+- `toHex`/`fromHex`/`toB64`/`fromB64`: byte/string encoding helpers used
+  throughout.
+- Tests: `npx vitest run --project client crypto` — 21 passed.
+  - Encoding (2): hex and base64 round-trip.
+  - Key derivation (5): deterministic for same password+salt, differs for
+    different password, differs for different salt, auth/wrap subkeys are
+    provably distinct, auth token is 64 hex chars.
+  - Data key wrapping (4): round-trips through the password path, fails to
+    unwrap with the wrong key, **password change re-wraps the same DEK
+    unchanged** (the core design property), recovery-code path wraps too.
+  - Record encryption (4): round-trips an object, fresh IV per call
+    (different ciphertext for identical plaintext), rejects tampered
+    ciphertext, survives unicode.
+  - Non-extractable import (1): `crypto.subtle.exportKey("raw", key)`
+    rejects.
+  - Verifier (2): accepts right key, rejects wrong key without throwing.
+  - Recovery code (3): 24 chars / six groups of four, excludes I/L/O/U
+    over 50 draws, differs every call.
+- Full suite: `npx vitest run` — 109 passed (84 prior + 21 + 4 server
+  already counted above — no regressions).
