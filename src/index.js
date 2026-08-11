@@ -8,6 +8,7 @@ import {
   handleRevokeAll,
   handlePassword,
 } from "./api/auth.js";
+import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -32,6 +33,8 @@ async function route(request, env, ctx) {
   if (path === "/api/sessions" && request.method === "GET") return handleSessions(request, env);
   if (path === "/api/sessions/revoke-all" && request.method === "POST") return handleRevokeAll(request, env);
   if (path === "/api/password" && request.method === "POST") return handlePassword(request, env);
+  if (path === "/api/sync" && request.method === "GET") return handleSyncPull(request, env);
+  if (path === "/api/sync" && request.method === "POST") return handleSyncPush(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 

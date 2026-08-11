@@ -294,3 +294,58 @@
 - Full suite: `npx vitest run` — 122 passed (118 prior + 4 new; no
   regressions elsewhere).
 - Commit: `a25be19` (origin-check setup, CSRF test coverage, salt param naming)
+
+## Task 8: Records and the sync API
+
+- The server half of local-first sync: a dumb pipe that stores and returns
+  whole `records` rows and never looks inside `body` (spec §2.3a). Exactly
+  one module in the whole server is ever allowed to read inside a body, and
+  it doesn't exist yet (`src/debrief.js`, Task 11).
+- `shared/merge.js`: `incomingWins(incoming, stored)` — the **one** copy of
+  the last-write-wins rule, imported by `src/db/records.js` now and by
+  `client/core/store.js` later (Task 9), so the two bundles cannot drift.
+  Newer `updated_at` wins; an exact tie goes to the **lower** `device_id`,
+  so two devices converge on the same answer without talking to each other.
+- `src/db/records.js`: `since(db, sinceMs, limit)` — rows with
+  `updated_at > sinceMs`, ordered `(updated_at, id)`, paginated by fetching
+  `limit + 1` and slicing to detect `more`. `upsertMany(db, rows)` —
+  `INSERT ... ON CONFLICT DO UPDATE`, applying `incomingWins` per row against
+  a batched existing-row lookup, and reporting rejected rows as
+  `{ id, updated_at }` of the winner. `validateRow(row)` — checks shape only
+  (`id`/`type` non-empty strings, `updated_at` finite, `device_id` string,
+  `body` string); **never parses `body`**. `CHUNK = 90` bounds every
+  `WHERE id IN (...)` lookup and every `db.batch()` call, because D1 binds
+  at most 100 parameters per statement — local SQLite does not enforce this,
+  so nothing here can be "simplified" away without silently breaking in
+  production.
+- `src/api/sync.js`: `handleSyncPull` (`GET /api/sync?since=&limit=`, capped
+  at `MAX_LIMIT = 500`) and `handleSyncPush` (`POST /api/sync`) — both
+  session-gated via `requireSession` first; the push route additionally
+  origin-checks via `checkOrigin` before touching the body. Every row in the
+  batch is validated in a loop **before** `upsertMany` is called, so one bad
+  row 400s the whole request with nothing written — proven by a test that
+  sends one valid row alongside one missing a field and confirms neither
+  landed.
+- Wired into `src/index.js`: `GET /api/sync` and `POST /api/sync`, exact
+  path + method match, same pattern as every other route.
+- Tests: `npx vitest run --project server sync` — 13 passed: session gate
+  (401 on GET and on POST, as two separate tests), store-and-read-back with
+  body intact, `since` exclusivity (row at the exact watermark excluded, one
+  ms earlier included), tombstone round-trip (`deleted: 1`), newer write
+  applied, older write rejected with `{ id, updated_at }` of the winner,
+  exact-timestamp tie resolved to the lower `device_id` (incoming `dev-a`
+  beats stored `dev-b`), a 250-row batch (proves the `CHUNK` guard actually
+  fires — D1's real 100-parameter ceiling would reject an unchunked
+  `IN (...)` of that size), pagination (120 rows at `limit=100`: first page
+  100 rows `more:true`, second page 20 rows `more:false`), 400 on a row
+  missing a field with proof the valid row alongside it also didn't land,
+  403 on a cross-origin POST with proof nothing was stored, and the pinning
+  test for the whole task: a row whose `body` is the literal string
+  `not valid json at all` round-trips through `GET /api/sync` verbatim with
+  a 200 — the sync layer never parses it.
+- `npx vitest run --project client merge` — 4 passed: nothing stored wins,
+  newer timestamp wins, an exact tie goes to the lower `device_id`, and
+  symmetry (`incomingWins(a, b)` and `incomingWins(b, a)` are never both
+  true or both false for a tie).
+- Full suite: `npx vitest run` — 139 passed (122 prior + 17 new; no
+  regressions elsewhere).
