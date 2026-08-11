@@ -465,3 +465,76 @@
 - Full suite: `npx vitest run` -- 158 passed (144 prior + 14 new; no
   regressions elsewhere).
 - Commit: `8d018e7` (local-first store with durable outbox)
+
+## Task 10: The sync engine
+
+- `client/core/sync.js`: reconciles IndexedDB with the server. Consumes the
+  Task 9 store's `outbox`/`clearOutbox`/`applyRemote`/`meta`/`setMeta` and the
+  Task 8 `GET`/`POST /api/sync` contract. Single export: `createSync({ store,
+  fetchImpl, onStatus, batchSize })` → `{ push, pull, runOnce, start, stop }`
+  -- nothing else on the returned object.
+  - `push()`: reads the whole outbox, chunks it into `batchSize`-row `POST
+    /api/sync` requests (sequential, not parallel), and clears each batch's
+    ids from the outbox once its request succeeds. It clears **applied and
+    rejected ids alike** -- a rejection means the server already holds a
+    newer version, so retrying that row can only lose again. It clears
+    strictly by request success (`res.ok`), never by inspecting which ids
+    the server listed as applied vs. rejected, so a rejected id is cleared
+    by the same code path as an applied one, not a special case bolted on.
+    A thrown request (network drop, non-2xx) propagates and leaves that and
+    every later batch's rows queued for the next attempt. An empty outbox
+    never touches the network.
+  - `pull()`: reads the cursor from `store.meta("cursor")`, defaulting to 0
+    on a first run, and pages `GET /api/sync?since=&limit=` until the server
+    reports `more: false`. The cursor advances **only on a non-empty page**
+    (`body.rows.length > 0`), to the last row's `updated_at`; an empty page
+    -- even one a server incorrectly marks `more: true` -- neither advances
+    the cursor nor keeps looping, so a bug on the server side can't hang the
+    client or silently skip rows.
+  - `runOnce()`: `push()` then `pull()`, reporting status via `onStatus`.
+    Guarded by a `running` flag so a second call while one is in flight is a
+    no-op rather than a race -- covered by a direct test (see below), not
+    just code inspection. Catches `push`/`pull` failures once at this level:
+    a thrown `TypeError` (what `fetch` throws when the network is gone,
+    e.g. offline or DNS failure) maps to `"offline"`; anything else (a
+    thrown `Error` from a non-2xx response, or any other failure) maps to
+    `"error"`. Conflating the two would show "error" for a subway tunnel,
+    which is a lie the owner would learn to ignore.
+  - `start(intervalMs)`: stops any existing timer, starts a new
+    `setInterval(runOnce, intervalMs)`, and **returns the first `runOnce()`
+    call** rather than only scheduling future ones -- so a caller awaiting
+    `start()` observes the outcome of the immediate first sync, not just a
+    timer handle. `stop()` clears the interval.
+- Tests: `npx vitest run --project client sync` -- 14 passed. Real
+  `createStore` + `fake-indexeddb` throughout (same pattern as
+  `store.test.js`); only `fetchImpl` is faked, via a `vi.fn()` keyed on
+  `"METHOD /path"` (query string stripped from the key since pull's cursor
+  varies it call to call; pagination and offline/error routes use a
+  function route instead of a fixed response).
+  - push (5): sends the outbox and clears what the server applied, verified
+    against the captured request body, not just outbox-emptiness; clears a
+    rejected row too (queues "keep" and "lose", server reports "lose"
+    rejected, both gone from the outbox after); a thrown request leaves the
+    outbox exactly as it was; an empty outbox never calls `fetchImpl`; 250
+    queued rows chunk into three `batchSize: 100` requests (`[100, 100,
+    50]` row counts asserted per request), outbox empty after.
+  - pull (4): cursor advances to the newest row seen; pagination is
+    followed across two pages until `more: false`, with both pages' rows
+    landing via `applyRemote` and the cursor ending at the last page's last
+    row; a first run with no stored cursor requests `since=0`; an empty
+    page (deliberately paired with a server-side `more: true` to prove the
+    empty-page guard wins) leaves a preset cursor untouched and does not
+    loop.
+  - status (3): a thrown `TypeError` reports `"offline"`, never `"error"`;
+    a 500 reports `"error"`; a clean empty-page round trip ends `"idle"`.
+    Each asserts the full `onStatus` call sequence (`["syncing", ...]`), not
+    just the final value.
+  - Two additional tests beyond the brief's twelve, added to give the
+    self-review checklist's concurrency and `start()` claims real evidence
+    instead of an eyeballed read of the code: a second `runOnce()` fired
+    while the first is still awaiting a gated `fetchImpl` is a no-op (one
+    `fetchImpl` call, one `"syncing"`→`"idle"` cycle, not two); `start()`'s
+    return value is a `Promise` whose resolution reflects the completed
+    first run.
+- Full suite: `npx vitest run` -- 172 passed (158 prior + 14 new; no
+  regressions elsewhere).
