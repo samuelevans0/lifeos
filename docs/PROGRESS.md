@@ -540,3 +540,62 @@
   regressions elsewhere).
 - Commit: `fa84321` (sync engine with pagination, chunked push and honest
   offline status)
+
+## Task 11: The server-side debrief composer
+
+- `src/debrief.js`: composes the text of the 9 AM notification -- "3 overdue
+  · 2 due today · 4 habits left" -- that Task 18 will send and Task 19's
+  service worker will display. **The single documented exception to "`body`
+  is opaque to the server"** (spec §2.3a): a header comment says so, and
+  every `JSON.parse` of a record body lives inside this one file. Verified:
+  `JSON.parse` appears in `src/` in exactly two places -- here, and
+  `src/lib/http.js` (which parses the request envelope, not a body).
+- Single export: `composeDebrief(db, { now, timezone, dayBoundary })`. Does
+  not reimplement any sectioning/streak/date logic server-side -- imports
+  `sectionTasks` from `client/core/sort-tasks.js`, `isComplete`/`isPaused`
+  from `client/core/streak.js`, and `todayCivil` from `client/core/civil.js`
+  verbatim, so the notification can never disagree with what the dashboard
+  shows. esbuild's `build:worker` step bundles these into the Worker; the
+  Workers test pool resolves the same relative imports directly, exactly as
+  `src/db/records.js` already does for `shared/merge.js` (Task 8).
+  - Private `loadByType(db, type)` helper: `SELECT id, body FROM records
+    WHERE type = ? AND deleted = 0`, then `JSON.parse`s each row's body,
+    attaching `id: row.id`. A row whose body fails to parse is `console`-free
+    dropped in a `try/catch` -- one malformed record must not silently kill
+    the morning push for every other row.
+  - `today` is computed fresh from `{ now, timezone, dayBoundary }` on every
+    call via `todayCivil` -- nothing is cached from a stored snapshot, so the
+    same unread task correctly reclassifies from "scheduled" to "due today"
+    a day later with zero data changes.
+  - Habits left = not archived, `createdOn <= today`, not paused (`isPaused`
+    against `habit_pause` rows for that habit or `"ALL"`), and not already
+    `isComplete` for today's `habit_entry` (if any).
+  - Body text: `"N overdue"`, `"N due today"`, `"N scheduled"` (today's
+    scheduled-not-due items), `"N habit(s) left"` -- only non-zero parts are
+    included, joined with `" · "`, and the whole string is capped at
+    `MAX_BODY = 120` via `.slice`. **Returns `null` when every part is
+    zero** -- Task 18 checks for `null` and sends nothing; the owner is not
+    woken at 9 AM to be told there is nothing to do.
+- Tests: `npx vitest run --project server debrief` -- 11 passed, matching the
+  brief's enumerated behaviours one-for-one: counts overdue/due-today/habits
+  outstanding, pluralises habits ("2 habits left"), computes against the
+  *current* day rather than a stored snapshot (same task, same data, reads
+  as "due today" one calendar day later), excludes completed tasks, excludes
+  deleted (tombstoned) records, excludes archived habits, excludes paused
+  habits from the outstanding count, respects the configured timezone (same
+  instant, UTC vs. `Etc/GMT+12` twelve hours apart -- different civil day,
+  different body), returns `null` when nothing is outstanding, survives a
+  malformed record body (`"{{{"`) without throwing while the rest of the
+  batch still composes, and never returns a body over 120 characters.
+  - The 120-char test seeds 50 rows per category (overdue/due-today/
+    scheduled/habits, two-digit counts) and asserts `body.length <= 120` as
+    an invariant. It does **not** force the `.slice` to actually fire:
+    `composeDebrief`'s body is built purely from counts, not titles or
+    names, so with at most four parts the string is short by construction
+    (even four four-digit counts land around 65 characters) -- forcing a
+    genuine overflow would require a category count around 10^18, which
+    obviously can't be seeded. The cap is defended structurally (`MAX_BODY`
+    + `.slice`) and this test pins the invariant as a regression guard
+    against the format ever growing a new, longer part.
+- Full suite: `npx vitest run` -- 183 passed (172 prior + 11 new; no
+  regressions elsewhere).
