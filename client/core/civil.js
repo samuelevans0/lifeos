@@ -2,8 +2,6 @@
 // and nothing outside this module may do calendar arithmetic. Keeping Date
 // confined here is what keeps DST out of the streak and repeat engines.
 
-const DAY_MS = 86400000;
-
 function toParts(iso) {
   return [Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), Number(iso.slice(8, 10))];
 }
@@ -41,7 +39,7 @@ function fromEpochDay(z) {
   const mp = Math.floor((5 * doy + 2) / 153);
   const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
   const m = mp + (mp < 10 ? 3 : -9);
-  return `${pad(m <= 2 ? y + 1 : y).padStart(4, "0")}-${pad(m)}-${pad(d)}`;
+  return `${String(m <= 2 ? y + 1 : y).padStart(4, "0")}-${pad(m)}-${pad(d)}`;
 }
 
 export function addDays(iso, n) {
