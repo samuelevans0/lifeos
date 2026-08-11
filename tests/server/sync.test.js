@@ -130,7 +130,13 @@ describe("sync", () => {
     expect(data.rows[0].body).toBe('{"v":"a"}');
   });
 
-  it("a 250-row batch succeeds (proves the D1 100-parameter IN-clause ceiling is chunked)", async () => {
+  // This exercises the CHUNK-bounded batch path end-to-end for a batch large
+  // enough to exceed D1's real 100-parameter ceiling if sent as one
+  // unchunked IN-clause / INSERT batch. It does NOT prove chunking is
+  // necessary: the local D1 shim used by these tests does not enforce that
+  // cap, so this test would stay green even with CHUNK removed. The cap is
+  // real only in production; see the comment on CHUNK in src/db/records.js.
+  it("a 250-row batch succeeds (exercises the CHUNK-bounded batch path)", async () => {
     const rows = Array.from({ length: 250 }, (_, i) => row(`r${i}`, 1000 + i));
     const res = await push(cookie, rows);
 
@@ -185,5 +191,76 @@ describe("sync", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.rows[0].body).toBe("not valid json at all");
+  });
+
+  it("honors an explicit limit=0 instead of silently defaulting to 200", async () => {
+    await push(cookie, [row("r1", 1000)]);
+
+    const data = await (await pull(cookie, "since=0&limit=0")).json();
+    expect(data.rows).toHaveLength(0);
+    expect(data.more).toBe(true);
+  });
+
+  // Review finding: fetchExisting runs ONCE against the pre-batch stored
+  // rows, so two rows sharing an id in the same POST body were previously
+  // never compared against EACH OTHER -- only each against the same stale
+  // snapshot. Both could pass incomingWins independently, and db.batch()
+  // would then apply them in array order, so whichever was simply LAST in
+  // the array silently won regardless of updated_at. These four tests pin
+  // the fix: batch-mates sharing an id must be folded down to one winner
+  // by the same incomingWins rule the DB path uses, independent of order.
+  describe("intra-batch duplicate ids", () => {
+    it("keeps the newer value when the older row comes LAST in the batch", async () => {
+      // This is the exact shape that broke: [newer, older]. The old
+      // db.batch()-order bug would have let the older, later array entry
+      // win and silently persist.
+      const res = await push(cookie, [
+        row("r1", 200, { body: '{"v":"new"}' }),
+        row("r1", 100, { body: '{"v":"old"}' }),
+      ]);
+      expect(res.status).toBe(200);
+
+      const data = await (await pull(cookie)).json();
+      expect(data.rows).toHaveLength(1);
+      expect(data.rows[0].updated_at).toBe(200);
+      expect(data.rows[0].body).toBe('{"v":"new"}');
+    });
+
+    it("keeps the newer value when the older row comes FIRST in the batch (order-independence)", async () => {
+      const res = await push(cookie, [
+        row("r1", 100, { body: '{"v":"old"}' }),
+        row("r1", 200, { body: '{"v":"new"}' }),
+      ]);
+      expect(res.status).toBe(200);
+
+      const data = await (await pull(cookie)).json();
+      expect(data.rows).toHaveLength(1);
+      expect(data.rows[0].updated_at).toBe(200);
+      expect(data.rows[0].body).toBe('{"v":"new"}');
+    });
+
+    it("resolves an exact updated_at tie between two batch-mates by the lower device_id, same as the DB path", async () => {
+      const res = await push(cookie, [
+        row("r1", 1000, { device_id: "dev-b", body: '{"v":"b"}' }),
+        row("r1", 1000, { device_id: "dev-a", body: '{"v":"a"}' }),
+      ]);
+      expect(res.status).toBe(200);
+
+      const data = await (await pull(cookie)).json();
+      expect(data.rows).toHaveLength(1);
+      expect(data.rows[0].device_id).toBe("dev-a");
+      expect(data.rows[0].body).toBe('{"v":"a"}');
+    });
+
+    it("reports the discarded batch-mate in rejected, same shape as a DB loser", async () => {
+      const res = await push(cookie, [
+        row("r1", 100, { body: '{"v":"old"}' }),
+        row("r1", 200, { body: '{"v":"new"}' }),
+      ]);
+
+      const applyResult = await res.json();
+      expect(applyResult.applied).toBe(1);
+      expect(applyResult.rejected).toEqual([{ id: "r1", updated_at: 200 }]);
+    });
   });
 });

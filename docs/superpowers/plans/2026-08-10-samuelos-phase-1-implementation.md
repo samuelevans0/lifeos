@@ -3336,5 +3336,5 @@ Before declaring Phase 1 complete, all of these must be true and evidenced:
 - [ ] Password change verified to leave every record body untouched.
 - [ ] Backup exported, store wiped, backup imported, data identical.
 - [ ] A real 9 AM push received on the iPhone with correct counts.
-- [ ] **`grep -rn "json_extract\|JSON.parse" src/` returns hits only in `src/debrief.js`** — the body-is-opaque rule holds, and a future E2E retrofit stays cheap.
+- [ ] **`grep -rn "json_extract\|JSON.parse" src/` returns hits only in `src/debrief.js` and `src/lib/http.js`** — the body-is-opaque rule holds, and a future E2E retrofit stays cheap. `http.js`'s hit is `readJson` parsing the request *envelope* (the `{ rows: [...] }` wrapper) to reach the rows; the rows' `body` fields stay strings and are never parsed. Any third file appearing here is a spec violation.
 - [ ] `docs/PROGRESS.md` current; no bracketed placeholders anywhere.

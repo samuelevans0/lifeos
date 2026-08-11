@@ -334,9 +334,13 @@
   ms earlier included), tombstone round-trip (`deleted: 1`), newer write
   applied, older write rejected with `{ id, updated_at }` of the winner,
   exact-timestamp tie resolved to the lower `device_id` (incoming `dev-a`
-  beats stored `dev-b`), a 250-row batch (proves the `CHUNK` guard actually
-  fires — D1's real 100-parameter ceiling would reject an unchunked
-  `IN (...)` of that size), pagination (120 rows at `limit=100`: first page
+  beats stored `dev-b`), a 250-row batch that exercises the `CHUNK`-bounded
+  path end-to-end for a batch large enough to exceed D1's real
+  100-parameter ceiling if sent unchunked — note this test cannot prove the
+  chunking is *necessary*, only that the chunked path works, because the
+  local D1 shim these tests run against does not enforce that ceiling and
+  would pass just as green without `CHUNK` (see the comment on `CHUNK` in
+  `src/db/records.js`), pagination (120 rows at `limit=100`: first page
   100 rows `more:true`, second page 20 rows `more:false`), 400 on a row
   missing a field with proof the valid row alongside it also didn't land,
   403 on a cross-origin POST with proof nothing was stored, and the pinning
@@ -350,3 +354,55 @@
 - Full suite: `npx vitest run` — 139 passed (122 prior + 17 new; no
   regressions elsewhere).
 - Commit: `1dc8ed8` (record sync with server-side LWW and D1 chunking)
+
+### Review fixes
+
+- **Intra-batch duplicate ids let array position beat `updated_at`**
+  (Important) — `upsertMany`'s existing-row lookup (`fetchExisting`) ran
+  once, before the row loop, against the pre-batch snapshot. Two rows
+  sharing an `id` in the *same* `POST` body were therefore each compared
+  only against that stale snapshot, never against each other: both could
+  pass `incomingWins` independently, both became statements, and
+  `db.batch()` applied them in array order — so for
+  `[{id:"a", updated_at:200}, {id:"a", updated_at:100}]` with nothing
+  previously stored, the second (older) statement silently won, and
+  `rejected` stayed empty. Trusting "the client can't send duplicate ids"
+  was the wrong foundation: `POST /api/sync` is session-gated but otherwise
+  takes an arbitrary `rows` array, and the outbox's `keyPath: "id"`
+  assumption belongs to one client design (Task 9, not yet built), not to
+  this endpoint, which is the sole cross-device LWW authority. Fixed by
+  folding duplicate ids down to a single winner **before** the DB lookup,
+  using the same `incomingWins` rule as the DB comparison (no second copy
+  of the tiebreak), and reporting each discarded batch-mate in `rejected`
+  with the same `{ id, updated_at }` shape as a DB loser, so the client
+  drops those outbox entries too. Change stayed local to `upsertMany`.
+  Verified the fix is load-bearing, not tautological: reverted it, confirmed
+  the two most diagnostic new tests failed for the right reason (`100` won
+  instead of `200`; `applied: 2` instead of `1`), then restored it.
+  Covering tests (`tests/server/sync.test.js`, `intra-batch duplicate ids`):
+  older-last-in-batch persists the newer value (the exact bug shape),
+  older-first also persists the newer value (proves order-independence),
+  an exact tie between two batch-mates resolves to the lower `device_id`
+  consistent with the DB path, and the discarded batch-mate appears in
+  `rejected`.
+- **`limit=0` silently became `200`** (Minor) — `Number(...) || 200` can't
+  distinguish an absent `limit` param from an explicit `limit=0`, since `0`
+  is falsy either way. Fixed by checking `searchParams.get("limit") === null`
+  first (absent → default `200`) before falling back to `Number.isFinite`
+  on a present value (invalid/non-numeric → default `200`; valid → clamp to
+  `>= 0`). Covering test: `limit=0` now returns zero rows with `more: true`.
+- **Contradictory D1-parameter-cap wording** (Minor) — the original prose
+  here and in the task report both said local SQLite doesn't enforce the
+  100-parameter cap *and* that the 250-row test "proves" `CHUNK` fires,
+  which can't both be true. Corrected above: the 250-row test proves the
+  chunked path works end-to-end, not that chunking is necessary — the local
+  D1 shim accepts over-limit statements silently, so that test would stay
+  green with `CHUNK` deleted. Strengthened the comment on `CHUNK` in
+  `src/db/records.js` to say this plainly (a green suite is not evidence
+  `CHUNK` is safe to remove) and softened the 250-row test's title/added a
+  comment in `tests/server/sync.test.js` making the same distinction, so a
+  future reader can't rely on either as proof the cap is real.
+- Tests: `npx vitest run --project server sync` — 18 passed (13 prior + 5
+  new: 4 intra-batch duplicate-id cases, 1 `limit=0` case).
+- Full suite: `npx vitest run` — 144 passed (139 prior + 5 new; no
+  regressions elsewhere).

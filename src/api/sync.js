@@ -8,7 +8,13 @@ export async function handleSyncPull(request, env) {
   await requireSession(request, env);
   const url = new URL(request.url);
   const sinceMs = Number(url.searchParams.get("since")) || 0;
-  const limit = Math.min(Number(url.searchParams.get("limit")) || 200, MAX_LIMIT);
+  // `Number(null) || 200` (absent param) must default to 200, but
+  // `Number("0") || 200` (an explicit limit=0) must NOT -- `||` can't tell
+  // those apart because 0 is falsy. Distinguish "absent" from "explicitly 0"
+  // first, then only fall back to 200 for a genuinely non-numeric value.
+  const rawLimit = url.searchParams.get("limit");
+  const parsedLimit = rawLimit === null ? 200 : Number(rawLimit);
+  const limit = Math.min(Number.isFinite(parsedLimit) ? Math.max(parsedLimit, 0) : 200, MAX_LIMIT);
   return json(await since(env.DB, sinceMs, limit));
 }
 
