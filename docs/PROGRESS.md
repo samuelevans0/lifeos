@@ -938,3 +938,5 @@
   stack outlasted individual `Stop-Process` calls); fully cleared this time
   via `taskkill /F /T` on both root process trees, confirmed by re-checking
   `Get-NetTCPConnection -LocalPort 8787` returned empty.
+- Commit: `f1bdf9e` (skip the login screen when a valid session cookie
+  already exists)
