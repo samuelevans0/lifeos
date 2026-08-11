@@ -622,3 +622,4 @@
   1 new).
 - Full suite: `npx vitest run` -- 184 passed (183 prior + 1 new; no
   regressions elsewhere).
+- Commit: `e0f66f2` (cover habits not yet created in debrief composer)
