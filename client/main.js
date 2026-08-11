@@ -3,7 +3,7 @@
 // the screen standing between a stranger with the URL and the owner's data.
 // Tasks 14 and 15 replace the placeholder cards with the real Habits and
 // Tasks mounts, and Task 16 wires the Settings dock tile.
-import { checkSession } from "./core/auth.js";
+import { checkSession, screenFor } from "./core/auth.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
 
@@ -83,30 +83,27 @@ function mountLoginScreen() {
 // Product requirement: "password lock, but stay signed in via cookies." The
 // session cookie is good for 90 days, so a fresh page load must not force
 // the password prompt while it's still valid -- checkSession() probes
-// GET /api/sessions (session-gated since Task 7) to find out:
-//   "authenticated"   -- a valid session cookie is present; skip the login
-//                        screen entirely and go straight to the shell.
-//   "unauthenticated" -- no session (401); show the login gate.
-//   "offline"         -- the probe request itself failed (no network). Not
-//                        the same as "unauthenticated": the local-first
-//                        store still holds the owner's data, and a login
-//                        form whose submission can't succeed either would
-//                        gate off data that's already there for no reason.
-//                        Mounts the shell with a quiet offline indicator
-//                        instead of a form. Neither branch touches
-//                        IndexedDB.
+// GET /api/sessions (session-gated since Task 7) to find out whether the
+// cookie is still good, still missing/expired, or unreachable. screenFor()
+// (client/core/auth.js) turns that answer into one of three screens --
+// "shell", "login", "shell-offline" -- and is unit-tested directly, since
+// this file cannot be (no DOM environment; views are verified by
+// screenshot). boot() itself stays a thin mount step around that decision
+// on purpose: the logic worth pinning with a test already lives in
+// screenFor, not here. Neither the "shell" nor the "shell-offline" branch
+// touches IndexedDB.
 // A 401 mid-use (the session dying while the shell is open) is the other
 // half of the brief's "return to login" requirement; there is no such call
 // in main.js yet to wire it to -- Tasks 14+ add the first authenticated
 // calls once the real Habits/Tasks/Settings mounts land, and should route a
 // 401 there back through mountLoginScreen() the same way.
 async function boot() {
-  const state = await checkSession(fetch);
-  if (state === "unauthenticated") {
+  const screen = screenFor(await checkSession(fetch));
+  if (screen === "login") {
     mountLoginScreen();
     return;
   }
-  mountShell(state === "offline");
+  mountShell(screen === "shell-offline");
 }
 
 boot();

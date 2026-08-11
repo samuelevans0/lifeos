@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { deriveAuthToken } from "../../client/core/crypto.js";
-import { setupVault, login, changePassword, checkSession } from "../../client/core/auth.js";
+import { setupVault, login, changePassword, checkSession, screenFor } from "../../client/core/auth.js";
 
 // A tiny in-memory server that actually verifies the PBKDF2 output the way
 // src/db/vault.js does -- not a canned-response stub. It tracks one vault
@@ -228,5 +228,50 @@ describe("checkSession", () => {
     });
 
     await expect(checkSession(fetchImpl)).resolves.toBe("offline");
+  });
+
+  it('reports "offline" (not "unauthenticated") on a 500 -- the server is reachable but broken, not "logged out"', async () => {
+    // A 500 gating the owner behind a login form that cannot possibly
+    // succeed is the same unusable-form problem as a dropped connection,
+    // from a different cause -- only a real 401 from `requireSession`
+    // means "no session."
+    const fetchImpl = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: "boom" }) }));
+
+    await expect(checkSession(fetchImpl)).resolves.toBe("offline");
+  });
+});
+
+// Follow-up fix, second round of review: checkSession() itself was fully
+// covered, but the code turning its answer into what actually appears on
+// screen (client/main.js's dispatch) had no test at all -- an inverted
+// comparison there would show the login form to an already-authenticated
+// owner, the exact bug this task was sent back for, and the committed
+// suite would have stayed green. Per the review, that decision is now a
+// pure function, exported and tested directly, rather than living inline
+// in main.js's boot() where only a DOM environment (deliberately not
+// added -- this codebase's pattern is pure logic + screenshot-verified
+// views) could exercise it.
+describe("screenFor", () => {
+  it('maps "authenticated" to "shell"', () => {
+    expect(screenFor("authenticated")).toBe("shell");
+  });
+
+  it('maps "unauthenticated" to "login"', () => {
+    expect(screenFor("unauthenticated")).toBe("login");
+  });
+
+  it('maps "offline" to "shell-offline"', () => {
+    expect(screenFor("offline")).toBe("shell-offline");
+  });
+
+  it('maps an unrecognized state to "shell-offline", never "login"', () => {
+    // The failure mode being guarded against is an unknown/future
+    // sessionState value silently gating the owner behind a password
+    // form. "shell-offline" is the safe default for the same reason the
+    // real "offline" branch is: it surfaces cached local-first data with a
+    // visible indicator instead of either assuming full connectivity
+    // ("shell") or blocking access outright ("login").
+    expect(screenFor("some-future-state-nobody-wrote-yet")).toBe("shell-offline");
+    expect(screenFor(undefined)).toBe("shell-offline");
   });
 });

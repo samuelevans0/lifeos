@@ -940,3 +940,74 @@
   `Get-NetTCPConnection -LocalPort 8787` returned empty.
 - Commit: `f1bdf9e` (skip the login screen when a valid session cookie
   already exists)
+
+### Second review fix
+
+- **The boot dispatch that actually satisfies the requirement had no
+  test** (Important) -- `checkSession()` was fully covered (all three
+  branches), but `client/main.js`'s `boot()` -- the code turning its answer
+  into `mountShell()` vs `mountLoginScreen()`, and `shell.js`'s `offline`
+  banner -- was not. An inverted comparison there (e.g. `state ===
+  "authenticated"` mistakenly guarding the login branch) would show the
+  password form to an already-authenticated owner, the exact bug this task
+  was sent back for, and the committed suite would have stayed green
+  throughout. The prior round's Puppeteer verification was real but lived
+  in scratch scripts deleted after use -- evidence for me, not a
+  regression guard for anyone else.
+- **Fix**: extracted the decision into a pure function, `screenFor
+  (sessionState)` in `client/core/auth.js`, returning `"shell"` |
+  `"login"` | `"shell-offline"`. `boot()` in `main.js` now reads
+  `screenFor(await checkSession(fetch))` and does nothing but mount --
+  the logic worth pinning with a test lives in `screenFor`, not inline in
+  a function only a DOM environment could exercise. **Deliberately did not
+  add jsdom or any DOM test environment** -- this codebase's established
+  pattern is pure/testable logic plus screenshot-verified views (every
+  prior task), and the review explicitly called out preserving it.
+  - `"authenticated"` -> `"shell"`, `"unauthenticated"` -> `"login"`,
+    `"offline"` -> `"shell-offline"`.
+  - **An unrecognized value defaults to `"shell-offline"`, never
+    `"login"`** -- explicitly required by the review: silently gating the
+    owner behind a password form on some future/unexpected state would be
+    the same failure mode this whole fix exists to prevent. `"shell-
+    offline"` was chosen over `"shell"` (assuming full connectivity, which
+    an unknown state doesn't warrant claiming) for the same reason the
+    real offline branch exists: show what's already cached locally, with a
+    visible indicator, rather than asserting something unverified either
+    way.
+- **Minor fix, same file**: `checkSession()` previously mapped *any*
+  non-ok response to `"unauthenticated"`, so a server-side 500 gated the
+  owner behind a login form that couldn't succeed either -- same
+  unusable-form problem as the offline case, different cause. Now only a
+  literal 401 (the one status `requireSession`, `src/lib/session.js`, ever
+  throws) maps to `"unauthenticated"`; every other non-ok status
+  (including a 500) maps to `"offline"` -- the server being reachable but
+  broken is much closer to "can't currently tell" than to "you are logged
+  out."
+- Tests: `npx vitest run --project client auth` -- 17 passed (12 prior + 5
+  new), TDD order (RED: `screenFor is not a function` on four new tests
+  plus one `AssertionError: expected 'unauthenticated' to be 'offline'` on
+  the 500 case; GREEN after implementing both).
+  - `checkSession` 500 -> `"offline"` (not `"unauthenticated"`).
+  - `screenFor("authenticated")` -> `"shell"`.
+  - `screenFor("unauthenticated")` -> `"login"`.
+  - `screenFor("offline")` -> `"shell-offline"`.
+  - `screenFor` on an unrecognized string and on `undefined`, both ->
+    `"shell-offline"`, never `"login"`.
+- Full suite: `npx vitest run` -- 201 passed (196 prior + 5 new; no
+  regressions elsewhere).
+- Build: `npm run build` still succeeds; `public/app.js` grew from 11.9kb
+  to 12.3kb.
+- **Runtime spot-check** of the one genuinely new behavior (the 500
+  mapping) against `npx wrangler dev --port 8787` with Puppeteer request
+  interception forcing a 500 from `/api/sessions`
+  (`scripts/_verify-500-tmp.mjs`, deleted after use):
+  `{"hasAuthPanel":false,"hasGreeting":true,
+  "offlineBannerText":"Offline · showing cached data","cardCount":2}` --
+  shell mounted with the offline indicator, login form never rendered.
+  Did not re-run the authenticated/unauthenticated/offline(network-failure)
+  scenarios again, since those paths are unchanged from the prior round's
+  verification and are now additionally pinned by `screenFor`'s direct
+  unit tests, which the previous round's scratch scripts were not.
+- `wrangler dev`/`workerd` for this fix's own verification cleared via
+  `taskkill /F /T` on the root process tree; confirmed empty via
+  `Get-NetTCPConnection -LocalPort 8787` afterward.
