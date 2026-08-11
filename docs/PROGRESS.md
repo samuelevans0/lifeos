@@ -114,3 +114,43 @@
     excluded, no habits, incomplete today doesn't break.
 - Full client suite: 74 passed (21 civil + 25 repeat + 24 streak + 4 server).
 - Commit: `a1aa91f` (streak engine with all-habits overall rule and pause semantics)
+
+## Task 5: Task sectioning
+
+- `client/core/sort-tasks.js`: Organizes incomplete tasks into five sections
+  for display. Consumed by the Tasks card (Task 15) and morning debrief
+  notification (Task 11).
+- Single public function: `sectionTasks(tasks, today)` returns
+  `{ overdue, dueToday, scheduledToday, scheduled, projects }` — five arrays.
+  Each incomplete task lands in exactly one section; completed tasks are
+  filtered out entirely.
+- Five sections and placement rules:
+  - **Overdue**: due dates in the past. Sorted oldest first.
+  - **Due today**: due dates on today's date.
+  - **Scheduled today**: scheduled dates on today or in the past (past
+    scheduled dates roll forward to today rather than appearing as overdue).
+  - **Scheduled**: scheduled dates in the future. Sorted by date (or due date
+    if scheduled exists without due).
+  - **Projects**: everything else — undated tasks (with or without a project
+    label) and future due dates with no scheduled date.
+- Key invariant: **Due dates are hard deadlines and outrank scheduled dates.**
+  If a task has both a past/present due date and any scheduled date, it goes
+  into a due section, not scheduled.
+- Implementation details:
+  - Filters completed tasks (completedAt !== null) before sectioning.
+  - Uses `compare` from `civil.js` to avoid `Date` objects.
+  - Sorting applied only to non-empty sections (overdue oldest first, scheduled
+    soonest first).
+  - Defensive: empty input and all-completed tasks both return empty sections.
+- Tests: `npx vitest run --project client sort-tasks` — 14 passed.
+  - Basic placement (5): past due, due today, scheduled today, future scheduled,
+    past scheduled.
+  - Precedence (2): past scheduled never overdue, due beats scheduled.
+  - Future due with no scheduled (1): goes to scheduled section.
+  - Project and undated (3): project task in projects, undated task in projects,
+    dated project task lifts out of projects.
+  - Completed tasks (1): filtered from all sections.
+  - Sorting (2): overdue oldest first, scheduled soonest first.
+  - Exactly one section per task (1).
+- Full client suite: 84 passed (21 civil + 25 repeat + 24 streak + 14 sort-tasks + 4 server).
+- Commit: `<hash>` (five-section task ordering)
