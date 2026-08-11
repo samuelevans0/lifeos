@@ -1011,3 +1011,5 @@
 - `wrangler dev`/`workerd` for this fix's own verification cleared via
   `taskkill /F /T` on the root process tree; confirmed empty via
   `Get-NetTCPConnection -LocalPort 8787` afterward.
+- Commit: `d38c2f1` (extract testable `screenFor()` dispatch and treat a
+  500 as offline)
