@@ -200,3 +200,4 @@
 - Full suite: `npx vitest run` — 97 passed (84 prior + 9 crypto + 4 server;
   no regressions elsewhere).
 - Original E2E build (now superseded): commit `3a14926`. Replan: `353c461`.
+- Commit: `d56b734` (trim crypto layer and simplify schema)
