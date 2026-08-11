@@ -5,6 +5,7 @@ const MAX_LOOKBACK_DAYS = 3650;
 export function isComplete(habit, entry) {
   if (!entry) return false;
   const value = Number(entry.value) || 0;
+  // Quantity habits are expected to carry target >= 1; habit creation (Task 14) enforces this contract.
   if (habit.kind === "quantity") return value >= (Number(habit.target) || 1);
   return value >= 1;
 }

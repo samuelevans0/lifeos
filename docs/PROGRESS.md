@@ -84,3 +84,33 @@
   - Full client suite: 46 passed (21 civil + 25 repeat). Full project: 50 passed.
 - Commits: `694e6a6` (initial); `3b3f409` (docs); `73d4a39` (first fixes);
   `c46e8a2` (revert search-bound scaling + large-n test)
+
+## Task 4: The streak engine
+
+- `client/core/streak.js`: Computes habit streaks — the headline number on the
+  Habits card. Uses a three-way verdict (count/skip/break) to correctly handle
+  pauses: a paused day bridges gaps without inflating the streak, preserving
+  the invariant that a pause shields an existing run rather than extending it.
+- Three public functions:
+  - `isComplete(habit, entry): boolean` — evaluates whether a single entry
+    satisfies a habit (checkbox ≥1, quantity ≥target).
+  - `isPaused(pauses, habitId, dateIso): boolean` — checks if a date falls
+    within any applicable pause (closed ranges, open-ended, or ALL pauses).
+  - `computeStreaks({ habits, entries, pauses, today }): { overall, perHabit }`
+    — walks backwards from today applying the three-way verdict:
+    - Per-habit streak: consecutive counted days from today back to createdOn.
+    - Overall streak: consecutive days where every non-archived, non-paused,
+      non-newly-created habit is complete. A fully-paused day is neutral
+      (skipped), not earned. Today is asymmetric: incomplete today does not
+      break the run, but incomplete yesterday does.
+- Private helpers: `walkBack`, `indexEntries`, `MAX_LOOKBACK_DAYS`.
+- Tests: `npx vitest run --project client streak` — 24 passed.
+  - isComplete (5): checkbox, missing entry, quantity at/over/under target.
+  - isPaused (5): closed range, open-ended, ALL pause, habit-specific.
+  - Per-habit streak (7): consecutive, incomplete today, break on missed,
+    pause bridging, completion during pause, createdOn boundary.
+  - Overall streak (7): all habits required, one miss breaks run, newly added
+    habit exempt, paused habit exempt, fully-paused day neutral, archived
+    excluded, no habits, incomplete today doesn't break.
+- Full client suite: 74 passed (21 civil + 25 repeat + 24 streak + 4 server).
+- Commit: `a1aa91f` (streak engine with all-habits overall rule and pause semantics)
