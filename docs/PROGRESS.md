@@ -845,3 +845,4 @@
   the real `shot.mjs` always authenticates first and this screenshot needed
   to show the actual gate, not the shell -- it skips the setup/login POSTs
   entirely and just navigates unauthenticated to `/`.
+- Commit: `6be0fbc` (first-run setup and login)
