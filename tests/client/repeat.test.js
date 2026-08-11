@@ -53,12 +53,20 @@ describe("monthlyDate", () => {
   it("crosses a year boundary", () => {
     expect(nextOccurrence({ kind: "monthlyDate" }, "2026-12-15")).toBe("2027-01-15");
   });
+  it("advances n months (n:2) crossing a year boundary", () => {
+    // 2026-11-15 + 2 months = 2027-01-15
+    expect(nextOccurrence({ kind: "monthlyDate", n: 2 }, "2026-11-15")).toBe("2027-01-15");
+  });
 });
 
 describe("monthlyNth", () => {
   it("finds the 2nd Tuesday of next month", () => {
     // From 2026-08-11 (2nd Tuesday of August) to 2026-09-08.
     expect(nextOccurrence({ kind: "monthlyNth", nth: 2, weekdays: [2] }, "2026-08-11")).toBe("2026-09-08");
+  });
+  it("finds the 2nd Tuesday of the current month if strictly after fromIso", () => {
+    // 2026-08-11 is the 2nd Tuesday of August, which is strictly after 2026-08-01.
+    expect(nextOccurrence({ kind: "monthlyNth", nth: 2, weekdays: [2] }, "2026-08-01")).toBe("2026-08-11");
   });
   it("SKIPS a month that has no 5th Tuesday", () => {
     // 2026-09-29 is the 5th Tuesday of September. October 2026 has only four
@@ -71,6 +79,10 @@ describe("monthlyNth", () => {
   it("returns null when no weekday is given", () => {
     expect(nextOccurrence({ kind: "monthlyNth", nth: 1, weekdays: [] }, "2026-08-10")).toBeNull();
   });
+  it("advances n months (n:2) to find 2nd Tuesday bi-monthly", () => {
+    // From 2026-08-11, bi-monthly on 2nd Tuesday: 2026-08 → skip → 2026-10-13
+    expect(nextOccurrence({ kind: "monthlyNth", nth: 2, weekdays: [2], n: 2 }, "2026-08-11")).toBe("2026-10-13");
+  });
 });
 
 describe("yearly", () => {
@@ -79,6 +91,10 @@ describe("yearly", () => {
   });
   it("clamps 29 February into a common year", () => {
     expect(nextOccurrence({ kind: "yearly" }, "2028-02-29")).toBe("2029-02-28");
+  });
+  it("adds n years (n:3)", () => {
+    // 2026-08-10 + 3 years = 2029-08-10
+    expect(nextOccurrence({ kind: "yearly", n: 3 }, "2026-08-10")).toBe("2029-08-10");
   });
 });
 

@@ -1,4 +1,8 @@
-import { addDays, weekdayOf, daysInMonth } from "./civil.js";
+import { addDays, weekdayOf, daysInMonth, compare } from "./civil.js";
+
+// nextOccurrence(rule, fromIso): Compute the next occurrence of a repeating task.
+// Every kind returns a date strictly after fromIso, or null.
+// Repeats: days, weeks, weekdays, monthlyDate (with clamping), monthlyNth (with skipping), yearly.
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -57,13 +61,14 @@ export function nextOccurrence(rule, fromIso) {
       if (weekday === undefined) return null;
       let y = Number(fromIso.slice(0, 4));
       let m = Number(fromIso.slice(5, 7));
-      // Search forward up to four years so a 5th-weekday rule that skips
-      // several months still resolves instead of returning null.
-      for (let i = 0; i < 48; i++) {
+      // Search forward to find the next nth weekday strictly after fromIso.
+      // Scale the search to roughly 4 years regardless of month increment n.
+      const bound = Math.ceil(48 / n);
+      for (let i = 0; i < bound; i++) {
+        const hit = nthWeekdayOfMonth(y, m, weekday, nth);
+        if (hit && compare(hit, fromIso) > 0) return hit;
         m += n;
         while (m > 12) { m -= 12; y += 1; }
-        const hit = nthWeekdayOfMonth(y, m, weekday, nth);
-        if (hit) return hit;
       }
       return null;
     }
