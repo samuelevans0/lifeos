@@ -45,8 +45,8 @@ CREATE TABLE push_subscriptions (
 
 CREATE TABLE debrief_state (
   id              INTEGER PRIMARY KEY CHECK (id = 1),
-  debrief_time    TEXT    NOT NULL DEFAULT '09:00',
-  debrief_enabled INTEGER NOT NULL DEFAULT 1,
+  debrief_time    TEXT    NOT NULL DEFAULT '09:00',   -- PLAINTEXT, see note
+  debrief_enabled INTEGER NOT NULL DEFAULT 1,          -- PLAINTEXT, see note
   timezone        TEXT    NOT NULL DEFAULT 'America/New_York',
   last_sent_at    INTEGER,
   last_result     TEXT

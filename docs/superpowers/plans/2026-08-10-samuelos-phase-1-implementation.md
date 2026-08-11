@@ -23,7 +23,7 @@ Every task's requirements implicitly include this section.
 - **Civil dates, never timestamps, for all date logic.** Due dates, scheduled dates, habit entry dates and repeat rules are `YYYY-MM-DD` strings manipulated as strings/integers. No `Date` arithmetic in local time anywhere in `repeat.js`, `streak.js` or `sort-tasks.js`. This is what keeps DST out of the streak engine.
 - **`debrief_time`, `debrief_enabled` and `timezone` are the only plaintext user settings.** Everything else is encrypted. Do not add a second exception without a spec change.
 - **Never add AI co-author trailers to commits.**
-- Node `>=20`. `compatibility_date = "2026-06-01"`.
+- Node `>=22`. `compatibility_date = "2026-06-01"`.
 - Keep `docs/PROGRESS.md` updated at the end of every task.
 
 ## File Structure
@@ -153,7 +153,7 @@ Expected: FAIL — cannot resolve `../../src/index.js`.
   "name": "samuelos",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
