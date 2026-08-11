@@ -464,3 +464,4 @@
     `undefined` for a key that was never set.
 - Full suite: `npx vitest run` -- 158 passed (144 prior + 14 new; no
   regressions elsewhere).
+- Commit: `8d018e7` (local-first store with durable outbox)
