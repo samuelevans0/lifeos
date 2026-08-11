@@ -73,6 +73,20 @@ describe("setup", () => {
     expect(row.password_hash).not.toBe(TOKEN);
     expect(JSON.stringify(row)).not.toContain(TOKEN);
   });
+
+  it("rejects a cross-origin setup and leaves the vault unclaimed", async () => {
+    const res = await call("/api/setup", {
+      method: "POST",
+      headers: { origin: "https://evil.test" },
+      body: JSON.stringify({ authToken: TOKEN, kdfSalt: "cafebabe", kdfIterations: 600000 }),
+    });
+    expect(res.status).toBe(403);
+
+    // The window this protects is narrow (first run only) but permanent if
+    // missed: an attacker who claims the vault first locks Samuel out for
+    // good. Proving the attempt didn't stick is the point of this test.
+    expect((await setup()).status).toBe(200);
+  });
 });
 
 describe("login", () => {
@@ -89,6 +103,11 @@ describe("login", () => {
   it("401s a wrong token", async () => {
     const res = await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN2 }) });
     expect(res.status).toBe(401);
+  });
+
+  it("400s a login missing the auth token", async () => {
+    const res = await call("/api/login", { method: "POST", body: JSON.stringify({}) });
+    expect(res.status).toBe(400);
   });
 
   it("rejects a cross-origin login", async () => {
@@ -143,6 +162,18 @@ describe("session gate", () => {
     await call("/api/sessions/revoke-all", { method: "POST", headers: { cookie } });
     expect((await call("/api/sessions", { headers: { cookie } })).status).toBe(401);
   });
+
+  it("rejects a cross-origin revoke-all", async () => {
+    const res = await call("/api/sessions/revoke-all", {
+      method: "POST",
+      headers: { cookie, origin: "https://evil.test" },
+    });
+    expect(res.status).toBe(403);
+
+    // A 403 that still performed the action would be the real bug -- prove
+    // the session survived, not just that the response code looked right.
+    expect((await call("/api/sessions", { headers: { cookie } })).status).toBe(200);
+  });
 });
 
 describe("password change", () => {
@@ -195,5 +226,18 @@ describe("password change", () => {
       body: JSON.stringify({ currentAuthToken: TOKEN, newAuthToken: TOKEN2 }),
     });
     expect(res.status).toBe(401);
+  });
+
+  it("rejects a cross-origin password change", async () => {
+    const res = await call("/api/password", {
+      method: "POST",
+      headers: { cookie, origin: "https://evil.test" },
+      body: JSON.stringify({ currentAuthToken: TOKEN, newAuthToken: TOKEN2 }),
+    });
+    expect(res.status).toBe(403);
+
+    // A 403 that still changed the password would be the real bug -- prove
+    // the old password still works, not just that the response code looked right.
+    expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) })).status).toBe(200);
   });
 });

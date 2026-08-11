@@ -1804,12 +1804,17 @@ export async function requireSession(request, env) {
 `src/api/setup.js`:
 
 ```js
-import { json, readJson, HttpError } from "../lib/http.js";
+import { json, readJson, HttpError, checkOrigin } from "../lib/http.js";
 import { getVault, createVault } from "../db/vault.js";
 import { createSession } from "../db/sessions.js";
 import { sessionCookie, SESSION_TTL_MS } from "../lib/session.js";
 
 export async function handleSetup(request, env) {
+  // Origin-checked despite being pre-auth. `readJson` parses the body
+  // regardless of Content-Type, so a cross-origin page could send a
+  // preflight-free "simple" request and CLAIM THE VAULT before the owner ever
+  // runs setup -- permanently, since every later attempt 409s.
+  if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
   if (await getVault(env.DB)) throw new HttpError(409, "already claimed");
 
   const body = await readJson(request);

@@ -6,8 +6,8 @@ const enc = new TextEncoder();
 // blow. An attacker holding a leaked password_hash still has to redo the full
 // 600k per password guess before they can compute a candidate token, so the
 // expensive work is not skipped -- it has simply already been paid.
-export async function hashAuthToken(authToken, saltHex) {
-  const digest = await crypto.subtle.digest("SHA-256", enc.encode(`${saltHex}:${authToken}`));
+export async function hashAuthToken(authToken, salt) {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(`${salt}:${authToken}`));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 

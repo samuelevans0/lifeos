@@ -256,3 +256,40 @@
 - Full suite: `npx vitest run` — 118 passed (97 prior + 21 new; no
   regressions elsewhere).
 - Commit: `e6724bf` (vault, sessions, login and password change)
+
+### Review fixes
+
+- **`/api/setup` had no origin check** (Important, plan defect — the brief's
+  own reference code omitted it). A cross-origin page can trigger the setup
+  POST as a simple request (`readJson` parses the body regardless of
+  declared `Content-Type`, and `text/plain` triggers no CORS preflight), and
+  if it lands before Samuel's own first run, the attacker permanently claims
+  the sole vault row — every later legitimate setup 409s, with no recovery
+  short of hand-editing D1. Fixed by adding `checkOrigin` as the first line
+  of `handleSetup`, matching `handleLogin`/`handlePassword`/`handleRevokeAll`.
+  Covering test asserts both halves: cross-origin setup 403s, *and* a
+  subsequent same-origin setup still succeeds — proving the window actually
+  closed, not just that the response code looked right.
+- **CSRF gates on `/api/password` and `/api/sessions/revoke-all` were
+  untested** (Important) — only `/api/login` had a cross-origin test, so an
+  accidental reorder or deletion of either `checkOrigin` call would have
+  passed the suite silently. Added one test per route, each asserting both
+  the 403 *and* that the guarded action did not happen (password unchanged;
+  session still valid).
+- **Missing-`authToken` 400 on `/api/login` was untested** (Minor) — the
+  equivalent check on `/api/setup` had coverage, this one didn't. Added.
+- **`hashAuthToken(authToken, saltHex)` renamed to `(authToken, salt)`**
+  (Minor) — the salt is `crypto.randomUUID()` (dashed UUID), not hex; the old
+  parameter name lied about the format. Value unchanged, only the name.
+- Left as documented, per review ruling: the TOCTOU between `getVault` and
+  `createVault` in `handleSetup` (harmless — `vault.id`'s
+  `PRIMARY KEY CHECK (id = 1)` turns a lost race into a 500, not a
+  double-claim; single-user, first-run-only, not worth a transaction — now
+  has a one-line comment saying so) and `src/db/vault.js` holding both the
+  crypto helpers and DB access (cohesive — the crypto exists only for vault
+  auth).
+- Tests: `npx vitest run --project server auth` — 25 passed (4 new: setup
+  cross-origin, login missing-authToken, password-change cross-origin,
+  revoke-all cross-origin).
+- Full suite: `npx vitest run` — 122 passed (118 prior + 4 new; no
+  regressions elsewhere).
