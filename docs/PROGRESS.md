@@ -293,3 +293,4 @@
   revoke-all cross-origin).
 - Full suite: `npx vitest run` — 122 passed (118 prior + 4 new; no
   regressions elsewhere).
+- Commit: `a25be19` (origin-check setup, CSRF test coverage, salt param naming)
