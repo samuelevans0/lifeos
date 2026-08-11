@@ -408,3 +408,59 @@
   regressions elsewhere).
 - Commit: `34c5ff8` (fold intra-batch duplicate ids in sync, honor limit=0,
   fix D1-cap wording)
+
+## Task 9: Client store and outbox
+
+- The client half of the sync built server-side in Task 8: IndexedDB is the
+  source of truth in the browser. Every mutation writes locally and
+  instantly, then queues into a durable outbox for Task 10's sync engine to
+  drain to the server.
+- `client/core/idb.js`: a thin promise wrapper over IndexedDB. `openDb(name)`
+  creates three object stores on first open -- `records` (keyPath `id`),
+  `outbox` (keyPath `id`), `meta` (keyPath `k`). `get`, `put`, `del`, `all`,
+  `clear` each wrap a single-request transaction, resolving on
+  `tx.oncomplete` when the underlying `IDBRequest` (e.g. `clear`) carries no
+  result to hand back.
+- `client/core/store.js`: `createStore({ db, deviceId, now })` returns
+  `{ list, get, put, remove, applyRemote, outbox, clearOutbox, meta, setMeta }`.
+  Imports `incomingWins` from `shared/merge.js` rather than re-deriving the
+  LWW rule -- it is shared with the server precisely so the two cannot drift.
+  `body` is `JSON.stringify`'d going into the outbox and `JSON.parse`'d
+  coming out of `applyRemote`; there is no encryption layer (Task 6 removed
+  it) and no `dek` parameter.
+  - `put`/`remove` both write to `records` and queue into `outbox` in the
+    same call, keyed by row id so a second write before the outbox drains
+    overwrites the first queued entry rather than appending.
+  - `remove` writes a **tombstone** (`deleted: 1`), not a hard delete -- a
+    hard delete cannot propagate; the other device would just re-add the row
+    on its next pull. The row stays in `records` and is excluded from `get`
+    and `list` by checking `deleted`.
+  - `applyRemote(rows)` applies a pulled batch through `incomingWins` per
+    row (newer `updated_at` wins; an exact tie goes to the lower
+    `device_id`) and **does not queue what it just applied** -- re-queueing
+    an incoming row would make every pull generate a push and two devices
+    would ping-pong forever.
+  - `applyRemote` isolates a malformed `body`: if `JSON.parse` throws for one
+    row in the batch, that record is stored with `damaged: true` and an
+    empty body instead of the loop throwing, so one corrupt row can never
+    blank the rest of the dashboard. Deleted wire rows skip the parse
+    entirely (a tombstone carries no meaningful body).
+- Tests: `npx vitest run --project client store` -- 14 passed.
+  - Local reads/writes (3): put/get round trip, `list(type)` filters by
+    type, tombstoned records excluded from both `get` and `list`.
+  - Outbox on write (2): every `put` queues an entry, and that entry's
+    `body` is a JSON string (`typeof === "string"`, round-trips via
+    `JSON.parse`) -- not the object passed to `put`.
+  - `remove()` (1): writes a tombstone (row still present in `records` with
+    `deleted: 1`, not deleted) and queues it.
+  - `clearOutbox()` (1): drains only the named ids, leaving the rest queued.
+  - `applyRemote()` (6): inserts a new remote row; a newer remote row
+    overwrites a local one; an older remote row does not; a remote
+    tombstone marks the local row deleted; applying a batch leaves the
+    outbox empty (no re-queue); a batch with one malformed body (`"{{{"`)
+    lands the good row untouched while the bad row is marked
+    `damaged: true`, and the call does not throw.
+  - `meta()` (1): round-trips a value via `setMeta`/`meta`, returns
+    `undefined` for a key that was never set.
+- Full suite: `npx vitest run` -- 158 passed (144 prior + 14 new; no
+  regressions elsewhere).
