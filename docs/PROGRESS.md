@@ -710,3 +710,4 @@
     1400px) rather than scrolling away with the content.
 - Both verification scripts (`scripts/_verify-tmp*.mjs`) were scratch files,
   deleted after use -- not part of the commit.
+- Commit: `9ebf616` (app shell with greeting header, column grid and dock)
