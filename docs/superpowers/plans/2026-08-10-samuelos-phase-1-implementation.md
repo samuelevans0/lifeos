@@ -1541,7 +1541,9 @@ describe("setup", () => {
 });
 
 describe("login", () => {
-  beforeEach(setup);
+  // NOT `beforeEach(setup)` -- vitest passes a TestContext as the first
+  // argument, which would land in `authToken` and defeat its default value.
+  beforeEach(() => setup());
 
   it("accepts the right token and sets a session", async () => {
     const res = await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) });

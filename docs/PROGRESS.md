@@ -201,3 +201,57 @@
   no regressions elsewhere).
 - Original E2E build (now superseded): commit `3a14926`. Replan: `353c461`.
 - Commit: `d56b734` (trim crypto layer and simplify schema)
+
+## Task 7: Vault, sessions, and the auth API
+
+- Everything that stands between a stranger with the URL and the owner's
+  data: the vault row, password verification, cookie sessions, and the
+  login/logout/password-change API.
+- `src/db/vault.js`: `getVault`, `createVault`, `setPassword`,
+  `verifyAuthToken`, `hashAuthToken`, `timingSafeEqual`. `hashAuthToken` is a
+  **single** salted SHA-256 pass over the client's 600k-iteration PBKDF2
+  token, deliberately — Cloudflare Workers enforce a per-invocation CPU
+  limit that a second slow KDF would blow, and the expensive work has
+  already been paid client-side. `verifyAuthToken` compares with
+  `timingSafeEqual`, never `===`.
+- `src/db/sessions.js`: `createSession`, `verifySession`, `revokeSession`,
+  `revokeAll`, `listSessions` — plain rows against the `sessions` table, no
+  crypto beyond a random 32-byte hex token.
+- `src/lib/session.js`: cookie mechanics (`sessionCookie`, `clearCookie`,
+  `readCookie`) plus `requireSession(request, env)`, the gate every
+  authenticated route calls first, throwing `HttpError(401)`.
+- `src/api/setup.js` (first run) and `src/api/auth.js` (everything else):
+  `GET /api/kdf`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`,
+  `GET /api/sessions`, `POST /api/sessions/revoke-all`, `POST /api/password`,
+  wired into `route()` in `src/index.js` by exact path + method.
+- Security properties pinned by tests: `/api/kdf` exposes only `setup`,
+  `kdfSalt`, `kdfIterations` — never `password_hash`. Login returns nothing
+  but `{ok:true}`. `/api/password` requires both a live session *and* the
+  current auth token (`403` otherwise) — an unattended logged-in browser
+  cannot lock the owner out. A password change never touches the `records`
+  table (record bodies stay opaque to this layer, as they must).
+- **Test-file bug found and fixed during this task, in code I wrote:**
+  `tests/server/auth.test.js`'s `login` describe block originally used
+  `beforeEach(setup)` (a bare function reference) while every other describe
+  block wrapped it as `beforeEach(async () => { await setup(); ... })`.
+  Vitest always calls hook callbacks with a `TestContext` as the first
+  argument (confirmed by reading the installed
+  `@vitest/runner/dist/chunk-artifact.js`), and that context is itself a
+  callable function object. Passed bare, it landed in `setup`'s
+  `authToken = TOKEN` parameter — not `undefined`, so the default never
+  fired — and `JSON.stringify` then silently dropped the function-valued
+  `authToken` key from the outgoing body. The resulting `/api/setup` call
+  correctly 400'd (missing `authToken`, itself a required, separately-tested
+  behavior), so no vault was ever created for that block, and the two tests
+  expecting a successful login got 401 instead of 200/`{ok:true}`. No
+  implementation change could satisfy both the required 400 and that broken
+  hook. Root-caused with an isolated probe test (run once, then deleted —
+  never shipped) rather than by guessing at the implementation. Fixed with
+  the one-line, spec-preserving change `beforeEach(() => setup());`, with a
+  comment explaining why the bare reference is wrong. The plan document
+  (`docs/superpowers/plans/2026-08-10-samuelos-phase-1-implementation.md`)
+  was corrected in the same way so the brief cannot regenerate the bug.
+- Tests: `npx vitest run --project server auth` — 21 passed (kdf discovery 3,
+  setup 4, login 4, session gate 6, password change 4).
+- Full suite: `npx vitest run` — 118 passed (97 prior + 21 new; no
+  regressions elsewhere).
