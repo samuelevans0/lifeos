@@ -538,3 +538,5 @@
     first run.
 - Full suite: `npx vitest run` -- 172 passed (158 prior + 14 new; no
   regressions elsewhere).
+- Commit: `fa84321` (sync engine with pagination, chunked push and honest
+  offline status)
