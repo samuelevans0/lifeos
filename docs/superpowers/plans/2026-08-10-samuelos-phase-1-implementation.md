@@ -2,11 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the SamuelOS spine — a private, end-to-end-encrypted, local-first PWA at `os.374585.xyz` with Habits, Tasks, Settings, backup/restore, and a 9 AM debrief push.
+**Goal:** Build the SamuelOS spine — a private, password-gated, local-first PWA at `os.374585.xyz` with Habits, Tasks, Settings, backup/restore, and a 9 AM debrief push.
 
-**Architecture:** Cloudflare Pages in advanced mode (`src/` bundled by esbuild to `public/_worker.js`) over D1. The browser holds the only plaintext: IndexedDB is the source of truth, every record is individually AES-256-GCM encrypted before it touches the network, and the server stores opaque ciphertext keyed by id/type/timestamp. Client source lives in `client/` and is bundled to `public/app.js` and `public/sw.js`, so the service worker is a classic script with no module-worker support question on iOS.
+**Architecture:** Cloudflare Pages in advanced mode (`src/` bundled by esbuild to `public/_worker.js`) over D1. Local-first: IndexedDB is the source of truth in the browser, mutations write locally and instantly, then sync to D1 as plaintext JSON records with last-write-wins. Client source lives in `client/` and is bundled to `public/app.js` and `public/sw.js`, so the service worker is a classic script with no module-worker support question on iOS.
 
-**Tech Stack:** Cloudflare Pages + D1 + Workers (cron pinger), vanilla ES modules bundled with esbuild, WebCrypto (PBKDF2/HKDF/AES-GCM), IndexedDB, RFC 8291 web push, vitest + `@cloudflare/vitest-pool-workers`.
+**Tech Stack:** Cloudflare Pages + D1 + Workers (cron pinger), vanilla ES modules bundled with esbuild, WebCrypto PBKDF2 for server-side password hashing, IndexedDB, RFC 8291 web push, vitest + `@cloudflare/vitest-pool-workers`.
+
+> **Amended 2026-08-11.** Tasks 1–5 were built and reviewed under the original end-to-end-encrypted design and are unaffected — they are pure date/logic modules. **E2E was then dropped** (spec §8 records the full reasoning). Tasks 6 onward below are the rewritten versions. If you are reading a task numbered 6+ that mentions a DEK, wrapped keys, a recovery code, or ciphertext, you are reading a stale copy.
 
 **Spec:** `docs/superpowers/specs/2026-08-10-samuelos-phase-1-design.md` — read it before Task 1.
 
@@ -21,8 +23,10 @@ Every task's requirements implicitly include this section.
 - **D1 binds a maximum of 100 parameters per statement.** Every batch write chunks. Local SQLite will not catch a violation; production will.
 - **The last-write-wins rule has exactly one implementation**, `shared/merge.js`, imported by both bundles. Never write a second copy.
 - **Civil dates, never timestamps, for all date logic.** Due dates, scheduled dates, habit entry dates and repeat rules are `YYYY-MM-DD` strings manipulated as strings/integers. No `Date` arithmetic in local time anywhere in `repeat.js`, `streak.js` or `sort-tasks.js`. This is what keeps DST out of the streak engine.
-- **`debrief_time`, `debrief_enabled` and `timezone` are the only plaintext user settings.** Everything else is encrypted. Do not add a second exception without a spec change.
+- **No end-to-end encryption** (decided 2026-08-11, reversing the original design — spec §8). Records are plaintext JSON in a `body` column. The password is hashed **server-side** with PBKDF2-SHA256 at 600k iterations.
+- **The record `body` is OPAQUE to the server.** Server code stores and returns whole records; it never queries inside a body — no `json_extract` in a `WHERE`, no server-side filtering or search on contents. **Exactly one documented exception:** the debrief composer (`src/debrief.js`). This is what keeps a future E2E retrofit to two serialization points instead of a rewrite (spec §2.3a).
 - **Never add AI co-author trailers to commits.**
+- **Never commit a bracketed placeholder** (`<hash>`, `[fix-sha]`) where a commit SHA belongs. Write the real SHA or omit the line. Three tasks have already needed fix rounds for this.
 - Node `>=22`. `compatibility_date = "2026-06-01"`.
 - Keep `docs/PROGRESS.md` updated at the end of every task.
 
@@ -41,15 +45,17 @@ SamuelOS/
     lib/session.js              cookie sessions
     lib/hmac.js                 tick signature verification
     lib/webpush.js              vendored RFC 8291 sender
-    db/vault.js                 vault row read/create/rewrap
+    db/vault.js                 vault row read/create/update; password hashing
     db/records.js               sync upsert with LWW + 100-param chunking
     db/sessions.js              session create/verify/revoke/list
     db/push.js                  subscription storage
     db/debrief.js               debrief_state read/write
+    debrief.js                  composes the notification text from records
+                                  — THE ONLY server code that reads inside a body
     api/setup.js                POST /api/setup
     api/auth.js                 POST /api/login|logout|password, GET /api/sessions
     api/sync.js                 GET|POST /api/sync
-    api/debrief.js              GET /api/debrief
+    api/settings.js             GET|POST /api/debrief-settings
     api/push.js                 POST /api/push/subscribe
     api/tick.js                 POST /api/tick  (HMAC, NOT session-gated)
   shared/                       imported by BOTH bundles
@@ -57,7 +63,6 @@ SamuelOS/
   client/                       CLIENT — bundled to public/app.js and public/sw.js
     main.js                     app entry: boot, unlock, route
     sw.js                       service worker entry
-    core/crypto.js              key hierarchy, wrap/unwrap, record encrypt/decrypt
     core/idb.js                 IndexedDB wrapper
     core/store.js               local-first read/write + durable outbox
     core/sync.js                pull/push engine with backoff
@@ -65,7 +70,7 @@ SamuelOS/
     core/streak.js              PURE streak engine
     core/sort-tasks.js          PURE five-section ordering
     core/civil.js               PURE civil-date helpers (the only place Date is touched)
-    core/debrief.js             PURE projection builder + notification text
+    ui/login.js                 first-run setup + login screen
     ui/shell.js                 greeting, column grid, dock
     ui/habits.js                habits card
     ui/tasks.js                 tasks card
@@ -82,7 +87,9 @@ SamuelOS/
     client/setup.js  client/*.test.js
 ```
 
-**Why `client/` is bundled rather than served as modules:** `core/crypto.js`, `core/civil.js`, `core/sort-tasks.js` and `core/debrief.js` are imported by *both* `main.js` and `sw.js`. Module service workers need iOS 16.4+; bundling to a classic IIFE removes that constraint entirely and keeps the source decomposed.
+**Why `client/` is bundled rather than served as modules:** the service worker is a classic script, so it cannot use `import`. Bundling to an IIFE sidesteps the iOS 16.4+ module-service-worker requirement entirely while keeping the source decomposed.
+
+**Why `src/debrief.js` imports from `client/core/`:** the notification is composed from the same `sort-tasks` and `streak` logic the UI uses. Those modules are pure and side-effect-free, esbuild bundles them into the Worker, and duplicating them server-side would guarantee the two drift. It is the same reasoning as `shared/merge.js`.
 
 ---
 
@@ -1262,213 +1269,146 @@ git commit -m "feat: five-section task ordering"
 
 ---
 
-### Task 6: The crypto layer
+
+### Task 6: Trim the crypto layer and simplify the schema
+
+This task **removes** work that Tasks 1 and 6 previously landed. That is expected — the E2E decision was reversed on 2026-08-11 (spec §8). Delete confidently; git history keeps the old version.
 
 **Files:**
-- Create: `client/core/crypto.js`
-- Test: `tests/client/crypto.test.js`
+- Modify: `client/core/crypto.js` (drastic trim), `tests/client/crypto.test.js` (trim to match), `schema.sql`
+- Modify: `tests/server/health.test.js` if it asserts on schema shape
+- Modify: `docs/PROGRESS.md`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces:
+- Produces, from `client/core/crypto.js` — **only these three**:
   - `randomBytes(n): Uint8Array`
-  - `deriveMasterKey(password, saltKdf, iterations): Promise<Uint8Array>`
-  - `deriveSubkey(masterKeyBytes, info): Promise<Uint8Array>`
-  - `authTokenFrom(masterKeyBytes): Promise<string>` — hex, sent to the server
-  - `kekFrom(masterKeyBytes): Promise<CryptoKey>`
-  - `generateDek(): Promise<Uint8Array>`
-  - `wrapDek(kek, dekBytes): Promise<{ iv: Uint8Array, ciphertext: Uint8Array }>`
-  - `unwrapDek(kek, iv, ciphertext): Promise<Uint8Array>`
-  - `importDek(dekBytes, extractable=false): Promise<CryptoKey>`
-  - `encryptRecord(dekKey, obj): Promise<{ iv: Uint8Array, ciphertext: Uint8Array }>`
-  - `decryptRecord(dekKey, iv, ciphertext): Promise<object>`
-  - `makeVerifier(dekKey)` / `checkVerifier(dekKey, iv, ciphertext): Promise<boolean>`
-  - `generateRecoveryCode(): string` — 24 chars, Crockford base32, grouped `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`
-  - `toHex(bytes)` / `fromHex(hex)` / `toB64(bytes)` / `fromB64(str)`
+  - `toHex(bytes): string`
+  - `deriveAuthToken(password: string, saltHex: string, iterations: number): Promise<string>` — 64-char lowercase hex.
 
-- [ ] **Step 1: Write the failing test**
+  Everything else in that file is deleted: `deriveMasterKey`, `deriveSubkey`, `authTokenFrom`, `kekFrom`, `generateDek`, `wrapDek`, `unwrapDek`, `importDek`, `encryptRecord`, `decryptRecord`, `makeVerifier`, `checkVerifier`, `generateRecoveryCode`, `fromHex`, `toB64`, `fromB64`, `seal`, `open`.
 
-`tests/client/crypto.test.js`:
+#### Why a client-side KDF survives even though E2E is gone
+
+This is the one non-obvious part of the task, so do not "simplify" it away.
+
+The password is **not** sent to the server and slow-hashed there, because **Cloudflare Workers enforce a per-invocation CPU limit** (10ms on the free plan). A 600,000-iteration PBKDF2 costs hundreds of milliseconds and would fail the login request outright. Server-side slow KDFs are simply not available in this runtime.
+
+So the work stays where the CPU is free:
+
+```
+client:  authToken = PBKDF2-SHA256(password, kdf_salt, 600_000)   -> 64 hex chars
+server:  password_hash = SHA-256(auth_salt || authToken)          -> single pass, microseconds
+```
+
+This is sound, and it is the same shape Bitwarden uses. If the database leaks, an attacker holding `password_hash` must still do the full 600k PBKDF2 **per password guess** before they can compute a candidate `authToken`. The fast server-side hash costs them nothing, but it also protects nothing they could otherwise reach — the expensive step is already spent.
+
+What is *gone* is everything downstream of the master key: there is no data-encryption key, no wrapping, no recovery code, no verifier, and records are no longer encrypted.
+
+- [ ] **Step 1: Rewrite `schema.sql`**
+
+Replace the `vault` and `records` tables. Leave `sessions`, `push_subscriptions` and `debrief_state` exactly as they are.
+
+```sql
+CREATE TABLE vault (
+  id              INTEGER PRIMARY KEY CHECK (id = 1),
+  password_hash   TEXT    NOT NULL,
+  password_salt   TEXT    NOT NULL,
+  kdf_salt        TEXT    NOT NULL,
+  kdf_iterations  INTEGER NOT NULL,
+  created_at      INTEGER NOT NULL
+);
+
+CREATE TABLE records (
+  id          TEXT    PRIMARY KEY,   -- client-generated UUIDv7
+  type        TEXT    NOT NULL,      -- task | habit | habit_entry | habit_pause | project | settings
+  updated_at  INTEGER NOT NULL,      -- ms epoch, client clock
+  device_id   TEXT    NOT NULL,
+  deleted     INTEGER NOT NULL DEFAULT 0,
+  body        TEXT    NOT NULL       -- JSON. OPAQUE to the server except src/debrief.js
+);
+CREATE INDEX idx_records_updated ON records(updated_at);
+```
+
+Two salts, deliberately distinct: `kdf_salt` is public (the client fetches it before login to derive its token) and `password_salt` is only ever used server-side. Do not collapse them into one.
+
+Delete the `-- PLAINTEXT, see note` comments on `debrief_state` — every column is plaintext now, so singling those two out is misleading.
+
+- [ ] **Step 2: Trim the test file first, and watch it fail**
+
+Cut `tests/client/crypto.test.js` down to cover only the three surviving exports. Keep these behaviours and delete the rest:
 
 ```js
 import { describe, it, expect } from "vitest";
-import {
-  randomBytes, deriveMasterKey, deriveSubkey, authTokenFrom, kekFrom,
-  generateDek, wrapDek, unwrapDek, importDek, encryptRecord, decryptRecord,
-  makeVerifier, checkVerifier, generateRecoveryCode, toHex, fromHex, toB64, fromB64,
-} from "../../client/core/crypto.js";
+import { randomBytes, toHex, deriveAuthToken } from "../../client/core/crypto.js";
 
-const ITER = 1000; // Tests use a low count for speed; production uses 600_000.
+const ITER = 1000; // Production uses 600_000; tests use a low count for speed.
+const SALT = "0123456789abcdef";
 
-describe("encoding", () => {
-  it("round-trips hex", () => {
-    const b = randomBytes(32);
-    expect(fromHex(toHex(b))).toEqual(b);
+describe("randomBytes / toHex", () => {
+  it("returns the requested length", () => {
+    expect(randomBytes(32)).toHaveLength(32);
   });
-  it("round-trips base64", () => {
-    const b = randomBytes(40);
-    expect(fromB64(toB64(b))).toEqual(b);
+  it("hex-encodes with two chars per byte, zero-padded", () => {
+    expect(toHex(new Uint8Array([0, 15, 255]))).toBe("000fff");
+  });
+  it("does not repeat", () => {
+    expect(toHex(randomBytes(32))).not.toBe(toHex(randomBytes(32)));
   });
 });
 
-describe("key derivation", () => {
-  it("is deterministic for the same password and salt", async () => {
-    const salt = randomBytes(16);
-    const a = await deriveMasterKey("hunter2", salt, ITER);
-    const b = await deriveMasterKey("hunter2", salt, ITER);
-    expect(toHex(a)).toBe(toHex(b));
+describe("deriveAuthToken", () => {
+  it("returns 64 lowercase hex chars", async () => {
+    expect(await deriveAuthToken("hunter2", SALT, ITER)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("is deterministic for the same password, salt and iteration count", async () => {
+    const a = await deriveAuthToken("hunter2", SALT, ITER);
+    const b = await deriveAuthToken("hunter2", SALT, ITER);
+    expect(a).toBe(b);
   });
 
   it("differs for a different password", async () => {
-    const salt = randomBytes(16);
-    const a = await deriveMasterKey("hunter2", salt, ITER);
-    const b = await deriveMasterKey("hunter3", salt, ITER);
-    expect(toHex(a)).not.toBe(toHex(b));
+    const a = await deriveAuthToken("hunter2", SALT, ITER);
+    const b = await deriveAuthToken("hunter3", SALT, ITER);
+    expect(a).not.toBe(b);
   });
 
   it("differs for a different salt", async () => {
-    const a = await deriveMasterKey("hunter2", randomBytes(16), ITER);
-    const b = await deriveMasterKey("hunter2", randomBytes(16), ITER);
-    expect(toHex(a)).not.toBe(toHex(b));
+    const a = await deriveAuthToken("hunter2", SALT, ITER);
+    const b = await deriveAuthToken("hunter2", "fedcba9876543210", ITER);
+    expect(a).not.toBe(b);
   });
 
-  it("SEPARATES the auth token from the wrapping key", async () => {
-    const mk = await deriveMasterKey("hunter2", randomBytes(16), ITER);
-    const auth = await deriveSubkey(mk, "samuelos:auth");
-    const wrap = await deriveSubkey(mk, "samuelos:wrap");
-    // If these ever match, the server could derive the wrapping key from
-    // what it is sent at login, and the whole design collapses.
-    expect(toHex(auth)).not.toBe(toHex(wrap));
+  it("differs for a different iteration count", async () => {
+    // Guards against the count being silently ignored, which would make the
+    // 600k production value cosmetic.
+    const a = await deriveAuthToken("hunter2", SALT, 1000);
+    const b = await deriveAuthToken("hunter2", SALT, 2000);
+    expect(a).not.toBe(b);
   });
 
-  it("produces a hex auth token", async () => {
-    const mk = await deriveMasterKey("hunter2", randomBytes(16), ITER);
-    expect(await authTokenFrom(mk)).toMatch(/^[0-9a-f]{64}$/);
-  });
-});
-
-describe("data key wrapping", () => {
-  it("round-trips through the password path", async () => {
-    const mk = await deriveMasterKey("hunter2", randomBytes(16), ITER);
-    const kek = await kekFrom(mk);
-    const dek = await generateDek();
-    const { iv, ciphertext } = await wrapDek(kek, dek);
-    expect(toHex(await unwrapDek(kek, iv, ciphertext))).toBe(toHex(dek));
-  });
-
-  it("fails to unwrap with the wrong key", async () => {
-    const dek = await generateDek();
-    const kek1 = await kekFrom(await deriveMasterKey("right", randomBytes(16), ITER));
-    const kek2 = await kekFrom(await deriveMasterKey("wrong", randomBytes(16), ITER));
-    const { iv, ciphertext } = await wrapDek(kek1, dek);
-    await expect(unwrapDek(kek2, iv, ciphertext)).rejects.toThrow();
-  });
-
-  it("lets a password change re-wrap the SAME data key", async () => {
-    const dek = await generateDek();
-    const oldKek = await kekFrom(await deriveMasterKey("old", randomBytes(16), ITER));
-    const newKek = await kekFrom(await deriveMasterKey("new", randomBytes(16), ITER));
-
-    const wrapped1 = await wrapDek(oldKek, dek);
-    const recovered = await unwrapDek(oldKek, wrapped1.iv, wrapped1.ciphertext);
-    const wrapped2 = await wrapDek(newKek, recovered);
-    const finalDek = await unwrapDek(newKek, wrapped2.iv, wrapped2.ciphertext);
-
-    // The data key survived the password change untouched, so no record
-    // needs re-encrypting. This is the property Crossposter lacks.
-    expect(toHex(finalDek)).toBe(toHex(dek));
-  });
-
-  it("supports a second wrapping under a recovery code", async () => {
-    const dek = await generateDek();
-    const code = generateRecoveryCode();
-    const recKek = await kekFrom(await deriveMasterKey(code, randomBytes(16), ITER));
-    const { iv, ciphertext } = await wrapDek(recKek, dek);
-    expect(toHex(await unwrapDek(recKek, iv, ciphertext))).toBe(toHex(dek));
-  });
-});
-
-describe("record encryption", () => {
-  it("round-trips an object", async () => {
-    const dek = await importDek(await generateDek(), false);
-    const obj = { title: "Buy milk", due: "2026-08-11", notes: "semi-skimmed" };
-    const { iv, ciphertext } = await encryptRecord(dek, obj);
-    expect(await decryptRecord(dek, iv, ciphertext)).toEqual(obj);
-  });
-
-  it("produces a different ciphertext each time for the same plaintext", async () => {
-    const dek = await importDek(await generateDek(), false);
-    const a = await encryptRecord(dek, { x: 1 });
-    const b = await encryptRecord(dek, { x: 1 });
-    expect(toHex(a.ciphertext)).not.toBe(toHex(b.ciphertext));
-  });
-
-  it("rejects a tampered ciphertext", async () => {
-    const dek = await importDek(await generateDek(), false);
-    const { iv, ciphertext } = await encryptRecord(dek, { x: 1 });
-    ciphertext[0] ^= 0xff;
-    await expect(decryptRecord(dek, iv, ciphertext)).rejects.toThrow();
-  });
-
-  it("survives unicode", async () => {
-    const dek = await importDek(await generateDek(), false);
-    const obj = { title: "café ☕ 日本語" };
-    const { iv, ciphertext } = await encryptRecord(dek, obj);
-    expect(await decryptRecord(dek, iv, ciphertext)).toEqual(obj);
-  });
-});
-
-describe("non-extractable import", () => {
-  it("refuses to export a non-extractable data key", async () => {
-    const key = await importDek(await generateDek(), false);
-    expect(key.extractable).toBe(false);
-    await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
-  });
-});
-
-describe("verifier", () => {
-  it("accepts the right key", async () => {
-    const dek = await importDek(await generateDek(), false);
-    const v = await makeVerifier(dek);
-    expect(await checkVerifier(dek, v.iv, v.ciphertext)).toBe(true);
-  });
-  it("rejects a different key, distinguishing wrong password from corruption", async () => {
-    const a = await importDek(await generateDek(), false);
-    const b = await importDek(await generateDek(), false);
-    const v = await makeVerifier(a);
-    expect(await checkVerifier(b, v.iv, v.ciphertext)).toBe(false);
-  });
-});
-
-describe("recovery code", () => {
-  it("is 24 characters in six groups of four", () => {
-    const code = generateRecoveryCode();
-    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$/);
-    expect(code.replace(/-/g, "")).toHaveLength(24);
-  });
-  it("excludes I, L, O and U to avoid transcription errors", () => {
-    for (let i = 0; i < 50; i++) {
-      expect(generateRecoveryCode()).not.toMatch(/[ILOU]/);
-    }
-  });
-  it("is different every time", () => {
-    expect(generateRecoveryCode()).not.toBe(generateRecoveryCode());
+  it("handles a unicode password", async () => {
+    expect(await deriveAuthToken("café ☕ 日本語", SALT, ITER)).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
-
 Run: `npx vitest run --project client crypto`
-Expected: FAIL — cannot resolve `client/core/crypto.js`.
+Expected: FAIL — the deleted exports are still imported by the old assertions until you finish trimming, and `deriveAuthToken` does not exist yet.
 
-- [ ] **Step 3: Write the implementation**
-
-`client/core/crypto.js`:
+- [ ] **Step 3: Trim `client/core/crypto.js`**
 
 ```js
+// Password hashing only. There is no end-to-end encryption in SamuelOS
+// (spec section 8) -- records are stored as plaintext JSON.
+//
+// The 600k-iteration PBKDF2 runs HERE, in the browser, rather than on the
+// server, because Cloudflare Workers enforce a per-invocation CPU limit that a
+// slow KDF would blow. The server fast-hashes the result; the expensive work is
+// still spent once per password guess by anyone attacking a leaked database.
+
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 export function randomBytes(n) {
   return crypto.getRandomValues(new Uint8Array(n));
@@ -1478,143 +1418,44 @@ export function toHex(bytes) {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function fromHex(hex) {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-  return out;
-}
-
-export function toB64(bytes) {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-export function fromB64(str) {
-  const s = atob(str);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
-}
-
-export async function deriveMasterKey(password, saltKdf, iterations) {
+export async function deriveAuthToken(password, saltHex, iterations) {
   const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: saltKdf, iterations, hash: "SHA-256" },
+    { name: "PBKDF2", salt: enc.encode(saltHex), iterations, hash: "SHA-256" },
     base,
     256,
   );
-  return new Uint8Array(bits);
-}
-
-// Two independent subkeys from one master key. The server receives the "auth"
-// subkey and can never work backwards to the "wrap" subkey.
-export async function deriveSubkey(masterKeyBytes, info) {
-  const base = await crypto.subtle.importKey("raw", masterKeyBytes, "HKDF", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) },
-    base,
-    256,
-  );
-  return new Uint8Array(bits);
-}
-
-export async function authTokenFrom(masterKeyBytes) {
-  return toHex(await deriveSubkey(masterKeyBytes, "samuelos:auth"));
-}
-
-export async function kekFrom(masterKeyBytes) {
-  const raw = await deriveSubkey(masterKeyBytes, "samuelos:wrap");
-  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-}
-
-export async function generateDek() {
-  return randomBytes(32);
-}
-
-export async function importDek(dekBytes, extractable = false) {
-  return crypto.subtle.importKey("raw", dekBytes, { name: "AES-GCM" }, extractable, ["encrypt", "decrypt"]);
-}
-
-async function seal(key, plaintextBytes) {
-  const iv = randomBytes(12);
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintextBytes);
-  return { iv, ciphertext: new Uint8Array(ct) };
-}
-
-async function open(key, iv, ciphertext) {
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
-  return new Uint8Array(pt);
-}
-
-export async function wrapDek(kek, dekBytes) {
-  return seal(kek, dekBytes);
-}
-
-export async function unwrapDek(kek, iv, ciphertext) {
-  return open(kek, iv, ciphertext);
-}
-
-export async function encryptRecord(dekKey, obj) {
-  return seal(dekKey, enc.encode(JSON.stringify(obj)));
-}
-
-export async function decryptRecord(dekKey, iv, ciphertext) {
-  return JSON.parse(dec.decode(await open(dekKey, iv, ciphertext)));
-}
-
-const VERIFIER_CONSTANT = "samuelos:verifier:v1";
-
-export async function makeVerifier(dekKey) {
-  return seal(dekKey, enc.encode(VERIFIER_CONSTANT));
-}
-
-export async function checkVerifier(dekKey, iv, ciphertext) {
-  try {
-    return dec.decode(await open(dekKey, iv, ciphertext)) === VERIFIER_CONSTANT;
-  } catch {
-    return false;
-  }
-}
-
-// Crockford base32 without I, L, O or U -- these are the characters people
-// mistranscribe when copying a printed code by hand.
-const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-export function generateRecoveryCode() {
-  const bytes = randomBytes(24);
-  const chars = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]);
-  return chars.join("").match(/.{4}/g).join("-");
+  return toHex(new Uint8Array(bits));
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [ ] **Step 4: Run the full suite**
 
-Run: `npx vitest run --project client crypto`
-Expected: PASS, 21 tests.
+Run: `npx vitest run`
+Expected: PASS. Task 1's server tests must still pass against the rewritten schema — if `tests/server/health.test.js` asserted on a dropped column, update that assertion.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add client/core/crypto.js tests/client/crypto.test.js
-git commit -m "feat: E2E key hierarchy with wrapped data key and recovery code"
+git add -A
+git commit -m "refactor: drop E2E, trim crypto to password hashing, simplify schema"
 ```
 
 ---
 
-### Task 7: Sessions and the vault API
+### Task 7: Vault, sessions, and the auth API
 
 **Files:**
 - Create: `src/lib/session.js`, `src/db/sessions.js`, `src/db/vault.js`, `src/api/setup.js`, `src/api/auth.js`
-- Modify: `src/index.js` (register routes)
+- Modify: `src/index.js`
 - Test: `tests/server/auth.test.js`
 
 **Interfaces:**
 - Consumes: `json`, `readJson`, `HttpError`, `checkOrigin` from `src/lib/http.js`.
 - Produces:
-  - `src/db/vault.js`: `getVault(db)`, `createVault(db, fields)`, `rewrapVault(db, fields)`, `hashAuthToken(authToken, saltHex)`, `timingSafeEqual(a, b)`
-  - `src/db/sessions.js`: `createSession(db, deviceId, label, ttlMs)` returns the token; `verifySession(db, token)` returns the row or `null`; `revokeSession(db, token)`; `revokeAll(db)`; `listSessions(db)`
-  - `src/lib/session.js`: `sessionCookie(token, maxAgeSec)`, `clearCookie()`, `readCookie(request)`, `requireSession(request, env)` which throws `HttpError(401)`, `SESSION_TTL_MS`
+  - `src/db/vault.js`: `getVault(db)`, `createVault(db, {kdfSalt, kdfIterations, authToken})`, `setPassword(db, authToken)`, `verifyAuthToken(db, authToken): Promise<boolean>`, `hashAuthToken(authToken, saltHex)`, `timingSafeEqual(a, b)`
+  - `src/db/sessions.js`: `createSession(db, deviceId, label, ttlMs)` → token; `verifySession(db, token)` → row or `null`; `revokeSession`, `revokeAll`, `listSessions`
+  - `src/lib/session.js`: `sessionCookie(token, maxAgeSec)`, `clearCookie()`, `readCookie(request)`, `requireSession(request, env)` throwing `HttpError(401)`, `SESSION_TTL_MS`
   - Routes: `GET /api/kdf`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`, `GET /api/sessions`, `POST /api/sessions/revoke-all`, `POST /api/password`
 
 - [ ] **Step 1: Write the failing test**
@@ -1627,27 +1468,25 @@ import { describe, it, expect, beforeEach } from "vitest";
 import worker from "../../src/index.js";
 
 const ORIGIN = "https://os.test";
+const TOKEN = "a".repeat(64);
+const TOKEN2 = "b".repeat(64);
 
 async function call(path, init = {}) {
   const headers = new Headers(init.headers || {});
   if (init.body) headers.set("content-type", "application/json");
   if (!headers.has("origin")) headers.set("origin", ORIGIN);
-  const request = new Request(`${ORIGIN}${path}`, { ...init, headers });
   const ctx = createExecutionContext();
-  const response = await worker.fetch(request, env, ctx);
+  const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env, ctx);
   await waitOnExecutionContext(ctx);
-  return response;
+  return res;
 }
 
 const cookieFrom = (res) => (res.headers.get("set-cookie") || "").split(";")[0];
-
-const SETUP = {
-  authToken: "a".repeat(64),
-  kdfSalt: "AAAA", kdfIterations: 600000,
-  wrappedDekPw: "BBBB", wrappedDekPwIv: "CCCC",
-  recoverySalt: "DDDD", wrappedDekRecovery: "EEEE", wrappedDekRecoveryIv: "FFFF",
-  verifier: "GGGG", verifierIv: "HHHH",
-};
+const setup = (authToken = TOKEN) =>
+  call("/api/setup", {
+    method: "POST",
+    body: JSON.stringify({ authToken, kdfSalt: "cafebabe", kdfIterations: 600000 }),
+  });
 
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM vault").run();
@@ -1655,98 +1494,95 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM records").run();
 });
 
+describe("kdf discovery", () => {
+  it("reports setup:false before the vault is claimed", async () => {
+    expect((await (await call("/api/kdf")).json()).setup).toBe(false);
+  });
+
+  it("returns the salt and iteration count after setup", async () => {
+    await setup();
+    const body = await (await call("/api/kdf")).json();
+    expect(body).toEqual({ setup: true, kdfSalt: "cafebabe", kdfIterations: 600000 });
+  });
+
+  it("NEVER exposes the stored password hash", async () => {
+    await setup();
+    const text = await (await call("/api/kdf")).text();
+    expect(text).not.toMatch(/password_hash|passwordHash/);
+  });
+});
+
 describe("setup", () => {
-  it("claims the vault and returns a session", async () => {
-    const res = await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
+  it("claims the vault and returns a session cookie", async () => {
+    const res = await setup();
     expect(res.status).toBe(200);
     expect(cookieFrom(res)).toMatch(/^sos_session=/);
   });
 
   it("409s a second setup attempt", async () => {
-    await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
-    const res = await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
-    expect(res.status).toBe(409);
+    await setup();
+    expect((await setup()).status).toBe(409);
   });
 
-  it("400s a setup missing a required field", async () => {
-    const { verifier, ...partial } = SETUP;
-    const res = await call("/api/setup", { method: "POST", body: JSON.stringify(partial) });
+  it("400s a setup missing the auth token", async () => {
+    const res = await call("/api/setup", {
+      method: "POST",
+      body: JSON.stringify({ kdfSalt: "cafebabe", kdfIterations: 600000 }),
+    });
     expect(res.status).toBe(400);
   });
 
-  it("reports setup:false from /api/kdf before the vault is claimed", async () => {
-    const body = await (await call("/api/kdf")).json();
-    expect(body.setup).toBe(false);
+  it("stores neither the auth token nor anything password-derived in the clear", async () => {
+    await setup();
+    const row = await env.DB.prepare("SELECT * FROM vault WHERE id = 1").first();
+    expect(row.password_hash).not.toBe(TOKEN);
+    expect(JSON.stringify(row)).not.toContain(TOKEN);
   });
 });
 
 describe("login", () => {
-  beforeEach(async () => {
-    await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
-  });
+  beforeEach(setup);
 
-  it("accepts the right auth token and returns the wrapped key material", async () => {
-    const res = await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: SETUP.authToken }),
-    });
+  it("accepts the right token and sets a session", async () => {
+    const res = await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) });
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.kdfSalt).toBe(SETUP.kdfSalt);
-    expect(body.wrappedDekPw).toBe(SETUP.wrappedDekPw);
-    expect(body.verifier).toBe(SETUP.verifier);
     expect(cookieFrom(res)).toMatch(/^sos_session=/);
   });
 
-  it("NEVER returns the stored auth hash", async () => {
-    const res = await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: SETUP.authToken }),
-    });
-    const body = await res.json();
-    expect(JSON.stringify(body)).not.toContain("authHash");
-    expect(body.auth_hash).toBeUndefined();
-  });
-
-  it("401s a wrong auth token", async () => {
-    const res = await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: "b".repeat(64) }),
-    });
+  it("401s a wrong token", async () => {
+    const res = await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN2 }) });
     expect(res.status).toBe(401);
   });
 
-  it("rejects a cross-origin login attempt", async () => {
+  it("rejects a cross-origin login", async () => {
     const res = await call("/api/login", {
       method: "POST",
       headers: { origin: "https://evil.test" },
-      body: JSON.stringify({ authToken: SETUP.authToken }),
+      body: JSON.stringify({ authToken: TOKEN }),
     });
     expect(res.status).toBe(403);
   });
 
-  it("exposes the salts BEFORE login so the client can derive its token", async () => {
-    const body = await (await call("/api/kdf")).json();
-    expect(body.setup).toBe(true);
-    expect(body.kdfSalt).toBe(SETUP.kdfSalt);
-    expect(body.kdfIterations).toBe(600000);
-    // The pre-auth endpoint must not leak anything wrapped.
-    expect(body.wrappedDekPw).toBeUndefined();
-    expect(body.wrappedDekRecovery).toBeUndefined();
+  it("returns no body content beyond ok", async () => {
+    const body = await (await call("/api/login", {
+      method: "POST", body: JSON.stringify({ authToken: TOKEN }),
+    })).json();
+    expect(body).toEqual({ ok: true });
   });
 });
 
 describe("session gate", () => {
   let cookie;
   beforeEach(async () => {
-    await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
-    cookie = cookieFrom(await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: SETUP.authToken }),
-    }));
+    await setup();
+    cookie = cookieFrom(await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) }));
   });
 
   it("401s /api/sessions without a cookie", async () => {
     expect((await call("/api/sessions")).status).toBe(401);
   });
 
-  it("200s /api/sessions with a cookie", async () => {
+  it("200s with a cookie", async () => {
     const res = await call("/api/sessions", { headers: { cookie } });
     expect(res.status).toBe(200);
     expect((await res.json()).sessions.length).toBeGreaterThanOrEqual(1);
@@ -1775,50 +1611,51 @@ describe("session gate", () => {
 describe("password change", () => {
   let cookie;
   beforeEach(async () => {
-    await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
-    cookie = cookieFrom(await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: SETUP.authToken }),
-    }));
+    await setup();
+    cookie = cookieFrom(await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) }));
   });
 
-  it("re-wraps WITHOUT touching any record", async () => {
-    await env.DB.prepare(
-      "INSERT INTO records (id, type, updated_at, device_id, deleted, iv, ciphertext) VALUES (?,?,?,?,0,?,?)",
-    ).bind("r1", "task", 1000, "dev", "iv", "ct").run();
-
+  it("requires the current token and switches to the new one", async () => {
     const res = await call("/api/password", {
       method: "POST",
       headers: { cookie },
-      body: JSON.stringify({ authToken: "c".repeat(64), wrappedDekPw: "NEWWRAP", wrappedDekPwIv: "NEWIV" }),
+      body: JSON.stringify({ currentAuthToken: TOKEN, newAuthToken: TOKEN2 }),
     });
     expect(res.status).toBe(200);
 
-    const row = await env.DB.prepare("SELECT ciphertext FROM records WHERE id = 'r1'").first();
-    expect(row.ciphertext).toBe("ct");
-
-    const login = await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: "c".repeat(64) }),
-    });
-    expect(login.status).toBe(200);
-    expect((await login.json()).wrappedDekPw).toBe("NEWWRAP");
+    expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN2 }) })).status).toBe(200);
+    expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) })).status).toBe(401);
   });
 
-  it("leaves the recovery wrapping alone", async () => {
+  it("403s when the current token is wrong, and does NOT change the password", async () => {
+    const res = await call("/api/password", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ currentAuthToken: TOKEN2, newAuthToken: TOKEN2 }),
+    });
+    expect(res.status).toBe(403);
+    expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) })).status).toBe(200);
+  });
+
+  it("leaves every record untouched", async () => {
+    await env.DB.prepare(
+      "INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,0,?)",
+    ).bind("r1", "task", 1000, "dev", '{"title":"keep me"}').run();
+
     await call("/api/password", {
       method: "POST",
       headers: { cookie },
-      body: JSON.stringify({ authToken: "c".repeat(64), wrappedDekPw: "NEWWRAP", wrappedDekPwIv: "NEWIV" }),
+      body: JSON.stringify({ currentAuthToken: TOKEN, newAuthToken: TOKEN2 }),
     });
-    const login = await call("/api/login", {
-      method: "POST", body: JSON.stringify({ authToken: "c".repeat(64) }),
-    });
-    expect((await login.json()).wrappedDekRecovery).toBe(SETUP.wrappedDekRecovery);
+
+    const row = await env.DB.prepare("SELECT body FROM records WHERE id = 'r1'").first();
+    expect(row.body).toBe('{"title":"keep me"}');
   });
 
   it("401s without a session", async () => {
     const res = await call("/api/password", {
       method: "POST",
-      body: JSON.stringify({ authToken: "c".repeat(64), wrappedDekPw: "X", wrappedDekPwIv: "Y" }),
+      body: JSON.stringify({ currentAuthToken: TOKEN, newAuthToken: TOKEN2 }),
     });
     expect(res.status).toBe(401);
   });
@@ -1832,38 +1669,57 @@ Expected: FAIL — every route 404s.
 
 - [ ] **Step 3: Write the implementation**
 
-`src/lib/session.js`:
+`src/db/vault.js`:
 
 ```js
-import { HttpError } from "./http.js";
-import { verifySession } from "../db/sessions.js";
+const enc = new TextEncoder();
 
-const COOKIE = "sos_session";
-export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-
-export function sessionCookie(token, maxAgeSec = SESSION_TTL_MS / 1000) {
-  return `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`;
+// A SINGLE SHA-256 pass, deliberately. The client has already spent 600,000
+// PBKDF2 iterations turning the password into this token, and Cloudflare
+// Workers enforce a per-invocation CPU limit that a second slow KDF would
+// blow. An attacker holding a leaked password_hash still has to redo the full
+// 600k per password guess before they can compute a candidate token, so the
+// expensive work is not skipped -- it has simply already been paid.
+export async function hashAuthToken(authToken, saltHex) {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(`${saltHex}:${authToken}`));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function clearCookie() {
-  return `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+export function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
-export function readCookie(request) {
-  const header = request.headers.get("cookie") || "";
-  for (const part of header.split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) return rest.join("=");
-  }
-  return null;
+export async function getVault(db) {
+  return db.prepare("SELECT * FROM vault WHERE id = 1").first();
 }
 
-export async function requireSession(request, env) {
-  const token = readCookie(request);
-  if (!token) throw new HttpError(401, "unauthorized");
-  const session = await verifySession(env.DB, token);
-  if (!session) throw new HttpError(401, "unauthorized");
-  return session;
+export async function createVault(db, { kdfSalt, kdfIterations, authToken }) {
+  const passwordSalt = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO vault (id, password_hash, password_salt, kdf_salt, kdf_iterations, created_at)
+       VALUES (1,?,?,?,?,?)`,
+    )
+    .bind(await hashAuthToken(authToken, passwordSalt), passwordSalt, kdfSalt, kdfIterations, Date.now())
+    .run();
+}
+
+export async function verifyAuthToken(db, authToken) {
+  const vault = await getVault(db);
+  if (!vault) return false;
+  const candidate = await hashAuthToken(authToken, vault.password_salt);
+  return timingSafeEqual(candidate, vault.password_hash);
+}
+
+export async function setPassword(db, authToken) {
+  const passwordSalt = crypto.randomUUID();
+  await db
+    .prepare("UPDATE vault SET password_hash = ?, password_salt = ? WHERE id = 1")
+    .bind(await hashAuthToken(authToken, passwordSalt), passwordSalt)
+    .run();
 }
 ```
 
@@ -1908,56 +1764,38 @@ export async function listSessions(db) {
 }
 ```
 
-`src/db/vault.js`:
+`src/lib/session.js`:
 
 ```js
-const enc = new TextEncoder();
+import { HttpError } from "./http.js";
+import { verifySession } from "../db/sessions.js";
 
-// The auth token is ALREADY the output of 600k PBKDF2 rounds on the client, so
-// this second pass exists to blunt a database read, not to strengthen a weak
-// password. The server never sees the password itself.
-export async function hashAuthToken(authToken, saltHex) {
-  const base = await crypto.subtle.importKey("raw", enc.encode(authToken), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: enc.encode(saltHex), iterations: 100000, hash: "SHA-256" },
-    base,
-    256,
-  );
-  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const COOKIE = "sos_session";
+export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+export function sessionCookie(token, maxAgeSec = SESSION_TTL_MS / 1000) {
+  return `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`;
 }
 
-export function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+export function clearCookie() {
+  return `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
 }
 
-export async function getVault(db) {
-  return db.prepare("SELECT * FROM vault WHERE id = 1").first();
+export function readCookie(request) {
+  const header = request.headers.get("cookie") || "";
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === COOKIE) return rest.join("=");
+  }
+  return null;
 }
 
-export async function createVault(db, f) {
-  await db
-    .prepare(
-      `INSERT INTO vault (id, kdf_salt, kdf_iterations, auth_hash, auth_salt,
-        recovery_auth_hash, wrapped_dek_pw, wrapped_dek_pw_iv, recovery_salt,
-        wrapped_dek_recovery, wrapped_dek_recovery_iv, verifier, verifier_iv, created_at)
-       VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    )
-    .bind(
-      f.kdfSalt, f.kdfIterations, f.authHash, f.authSalt, f.recoveryAuthHash,
-      f.wrappedDekPw, f.wrappedDekPwIv, f.recoverySalt, f.wrappedDekRecovery,
-      f.wrappedDekRecoveryIv, f.verifier, f.verifierIv, Date.now(),
-    )
-    .run();
-}
-
-export async function rewrapVault(db, f) {
-  await db
-    .prepare("UPDATE vault SET auth_hash = ?, auth_salt = ?, wrapped_dek_pw = ?, wrapped_dek_pw_iv = ? WHERE id = 1")
-    .bind(f.authHash, f.authSalt, f.wrappedDekPw, f.wrappedDekPwIv)
-    .run();
+export async function requireSession(request, env) {
+  const token = readCookie(request);
+  if (!token) throw new HttpError(401, "unauthorized");
+  const session = await verifySession(env.DB, token);
+  if (!session) throw new HttpError(401, "unauthorized");
+  return session;
 }
 ```
 
@@ -1965,36 +1803,21 @@ export async function rewrapVault(db, f) {
 
 ```js
 import { json, readJson, HttpError } from "../lib/http.js";
-import { getVault, createVault, hashAuthToken } from "../db/vault.js";
+import { getVault, createVault } from "../db/vault.js";
 import { createSession } from "../db/sessions.js";
 import { sessionCookie, SESSION_TTL_MS } from "../lib/session.js";
-
-const REQUIRED = [
-  "authToken", "recoveryAuthToken", "kdfSalt", "kdfIterations", "wrappedDekPw", "wrappedDekPwIv",
-  "recoverySalt", "wrappedDekRecovery", "wrappedDekRecoveryIv", "verifier", "verifierIv",
-];
 
 export async function handleSetup(request, env) {
   if (await getVault(env.DB)) throw new HttpError(409, "already claimed");
 
   const body = await readJson(request);
-  for (const key of REQUIRED) {
+  for (const key of ["authToken", "kdfSalt", "kdfIterations"]) {
     if (body[key] === undefined || body[key] === null || body[key] === "") {
       throw new HttpError(400, `missing ${key}`);
     }
   }
 
-  // The recovery code is simply a second password: it gets its own auth token
-  // and its own wrapping of the same data key. That keeps recovery on the
-  // already-tested login path instead of needing an unauthenticated side door.
-  const authSalt = crypto.randomUUID();
-  await createVault(env.DB, {
-    ...body,
-    authSalt,
-    authHash: await hashAuthToken(body.authToken, authSalt),
-    recoveryAuthHash: await hashAuthToken(body.recoveryAuthToken, authSalt),
-  });
-
+  await createVault(env.DB, body);
   const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS);
   return json({ ok: true }, 200, { "set-cookie": sessionCookie(token) });
 }
@@ -2004,58 +1827,27 @@ export async function handleSetup(request, env) {
 
 ```js
 import { json, readJson, HttpError, checkOrigin } from "../lib/http.js";
-import { getVault, rewrapVault, hashAuthToken, timingSafeEqual } from "../db/vault.js";
+import { getVault, verifyAuthToken, setPassword } from "../db/vault.js";
 import { createSession, revokeSession, revokeAll, listSessions } from "../db/sessions.js";
 import { sessionCookie, clearCookie, readCookie, requireSession, SESSION_TTL_MS } from "../lib/session.js";
 
 // Pre-auth by necessity: the client needs the salt and iteration count to
-// derive the auth token it is about to send. Nothing wrapped is exposed here.
+// derive the token it is about to send. Both are public values.
 export async function handleKdf(request, env) {
   const vault = await getVault(env.DB);
   if (!vault) return json({ setup: false });
-  // Salts are public by construction. Nothing wrapped is exposed here.
-  return json({
-    setup: true,
-    kdfSalt: vault.kdf_salt,
-    kdfIterations: vault.kdf_iterations,
-    recoverySalt: vault.recovery_salt,
-  });
+  return json({ setup: true, kdfSalt: vault.kdf_salt, kdfIterations: vault.kdf_iterations });
 }
 
 export async function handleLogin(request, env) {
   if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
 
-  const vault = await getVault(env.DB);
-  if (!vault) throw new HttpError(409, "not set up");
-
   const body = await readJson(request);
   if (typeof body.authToken !== "string") throw new HttpError(400, "missing authToken");
-
-  // Either the password's auth token or the recovery code's is accepted. The
-  // client is told which one worked so it knows which wrapping to unwrap.
-  const candidate = await hashAuthToken(body.authToken, vault.auth_salt);
-  let unlockedVia = null;
-  if (timingSafeEqual(candidate, vault.auth_hash)) unlockedVia = "password";
-  else if (timingSafeEqual(candidate, vault.recovery_auth_hash)) unlockedVia = "recovery";
-  if (!unlockedVia) throw new HttpError(401, "unauthorized");
+  if (!(await verifyAuthToken(env.DB, body.authToken))) throw new HttpError(401, "unauthorized");
 
   const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS);
-  return json(
-    {
-      unlockedVia,
-      kdfSalt: vault.kdf_salt,
-      kdfIterations: vault.kdf_iterations,
-      wrappedDekPw: vault.wrapped_dek_pw,
-      wrappedDekPwIv: vault.wrapped_dek_pw_iv,
-      recoverySalt: vault.recovery_salt,
-      wrappedDekRecovery: vault.wrapped_dek_recovery,
-      wrappedDekRecoveryIv: vault.wrapped_dek_recovery_iv,
-      verifier: vault.verifier,
-      verifierIv: vault.verifier_iv,
-    },
-    200,
-    { "set-cookie": sessionCookie(token) },
-  );
+  return json({ ok: true }, 200, { "set-cookie": sessionCookie(token) });
 }
 
 export async function handleLogout(request, env) {
@@ -2081,35 +1873,31 @@ export async function handlePassword(request, env) {
   if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
 
   const body = await readJson(request);
-  for (const key of ["authToken", "wrappedDekPw", "wrappedDekPwIv"]) {
+  for (const key of ["currentAuthToken", "newAuthToken"]) {
     if (typeof body[key] !== "string" || !body[key]) throw new HttpError(400, `missing ${key}`);
   }
 
-  const authSalt = crypto.randomUUID();
-  await rewrapVault(env.DB, {
-    authSalt,
-    authHash: await hashAuthToken(body.authToken, authSalt),
-    wrappedDekPw: body.wrappedDekPw,
-    wrappedDekPwIv: body.wrappedDekPwIv,
-  });
+  // A live session is not enough to change the password -- an unattended
+  // logged-in browser must not be able to lock the owner out.
+  if (!(await verifyAuthToken(env.DB, body.currentAuthToken))) throw new HttpError(403, "wrong password");
 
-  // Deliberately touches neither the records table nor the recovery wrapping.
+  await setPassword(env.DB, body.newAuthToken);
   return json({ ok: true });
 }
 ```
 
-Wire these into `route()` in `src/index.js`, matching on `request.method` and the normalised path.
+Wire all routes into `route()` in `src/index.js`, matching on method and normalised path.
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run --project server auth`
-Expected: PASS, 18 tests.
+Expected: PASS, 21 tests.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: vault setup, login, sessions and password re-wrap"
+git commit -m "feat: vault, sessions, login and password change"
 ```
 
 ---
@@ -2122,179 +1910,48 @@ git commit -m "feat: vault setup, login, sessions and password re-wrap"
 - Test: `tests/server/sync.test.js`, `tests/client/merge.test.js`
 
 **Interfaces:**
-- Consumes: `requireSession` from `src/lib/session.js`; `json`, `readJson`, `HttpError`, `checkOrigin` from `src/lib/http.js`.
+- Consumes: `requireSession`, `json`, `readJson`, `HttpError`, `checkOrigin`.
 - Produces:
-  - `shared/merge.js`: `incomingWins(incoming, stored): boolean`. **One implementation, imported by both bundles** — the server via `src/db/records.js` and the browser via `client/core/store.js` (Task 9). esbuild bundles both sides, so a single module serves both. If server and client ever disagreed on this rule, two devices would stop converging and nothing would report it.
-  - `src/db/records.js`: `since(db, sinceMs, limit)` returning `{ rows, more }`; `upsertMany(db, rows)` returning `{ applied, rejected }`; `validateRow(row)`; `CHUNK`.
-  - Wire row shape (JSON, base64 for binary): `{ id, type, updated_at, device_id, deleted, iv, ciphertext }`.
-  - Routes: `GET /api/sync?since=<ms>&limit=<n>`, `POST /api/sync`.
+  - `shared/merge.js`: `incomingWins(incoming, stored): boolean` — **one implementation, imported by both bundles.**
+  - `src/db/records.js`: `since(db, sinceMs, limit)` → `{ rows, more }`; `upsertMany(db, rows)` → `{ applied, rejected }`; `validateRow(row)`; `CHUNK`
+  - Wire row shape: `{ id, type, updated_at, device_id, deleted, body }` where `body` is a **JSON string**.
+  - Routes: `GET /api/sync?since=&limit=`, `POST /api/sync`
 
-- [ ] **Step 1: Write the failing test**
+This is the original Task 8 with `iv` + `ciphertext` replaced by a single `body` string. Everything else — the LWW rule, the device-id tiebreak, the `CHUNK = 90` guard on IN-clauses, the pagination contract — is unchanged.
 
-`tests/server/sync.test.js`:
+- [ ] **Step 1: Write the failing tests**
 
-```js
-import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { describe, it, expect, beforeEach } from "vitest";
-import worker from "../../src/index.js";
+`tests/client/merge.test.js` — four cases: nothing stored wins; newer timestamp wins; exact tie goes to the LOWER `device_id`; and symmetry (exactly one side of a tie wins).
 
-const ORIGIN = "https://os.test";
-const SETUP = {
-  authToken: "a".repeat(64), kdfSalt: "AAAA", kdfIterations: 600000,
-  wrappedDekPw: "B", wrappedDekPwIv: "C", recoverySalt: "D",
-  wrappedDekRecovery: "E", wrappedDekRecoveryIv: "F", verifier: "G", verifierIv: "H",
-};
-let cookie;
+`tests/server/sync.test.js` — write a case for each of the following. Use a helper `row(id, updatedAt, extra)` producing `{ id, type: "task", updated_at, device_id: "dev-a", deleted: 0, body: '{"t":1}' }`, and log in via `/api/setup` in `beforeEach` to get a session cookie:
 
-async function call(path, init = {}) {
-  const headers = new Headers(init.headers || {});
-  if (init.body) headers.set("content-type", "application/json");
-  if (!headers.has("origin")) headers.set("origin", ORIGIN);
-  if (cookie && !headers.has("cookie")) headers.set("cookie", cookie);
-  const ctx = createExecutionContext();
-  const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env, ctx);
-  await waitOnExecutionContext(ctx);
-  return res;
-}
+- 401 on GET and on POST without a session
+- stores a row and reads it back with `body` intact
+- `since` is exclusive
+- a tombstone round-trips (`deleted: 1`)
+- a newer write is applied
+- an older write is REJECTED and the winner reported as `{ id, updated_at }`
+- an exact timestamp tie resolves to the lower `device_id` (incoming `dev-a` beats stored `dev-b`)
+- **a 250-row batch succeeds** — proves the D1 100-parameter ceiling is chunked
+- pagination: 120 rows, `limit=100`, first page `more: true`, second page 20 rows `more: false`
+- 400 on a row missing a field
+- 403 on a cross-origin POST
+- **the server never parses `body`** — store a row whose `body` is the string `not valid json at all`, and assert `GET /api/sync` returns it verbatim with a 200. The sync layer is a dumb pipe; only `src/debrief.js` may look inside.
 
-const row = (id, updatedAt, extra = {}) => ({
-  id, type: "task", updated_at: updatedAt, device_id: "dev-a",
-  deleted: 0, iv: "aXY=", ciphertext: "Y3Q=", ...extra,
-});
+- [ ] **Step 2: Run tests to verify they fail**
 
-beforeEach(async () => {
-  await env.DB.prepare("DELETE FROM records").run();
-  await env.DB.prepare("DELETE FROM vault").run();
-  await env.DB.prepare("DELETE FROM sessions").run();
-  cookie = null;
-  const res = await call("/api/setup", { method: "POST", body: JSON.stringify(SETUP) });
-  cookie = (res.headers.get("set-cookie") || "").split(";")[0];
-});
-
-describe("auth gate", () => {
-  it("401s GET without a session", async () => {
-    expect((await call("/api/sync?since=0", { headers: { cookie: "sos_session=nope" } })).status).toBe(401);
-  });
-  it("401s POST without a session", async () => {
-    const res = await call("/api/sync", {
-      method: "POST", headers: { cookie: "sos_session=nope" }, body: JSON.stringify({ rows: [] }),
-    });
-    expect(res.status).toBe(401);
-  });
-});
-
-describe("push and pull", () => {
-  it("stores a row and reads it back", async () => {
-    const post = await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 1000)] }) });
-    expect(post.status).toBe(200);
-    expect((await post.json()).applied).toBe(1);
-
-    const body = await (await call("/api/sync?since=0")).json();
-    expect(body.rows).toHaveLength(1);
-    expect(body.rows[0].id).toBe("r1");
-    expect(body.rows[0].ciphertext).toBe("Y3Q=");
-  });
-
-  it("filters by since, exclusive", async () => {
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 1000), row("r2", 2000)] }) });
-    const body = await (await call("/api/sync?since=1000")).json();
-    expect(body.rows.map((r) => r.id)).toEqual(["r2"]);
-  });
-
-  it("round-trips a tombstone", async () => {
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 1000)] }) });
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 2000, { deleted: 1 })] }) });
-    const body = await (await call("/api/sync?since=0")).json();
-    expect(body.rows[0].deleted).toBe(1);
-  });
-});
-
-describe("last-write-wins", () => {
-  it("accepts a newer write", async () => {
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 1000)] }) });
-    const res = await call("/api/sync", {
-      method: "POST", body: JSON.stringify({ rows: [row("r1", 2000, { ciphertext: "TkVX" })] }),
-    });
-    expect((await res.json()).applied).toBe(1);
-    const body = await (await call("/api/sync?since=0")).json();
-    expect(body.rows[0].ciphertext).toBe("TkVX");
-  });
-
-  it("REJECTS an older write and reports the winner", async () => {
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 2000)] }) });
-    const res = await call("/api/sync", {
-      method: "POST", body: JSON.stringify({ rows: [row("r1", 1000, { ciphertext: "T0xE" })] }),
-    });
-    const body = await res.json();
-    expect(body.applied).toBe(0);
-    expect(body.rejected).toEqual([{ id: "r1", updated_at: 2000 }]);
-
-    const after = await (await call("/api/sync?since=0")).json();
-    expect(after.rows[0].ciphertext).toBe("Y3Q=");
-  });
-
-  it("breaks an exact timestamp tie on the LOWER device id, deterministically", async () => {
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [row("r1", 1000, { device_id: "dev-b" })] }) });
-    const res = await call("/api/sync", {
-      method: "POST",
-      body: JSON.stringify({ rows: [row("r1", 1000, { device_id: "dev-a", ciphertext: "TE9TRQ==" })] }),
-    });
-    // "dev-a" < "dev-b", so the incoming row wins.
-    expect((await res.json()).applied).toBe(1);
-  });
-});
-
-describe("limits", () => {
-  it("handles a batch far larger than D1's 100-parameter ceiling", async () => {
-    const rows = Array.from({ length: 250 }, (_, i) => row(`r${i}`, 1000 + i));
-    const res = await call("/api/sync", { method: "POST", body: JSON.stringify({ rows }) });
-    expect(res.status).toBe(200);
-    expect((await res.json()).applied).toBe(250);
-    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM records").first()).n).toBe(250);
-  });
-
-  it("paginates a pull and signals more", async () => {
-    const rows = Array.from({ length: 120 }, (_, i) => row(`r${i}`, 1000 + i));
-    await call("/api/sync", { method: "POST", body: JSON.stringify({ rows }) });
-
-    const first = await (await call("/api/sync?since=0&limit=100")).json();
-    expect(first.rows).toHaveLength(100);
-    expect(first.more).toBe(true);
-
-    const second = await (await call(`/api/sync?since=${first.rows[99].updated_at}&limit=100`)).json();
-    expect(second.rows).toHaveLength(20);
-    expect(second.more).toBe(false);
-  });
-
-  it("400s a row missing a field", async () => {
-    const res = await call("/api/sync", { method: "POST", body: JSON.stringify({ rows: [{ id: "r1" }] }) });
-    expect(res.status).toBe(400);
-  });
-
-  it("rejects a cross-origin POST", async () => {
-    const res = await call("/api/sync", {
-      method: "POST", headers: { origin: "https://evil.test" }, body: JSON.stringify({ rows: [] }),
-    });
-    expect(res.status).toBe(403);
-  });
-});
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `npx vitest run --project server sync`
-Expected: FAIL — `/api/sync` 404s.
+Run: `npx vitest run sync merge`
+Expected: FAIL — modules do not exist.
 
 - [ ] **Step 3: Write the implementation**
 
-`shared/merge.js` — the single source of truth for the conflict rule:
+`shared/merge.js`:
 
 ```js
 // Imported by BOTH bundles: the Worker via src/db/records.js and the browser
 // via client/core/store.js. Newer wins; an exact tie goes to the LOWER
 // device_id, so two devices converge on the same answer without talking to
-// each other. There is deliberately only one copy of this function -- two
-// copies that drifted would desynchronise the devices silently.
+// each other. There is deliberately only one copy of this function.
 export function incomingWins(incoming, stored) {
   if (!stored) return true;
   if (incoming.updated_at !== stored.updated_at) return incoming.updated_at > stored.updated_at;
@@ -2302,38 +1959,12 @@ export function incomingWins(incoming, stored) {
 }
 ```
 
-`tests/client/merge.test.js` — runs in the node project since the module is pure:
-
-```js
-import { describe, it, expect } from "vitest";
-import { incomingWins } from "../../shared/merge.js";
-
-describe("incomingWins", () => {
-  it("accepts anything when nothing is stored", () => {
-    expect(incomingWins({ updated_at: 1, device_id: "a" }, null)).toBe(true);
-  });
-  it("prefers the newer timestamp", () => {
-    expect(incomingWins({ updated_at: 2, device_id: "b" }, { updated_at: 1, device_id: "a" })).toBe(true);
-    expect(incomingWins({ updated_at: 1, device_id: "a" }, { updated_at: 2, device_id: "b" })).toBe(false);
-  });
-  it("breaks a tie on the lower device id", () => {
-    expect(incomingWins({ updated_at: 1, device_id: "a" }, { updated_at: 1, device_id: "b" })).toBe(true);
-    expect(incomingWins({ updated_at: 1, device_id: "b" }, { updated_at: 1, device_id: "a" })).toBe(false);
-  });
-  it("is symmetric: exactly one side wins a tie", () => {
-    const a = { updated_at: 1, device_id: "a" };
-    const b = { updated_at: 1, device_id: "b" };
-    expect(incomingWins(a, b)).not.toBe(incomingWins(b, a));
-  });
-});
-```
-
 `src/db/records.js`:
 
 ```js
 import { incomingWins } from "../../shared/merge.js";
 
-// D1 binds at most 100 parameters PER STATEMENT. The INSERT below uses 7, so
+// D1 binds at most 100 parameters PER STATEMENT. The INSERT below uses 6, so
 // the ceiling only bites on IN-clauses -- hence CHUNK. Local SQLite will not
 // catch a violation; production will.
 export const CHUNK = 90;
@@ -2344,14 +1975,15 @@ export function validateRow(row) {
   if (typeof row.type !== "string" || !row.type) return false;
   if (!Number.isFinite(row.updated_at)) return false;
   if (typeof row.device_id !== "string") return false;
-  if (typeof row.iv !== "string" || typeof row.ciphertext !== "string") return false;
+  // Deliberately NOT parsed. The body is opaque here (spec 2.3a).
+  if (typeof row.body !== "string") return false;
   return true;
 }
 
 export async function since(db, sinceMs, limit) {
   const { results } = await db
     .prepare(
-      `SELECT id, type, updated_at, device_id, deleted, iv, ciphertext
+      `SELECT id, type, updated_at, device_id, deleted, body
          FROM records WHERE updated_at > ? ORDER BY updated_at ASC, id ASC LIMIT ?`,
     )
     .bind(sinceMs, limit + 1)
@@ -2381,12 +2013,12 @@ export async function upsertMany(db, rows) {
   const rejected = [];
   const statements = [];
 
-  const sql = `INSERT INTO records (id, type, updated_at, device_id, deleted, iv, ciphertext)
-               VALUES (?,?,?,?,?,?,?)
+  const sql = `INSERT INTO records (id, type, updated_at, device_id, deleted, body)
+               VALUES (?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET
                  type = excluded.type, updated_at = excluded.updated_at,
                  device_id = excluded.device_id, deleted = excluded.deleted,
-                 iv = excluded.iv, ciphertext = excluded.ciphertext`;
+                 body = excluded.body`;
 
   for (const row of rows) {
     const stored = existing.get(row.id);
@@ -2395,10 +2027,7 @@ export async function upsertMany(db, rows) {
       continue;
     }
     statements.push(
-      db.prepare(sql).bind(
-        row.id, row.type, row.updated_at, row.device_id,
-        row.deleted ? 1 : 0, row.iv, row.ciphertext,
-      ),
+      db.prepare(sql).bind(row.id, row.type, row.updated_at, row.device_id, row.deleted ? 1 : 0, row.body),
     );
   }
 
@@ -2439,161 +2068,52 @@ export async function handleSyncPush(request, env) {
 }
 ```
 
-Register `GET /api/sync` and `POST /api/sync` in `src/index.js`.
+- [ ] **Step 4: Run tests to verify they pass**
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npx vitest run --project server sync`
-Expected: PASS, 12 tests.
+Run: `npx vitest run sync merge`
+Expected: PASS — 4 client, 13 server.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: encrypted record sync with server-side LWW and D1 chunking"
+git commit -m "feat: record sync with server-side LWW and D1 chunking"
 ```
 
 ---
 
-### Task 9: Client store, outbox and merge
+### Task 9: Client store and outbox
 
 **Files:**
 - Create: `client/core/idb.js`, `client/core/store.js`
 - Test: `tests/client/store.test.js`
 
 **Interfaces:**
-- Consumes: `encryptRecord`, `decryptRecord`, `toB64`, `fromB64` from `client/core/crypto.js`; **`incomingWins` from `shared/merge.js`** (built and tested in Task 8 — do not create a second copy).
+- Consumes: `incomingWins` from `shared/merge.js`.
 - Produces:
-  - `client/core/idb.js`: `openDb(name)`, `get(db, store, key)`, `put(db, store, value)`, `del(db, store, key)`, `all(db, store)`, `clear(db, store)`. Object stores: `records` (keyPath `id`), `outbox` (keyPath `id`), `meta` (keyPath `k`).
-  - `client/core/store.js`: `createStore({ db, dek, deviceId, now })` returning `{ list(type), get(id), put(type, id, body), remove(id), applyRemote(rows), outbox(), clearOutbox(ids), meta(k), setMeta(k, v) }`.
+  - `client/core/idb.js`: `openDb(name)`, `get`, `put`, `del`, `all`, `clear`. Object stores: `records` (keyPath `id`), `outbox` (keyPath `id`), `meta` (keyPath `k`).
+  - `client/core/store.js`: `createStore({ db, deviceId, now })` → `{ list(type), get(id), put(type, id, body), remove(id), applyRemote(rows), outbox(), clearOutbox(ids), meta(k), setMeta(k, v) }`
+
+Identical to the original Task 9 except that `put` no longer encrypts and `applyRemote` no longer decrypts — `body` is `JSON.stringify`'d on the way out and `JSON.parse`'d on the way in. **Note there is no `dek` parameter any more.**
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/store.test.js`:
+Cover, in `tests/client/store.test.js`:
 
-```js
-import { describe, it, expect, beforeEach } from "vitest";
-import { openDb } from "../../client/core/idb.js";
-import { createStore } from "../../client/core/store.js";
-import { generateDek, importDek, encryptRecord, toB64 } from "../../client/core/crypto.js";
-
-let store, dek;
-
-beforeEach(async () => {
-  indexedDB.deleteDatabase("samuelos-test");
-  const db = await openDb("samuelos-test");
-  dek = await importDek(await generateDek(), false);
-  store = createStore({ db, dek, deviceId: "dev-a" });
-});
-
-// incomingWins itself is tested in tests/client/merge.test.js against
-// shared/merge.js. These tests exercise it only through the store.
-
-describe("local writes", () => {
-  it("reads back what it wrote", async () => {
-    await store.put("task", "t1", { title: "Buy milk" });
-    expect((await store.get("t1")).body.title).toBe("Buy milk");
-  });
-
-  it("lists by type only", async () => {
-    await store.put("task", "t1", { title: "a" });
-    await store.put("habit", "h1", { name: "b" });
-    expect((await store.list("task")).map((r) => r.id)).toEqual(["t1"]);
-  });
-
-  it("queues every write in the outbox", async () => {
-    await store.put("task", "t1", { title: "a" });
-    await store.put("task", "t2", { title: "b" });
-    expect((await store.outbox()).map((r) => r.id).sort()).toEqual(["t1", "t2"]);
-  });
-
-  it("ENCRYPTS what goes into the outbox", async () => {
-    await store.put("task", "t1", { title: "SECRET" });
-    const [queued] = await store.outbox();
-    expect(JSON.stringify(queued)).not.toContain("SECRET");
-    expect(typeof queued.ciphertext).toBe("string");
-  });
-
-  it("removes with a tombstone rather than deleting outright", async () => {
-    await store.put("task", "t1", { title: "a" });
-    await store.remove("t1");
-    expect(await store.get("t1")).toBeUndefined();
-    expect((await store.outbox()).find((r) => r.id === "t1").deleted).toBe(1);
-  });
-
-  it("drains only the ids it is told to clear", async () => {
-    await store.put("task", "t1", { title: "a" });
-    await store.put("task", "t2", { title: "b" });
-    await store.clearOutbox(["t1"]);
-    expect((await store.outbox()).map((r) => r.id)).toEqual(["t2"]);
-  });
-});
-
-describe("applyRemote", () => {
-  async function wire(id, updatedAt, body, deviceId = "dev-b", deleted = 0) {
-    const { iv, ciphertext } = await encryptRecord(dek, body);
-    return {
-      id, type: "task", updated_at: updatedAt, device_id: deviceId, deleted,
-      iv: toB64(iv), ciphertext: toB64(ciphertext),
-    };
-  }
-
-  it("inserts a remote row", async () => {
-    await store.applyRemote([await wire("t1", 5000, { title: "remote" })]);
-    expect((await store.get("t1")).body.title).toBe("remote");
-  });
-
-  it("lets a newer remote row overwrite a local one", async () => {
-    await store.put("task", "t1", { title: "local" });
-    const local = await store.get("t1");
-    await store.applyRemote([await wire("t1", local.updated_at + 1000, { title: "remote" })]);
-    expect((await store.get("t1")).body.title).toBe("remote");
-  });
-
-  it("does NOT let an older remote row overwrite a local one", async () => {
-    await store.put("task", "t1", { title: "local" });
-    const local = await store.get("t1");
-    await store.applyRemote([await wire("t1", local.updated_at - 1000, { title: "stale" })]);
-    expect((await store.get("t1")).body.title).toBe("local");
-  });
-
-  it("applies a remote tombstone", async () => {
-    await store.put("task", "t1", { title: "local" });
-    const local = await store.get("t1");
-    await store.applyRemote([await wire("t1", local.updated_at + 1000, {}, "dev-b", 1)]);
-    expect(await store.get("t1")).toBeUndefined();
-  });
-
-  it("does NOT queue a remotely applied row back into the outbox", async () => {
-    await store.applyRemote([await wire("t1", 5000, { title: "remote" })]);
-    // Re-queueing would make every pull generate a push, forever.
-    expect(await store.outbox()).toHaveLength(0);
-  });
-
-  it("survives ONE undecryptable row without losing the others", async () => {
-    const good = await wire("t1", 5000, { title: "fine" });
-    const bad = { ...(await wire("t2", 5000, { title: "x" })), ciphertext: toB64(new Uint8Array([1, 2, 3])) };
-    await store.applyRemote([good, bad]);
-    expect((await store.get("t1")).body.title).toBe("fine");
-    expect((await store.get("t2")).damaged).toBe(true);
-  });
-});
-
-describe("meta", () => {
-  it("round-trips a cursor", async () => {
-    await store.setMeta("cursor", 1234);
-    expect(await store.meta("cursor")).toBe(1234);
-  });
-  it("returns undefined for an unset key", async () => {
-    expect(await store.meta("nope")).toBeUndefined();
-  });
-});
-```
+- writes read back; `list(type)` filters by type; tombstoned records are excluded from `get` and `list`
+- every write queues into the outbox
+- **the queued row's `body` is a JSON string, not an object** — the sync API sends it verbatim
+- `remove` writes a tombstone with `deleted: 1` rather than deleting the row
+- `clearOutbox(ids)` drains only the named ids
+- `applyRemote` inserts a remote row; a newer remote row overwrites a local one; an **older** remote row does not; a remote tombstone removes it
+- `applyRemote` does **not** re-queue what it just applied — otherwise every pull generates a push and the two devices ping-pong forever
+- **one malformed `body` does not lose the others**: apply a batch where one row's `body` is `"{{{"` and assert the good row is stored while the bad one is marked `damaged: true` rather than throwing. One bad record must never blank the dashboard.
+- `meta` round-trips a cursor and returns `undefined` for an unset key
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run --project client store`
-Expected: FAIL — cannot resolve `client/core/idb.js`.
+Expected: FAIL — modules do not exist.
 
 - [ ] **Step 3: Write the implementation**
 
@@ -2636,15 +2156,16 @@ export const clear = (db, store) => run(db, store, "readwrite", (s) => s.clear()
 ```js
 import * as idb from "./idb.js";
 import { incomingWins } from "../../shared/merge.js";
-import { encryptRecord, decryptRecord, toB64, fromB64 } from "./crypto.js";
 
-export function createStore({ db, dek, deviceId, now = () => Date.now() }) {
+export function createStore({ db, deviceId, now = () => Date.now() }) {
   async function queue(record) {
-    const { iv, ciphertext } = await encryptRecord(dek, record.body || {});
     await idb.put(db, "outbox", {
-      id: record.id, type: record.type, updated_at: record.updated_at,
-      device_id: record.device_id, deleted: record.deleted ? 1 : 0,
-      iv: toB64(iv), ciphertext: toB64(ciphertext),
+      id: record.id,
+      type: record.type,
+      updated_at: record.updated_at,
+      device_id: record.device_id,
+      deleted: record.deleted ? 1 : 0,
+      body: JSON.stringify(record.body || {}),
     });
   }
 
@@ -2677,7 +2198,7 @@ export function createStore({ db, dek, deviceId, now = () => Date.now() }) {
     },
 
     // Applies WITHOUT queueing: re-queueing a row that just arrived would make
-    // every pull generate a push and the two devices would ping-pong forever.
+    // every pull generate a push, forever.
     async applyRemote(rows) {
       for (const wire of rows) {
         const stored = await idb.get(db, "records", wire.id);
@@ -2687,7 +2208,7 @@ export function createStore({ db, dek, deviceId, now = () => Date.now() }) {
         let damaged = false;
         if (!wire.deleted) {
           try {
-            body = await decryptRecord(dek, fromB64(wire.iv), fromB64(wire.ciphertext));
+            body = JSON.parse(wire.body);
           } catch {
             // One unreadable record must never blank the app. Mark and continue.
             damaged = true;
@@ -2721,18 +2242,20 @@ export function createStore({ db, dek, deviceId, now = () => Date.now() }) {
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run --project client store`
-Expected: PASS, 17 tests.
+Expected: PASS, 14 tests.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: local-first store with durable outbox and damaged-record tolerance"
+git commit -m "feat: local-first store with durable outbox"
 ```
 
 ---
 
 ### Task 10: The sync engine
+
+Unchanged from the original plan — the engine never cared what was in `body`.
 
 **Files:**
 - Create: `client/core/sync.js`
@@ -2740,164 +2263,24 @@ git commit -m "feat: local-first store with durable outbox and damaged-record to
 
 **Interfaces:**
 - Consumes: the store from Task 9.
-- Produces: `createSync({ store, fetchImpl, onStatus, batchSize })` returning `{ pull(), push(), runOnce(), start(intervalMs), stop() }`. Status values: `"syncing" | "idle" | "offline" | "error"`.
+- Produces: `createSync({ store, fetchImpl, onStatus, batchSize })` → `{ pull(), push(), runOnce(), start(intervalMs), stop() }`. Status values: `"syncing" | "idle" | "offline" | "error"`.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/sync.test.js`:
+`tests/client/sync.test.js` — twelve cases:
 
-```js
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { openDb } from "../../client/core/idb.js";
-import { createStore } from "../../client/core/store.js";
-import { createSync } from "../../client/core/sync.js";
-import { generateDek, importDek } from "../../client/core/crypto.js";
+**push:** sends the outbox and clears what was applied · clears a **rejected** row too, since the server holds the winner and retrying can never win · **keeps** the outbox when the request throws · does nothing when the outbox is empty · chunks 250 queued rows into three requests at `batchSize: 100`
 
-let store;
+**pull:** advances the cursor to the newest row seen · follows pagination until `more` is false · starts from cursor 0 on a first run · does not move the cursor when the page is empty
 
-beforeEach(async () => {
-  indexedDB.deleteDatabase("samuelos-sync-test");
-  const db = await openDb("samuelos-sync-test");
-  store = createStore({ db, dek: await importDek(await generateDek(), false), deviceId: "dev-a" });
-});
+**status:** reports `"offline"` (not `"error"`) when `fetch` throws a `TypeError` — showing an error for a subway tunnel is a lie · reports `"error"` on a 500 · ends `"idle"` on success
 
-function fakeFetch(handlers) {
-  return vi.fn(async (url, init) => {
-    const method = (init && init.method) || "GET";
-    const key = `${method} ${new URL(url, "https://os.test").pathname}`;
-    const handler = handlers[key];
-    if (!handler) throw new Error(`unexpected ${key}`);
-    return handler(url, init);
-  });
-}
-
-const ok = (body) =>
-  new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-
-describe("push", () => {
-  it("sends the outbox and clears what was applied", async () => {
-    await store.put("task", "t1", { title: "a" });
-    const fetchImpl = fakeFetch({ "POST /api/sync": async () => ok({ applied: 1, rejected: [] }) });
-
-    await createSync({ store, fetchImpl }).push();
-
-    expect(fetchImpl).toHaveBeenCalledOnce();
-    expect(await store.outbox()).toHaveLength(0);
-  });
-
-  it("clears a REJECTED row too, since the server holds the winner", async () => {
-    await store.put("task", "t1", { title: "a" });
-    const fetchImpl = fakeFetch({
-      "POST /api/sync": async () => ok({ applied: 0, rejected: [{ id: "t1", updated_at: 9999 }] }),
-    });
-
-    await createSync({ store, fetchImpl }).push();
-
-    // Leaving it queued would retry the same losing write forever.
-    expect(await store.outbox()).toHaveLength(0);
-  });
-
-  it("KEEPS the outbox when the request fails", async () => {
-    await store.put("task", "t1", { title: "a" });
-    const fetchImpl = fakeFetch({ "POST /api/sync": async () => { throw new TypeError("offline"); } });
-
-    await expect(createSync({ store, fetchImpl }).push()).rejects.toThrow();
-    expect(await store.outbox()).toHaveLength(1);
-  });
-
-  it("does nothing when the outbox is empty", async () => {
-    const fetchImpl = fakeFetch({});
-    await createSync({ store, fetchImpl }).push();
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it("chunks a large outbox into several requests", async () => {
-    for (let i = 0; i < 250; i++) await store.put("task", `t${i}`, { title: `${i}` });
-    const fetchImpl = fakeFetch({ "POST /api/sync": async () => ok({ applied: 100, rejected: [] }) });
-
-    await createSync({ store, fetchImpl, batchSize: 100 }).push();
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-  });
-});
-
-describe("pull", () => {
-  const remoteRow = (id, updatedAt) => ({
-    id, type: "task", updated_at: updatedAt, device_id: "dev-b", deleted: 1, iv: "", ciphertext: "",
-  });
-
-  it("advances the cursor to the newest row seen", async () => {
-    const fetchImpl = fakeFetch({
-      "GET /api/sync": async () => ok({ rows: [remoteRow("t1", 500)], more: false }),
-    });
-    await createSync({ store, fetchImpl }).pull();
-    expect(await store.meta("cursor")).toBe(500);
-  });
-
-  it("follows pagination until more is false", async () => {
-    let call = 0;
-    const fetchImpl = fakeFetch({
-      "GET /api/sync": async () => {
-        call += 1;
-        return ok({ rows: [remoteRow(`t${call}`, call * 100)], more: call < 3 });
-      },
-    });
-    await createSync({ store, fetchImpl }).pull();
-    expect(call).toBe(3);
-    expect(await store.meta("cursor")).toBe(300);
-  });
-
-  it("starts from cursor 0 on a first run", async () => {
-    const fetchImpl = fakeFetch({
-      "GET /api/sync": async (url) => {
-        expect(new URL(url, "https://os.test").searchParams.get("since")).toBe("0");
-        return ok({ rows: [], more: false });
-      },
-    });
-    await createSync({ store, fetchImpl }).pull();
-  });
-
-  it("does not move the cursor when the page is empty", async () => {
-    await store.setMeta("cursor", 900);
-    const fetchImpl = fakeFetch({ "GET /api/sync": async () => ok({ rows: [], more: false }) });
-    await createSync({ store, fetchImpl }).pull();
-    expect(await store.meta("cursor")).toBe(900);
-  });
-});
-
-describe("status reporting", () => {
-  it("reports offline rather than error on a network failure", async () => {
-    await store.put("task", "t1", { title: "a" });
-    const seen = [];
-    const fetchImpl = fakeFetch({ "POST /api/sync": async () => { throw new TypeError("Failed to fetch"); } });
-
-    await createSync({ store, fetchImpl, onStatus: (s) => seen.push(s) }).runOnce();
-    // Showing "error" for a subway tunnel is a lie.
-    expect(seen).toContain("offline");
-    expect(seen).not.toContain("error");
-  });
-
-  it("reports error on a 500", async () => {
-    await store.put("task", "t1", { title: "a" });
-    const seen = [];
-    const fetchImpl = fakeFetch({ "POST /api/sync": async () => new Response("boom", { status: 500 }) });
-
-    await createSync({ store, fetchImpl, onStatus: (s) => seen.push(s) }).runOnce();
-    expect(seen).toContain("error");
-  });
-
-  it("ends idle on success", async () => {
-    const seen = [];
-    const fetchImpl = fakeFetch({ "GET /api/sync": async () => ok({ rows: [], more: false }) });
-    await createSync({ store, fetchImpl, onStatus: (s) => seen.push(s) }).runOnce();
-    expect(seen[seen.length - 1]).toBe("idle");
-  });
-});
-```
+Use a `vi.fn()` fake `fetchImpl` keyed on `METHOD /path`; never touch the network.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run --project client sync`
-Expected: FAIL — cannot resolve `client/core/sync.js`.
+Expected: FAIL — module does not exist.
 
 - [ ] **Step 3: Write the implementation**
 
@@ -2960,7 +2343,7 @@ export function createSync({ store, fetchImpl = fetch, onStatus = () => {}, batc
       onStatus("idle");
     } catch (err) {
       // A TypeError from fetch means the network is gone, not that the server
-      // is broken.
+      // is broken. Showing "error" for a subway tunnel is a lie.
       onStatus(err instanceof TypeError ? "offline" : "error");
     } finally {
       running = false;
@@ -2995,157 +2378,107 @@ git commit -m "feat: sync engine with pagination, chunked push and honest offlin
 
 ---
 
-### Task 11: The debrief projection
-
-Shared by the app (which writes it) and the service worker (which reads it), so it must be pure and must do its date arithmetic at *read* time.
+### Task 11: The server-side debrief composer
 
 **Files:**
-- Create: `client/core/debrief.js`
-- Test: `tests/client/debrief.test.js`
+- Create: `src/debrief.js`
+- Test: `tests/server/debrief.test.js`
 
 **Interfaces:**
-- Consumes: `sectionTasks` from `client/core/sort-tasks.js`; `isComplete`, `isPaused` from `client/core/streak.js`.
-- Produces:
-  - `buildDebrief({ tasks, habits, entries, pauses }): object` — a compact projection with **no pre-rendered text and no baked-in "today"**.
-  - `renderDebrief(blob, today): { title, body }`.
+- Consumes: `sectionTasks` from `client/core/sort-tasks.js`; `isComplete`, `isPaused` from `client/core/streak.js`; `todayCivil` from `client/core/civil.js`.
+- Produces: `composeDebrief(db, { now, timezone, dayBoundary }): Promise<{ title, body } | null>` — returns `null` when there is nothing worth waking him for.
+
+**This module is the single documented exception to the "`body` is opaque to the server" rule** (spec §2.3a). Say so in a header comment, and keep every `JSON.parse` of a record body inside this file. If a later task needs to read record contents server-side, that is a spec change, not a convenience.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/debrief.test.js`:
+`tests/server/debrief.test.js`, seeding rows directly into D1:
 
 ```js
-import { describe, it, expect } from "vitest";
-import { buildDebrief, renderDebrief } from "../../client/core/debrief.js";
-
-const task = (id, extra = {}) => ({
-  id, title: id, due: null, scheduled: null, project: null, completedAt: null, ...extra,
-});
-const habit = (id) => ({
-  id, name: id, kind: "check", target: 1, order: 0, createdOn: "2026-01-01", archived: false,
+it("counts overdue, due today and habits outstanding", async () => {
+  // 1 overdue task, 1 due today, 2 habits of which 1 is done
+  // -> body contains "1 overdue", "1 due today", "1 habit left"
 });
 
-describe("buildDebrief", () => {
-  it("drops completed tasks", () => {
-    const blob = buildDebrief({
-      tasks: [task("a", { due: "2026-08-10" }), task("b", { completedAt: 1, due: "2026-08-10" })],
-      habits: [], entries: [], pauses: [],
-    });
-    expect(blob.tasks.map((t) => t.id)).toEqual(["a"]);
-  });
+it("pluralises habits correctly", async () => { /* "2 habits left" */ });
 
-  it("stores NO pre-rendered text", () => {
-    const blob = buildDebrief({ tasks: [task("a", { due: "2026-08-10" })], habits: [], entries: [], pauses: [] });
-    expect(JSON.stringify(blob)).not.toMatch(/overdue|due today/i);
-  });
-
-  it("carries a generatedAt timestamp", () => {
-    expect(typeof buildDebrief({ tasks: [], habits: [], entries: [], pauses: [] }).generatedAt).toBe("number");
-  });
+it("computes against the CURRENT day, not a stored snapshot", async () => {
+  // A task due tomorrow renders as "due today" when composed a day later,
+  // with no data change in between.
 });
 
-describe("renderDebrief", () => {
-  const blob = () =>
-    buildDebrief({
-      tasks: [
-        task("late", { due: "2026-08-08" }),
-        task("today", { due: "2026-08-10" }),
-        task("soon", { due: "2026-08-11" }),
-      ],
-      habits: [habit("h1"), habit("h2")],
-      entries: [{ habitId: "h1", date: "2026-08-10", value: 1 }],
-      pauses: [],
-    });
-
-  it("reads correctly on the day the blob was built", () => {
-    const { body } = renderDebrief(blob(), "2026-08-10");
-    expect(body).toContain("1 overdue");
-    expect(body).toContain("1 due today");
-  });
-
-  it("computes AGAINST the passed date, so a stale blob still reads correctly", () => {
-    // Same blob rendered a day later: "today" has become overdue and "soon"
-    // has become due today. Nothing was regenerated.
-    const later = renderDebrief(blob(), "2026-08-11");
-    expect(later.body).toContain("2 overdue");
-    expect(later.body).toContain("1 due today");
-  });
-
-  it("counts habits still outstanding today", () => {
-    expect(renderDebrief(blob(), "2026-08-10").body).toContain("1 habit left");
-  });
-
-  it("pluralises habits", () => {
-    const b = buildDebrief({ tasks: [], habits: [habit("h1"), habit("h2")], entries: [], pauses: [] });
-    expect(renderDebrief(b, "2026-08-10").body).toContain("2 habits left");
-  });
-
-  it("excludes paused habits from the outstanding count", () => {
-    const b = buildDebrief({
-      tasks: [], habits: [habit("h1"), habit("h2")], entries: [],
-      pauses: [{ habitId: "h2", reason: "injury", from: "2026-08-01", to: null }],
-    });
-    expect(renderDebrief(b, "2026-08-10").body).toContain("1 habit left");
-  });
-
-  it("says something calm when there is nothing outstanding", () => {
-    const b = buildDebrief({ tasks: [], habits: [], entries: [], pauses: [] });
-    const { body } = renderDebrief(b, "2026-08-10");
-    expect(body.length).toBeGreaterThan(0);
-    expect(body).not.toContain("0 overdue");
-  });
-
-  it("always returns a non-empty title", () => {
-    expect(renderDebrief(blob(), "2026-08-10").title.length).toBeGreaterThan(0);
-  });
+it("excludes completed tasks", async () => {});
+it("excludes deleted (tombstoned) records", async () => {});
+it("excludes archived habits", async () => {});
+it("excludes paused habits from the outstanding count", async () => {});
+it("respects the configured timezone when deciding what 'today' is", async () => {
+  // Same instant, two timezones, different civil day -> different counts.
+});
+it("returns null when nothing is outstanding", async () => {
+  // Do not wake him at 9 AM to say there is nothing to do.
+});
+it("survives a malformed record body without throwing", async () => {
+  // A row whose body is "{{{" is skipped; the rest still compose.
+});
+it("never returns a body longer than 120 characters", async () => {
+  // Notification text is truncated by the OS; keep it short by construction.
 });
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `npx vitest run --project client debrief`
-Expected: FAIL — cannot resolve `client/core/debrief.js`.
+Run: `npx vitest run --project server debrief`
+Expected: FAIL — module does not exist.
 
 - [ ] **Step 3: Write the implementation**
 
-`client/core/debrief.js`:
-
 ```js
-import { sectionTasks } from "./sort-tasks.js";
-import { isComplete, isPaused } from "./streak.js";
+// THE ONLY server-side code permitted to read inside a record body.
+// See spec section 2.3a: everywhere else the server treats `body` as opaque,
+// which is what keeps a future end-to-end-encryption retrofit cheap. If this
+// file grows a second responsibility, split it rather than relaxing that rule.
 
-// A projection, NOT a rendered message. The service worker may read this blob
-// days after it was written, so anything date-dependent is computed in
-// renderDebrief() against the real current date rather than baked in here.
-// That is what makes a stale snapshot still produce a correct notification.
-export function buildDebrief({ tasks, habits, entries, pauses }) {
-  return {
-    tasks: tasks
-      .filter((t) => !t.completedAt)
-      .map((t) => ({ id: t.id, title: t.title, due: t.due || null, scheduled: t.scheduled || null })),
-    habits: habits
-      .filter((h) => !h.archived)
-      .map((h) => ({ id: h.id, name: h.name, kind: h.kind, target: h.target, createdOn: h.createdOn })),
-    entries: entries.map((e) => ({ habitId: e.habitId, date: e.date, value: e.value })),
-    pauses: pauses.map((p) => ({ habitId: p.habitId, from: p.from, to: p.to || null })),
-    generatedAt: Date.now(),
-  };
+import { sectionTasks } from "../client/core/sort-tasks.js";
+import { isComplete, isPaused } from "../client/core/streak.js";
+import { todayCivil } from "../client/core/civil.js";
+
+const MAX_BODY = 120;
+
+async function loadByType(db, type) {
+  const { results } = await db
+    .prepare("SELECT id, body FROM records WHERE type = ? AND deleted = 0")
+    .bind(type)
+    .all();
+
+  const out = [];
+  for (const row of results) {
+    try {
+      out.push({ id: row.id, ...JSON.parse(row.body) });
+    } catch {
+      // A malformed row must not stop the notification going out.
+    }
+  }
+  return out;
 }
 
-function plural(n, one, many) {
-  return `${n} ${n === 1 ? one : many}`;
-}
+export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" }) {
+  const today = todayCivil(now, timezone, dayBoundary);
 
-export function renderDebrief(blob, today) {
-  const sections = sectionTasks(
-    blob.tasks.map((t) => ({ ...t, completedAt: null, project: null })),
-    today,
-  );
+  const [tasks, habits, entries, pauses] = await Promise.all([
+    loadByType(db, "task"),
+    loadByType(db, "habit"),
+    loadByType(db, "habit_entry"),
+    loadByType(db, "habit_pause"),
+  ]);
 
-  const byKey = new Map(blob.entries.map((e) => [`${e.habitId}|${e.date}`, e]));
-  const habitsLeft = blob.habits.filter(
+  const sections = sectionTasks(tasks, today);
+
+  const byKey = new Map(entries.map((e) => [`${e.habitId}|${e.date}`, e]));
+  const habitsLeft = habits.filter(
     (h) =>
+      !h.archived &&
       h.createdOn <= today &&
-      !isPaused(blob.pauses, h.id, today) &&
+      !isPaused(pauses, h.id, today) &&
       !isComplete(h, byKey.get(`${h.id}|${today}`)),
   ).length;
 
@@ -3153,25 +2486,25 @@ export function renderDebrief(blob, today) {
   if (sections.overdue.length) parts.push(`${sections.overdue.length} overdue`);
   if (sections.dueToday.length) parts.push(`${sections.dueToday.length} due today`);
   if (sections.scheduledToday.length) parts.push(`${sections.scheduledToday.length} scheduled`);
-  if (habitsLeft) parts.push(plural(habitsLeft, "habit left", "habits left"));
+  if (habitsLeft) parts.push(`${habitsLeft} habit${habitsLeft === 1 ? "" : "s"} left`);
 
-  return {
-    title: "GM, Samuel",
-    body: parts.length ? parts.join(" · ") : "Nothing outstanding. Enjoy it.",
-  };
+  // Nothing outstanding is not worth a notification.
+  if (parts.length === 0) return null;
+
+  return { title: "GM, Samuel", body: parts.join(" · ").slice(0, MAX_BODY) };
 }
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `npx vitest run --project client debrief`
+Run: `npx vitest run --project server debrief`
 Expected: PASS, 11 tests.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: debrief projection that stays correct when the snapshot is stale"
+git commit -m "feat: server-side debrief composer"
 ```
 
 ---
@@ -3180,24 +2513,23 @@ git commit -m "feat: debrief projection that stays correct when the snapshot is 
 
 **Files:**
 - Create: `public/index.html`, `public/app.css`, `public/fonts/display.woff2`, `client/main.js`, `client/ui/shell.js`, `scripts/shot.mjs`
-- Test: verified by screenshot, not by unit tests.
+- Test: verified by screenshot, not unit tests.
 
 **Interfaces:**
-- Consumes: nothing from earlier tasks yet — this is chrome only.
-- Produces: `renderShell({ root, greeting, cards, dock, onNavigate })` from `client/ui/shell.js`, where `cards` is `[{ id, title, mount(el) }]` and `dock` is `[{ id, label, icon, enabled }]`. `greetingFor(hour): string` is exported for reuse and returns `"GM" | "GA" | "GE" | "GN"`.
+- Produces: `renderShell({ root, name, cards, dock, onNavigate, now })` and `greetingFor(hour): "GM" | "GA" | "GE" | "GN"` from `client/ui/shell.js`. `cards` is `[{ id, title, mount(el) }]`; `dock` is `[{ id, label, icon, enabled }]`.
 
 - [ ] **Step 1: Install the display face**
 
-**Samuel has chosen Space Grotesk** (SIL OFL). Fetch the Bold (700) weight as a `.woff2` and save it to `public/fonts/display.woff2`. The `@font-face` block in `app.css` below already points at that exact path.
+**Samuel chose Space Grotesk** (SIL OFL). Fetch the Bold (700) weight as `.woff2` and save to `public/fonts/display.woff2`. The `@font-face` in `app.css` points at that exact path.
 
-Non-negotiable: the file is **self-hosted**. No CDN link, no Google Fonts URL, not even at build time in the shipped HTML — a cross-origin font request is blocked by this app's CSP and would silently leave the greeting rendering in the fallback sans.
+Non-negotiable: **self-hosted**. No CDN link, no Google Fonts URL. A cross-origin font request is blocked by this app's CSP and would silently leave the greeting in the fallback sans — which looks fine locally and wrong in production.
 
-Verify the file exists and is a real woff2 (starts with the magic bytes `wOF2`) before moving on. Record the version and source URL in `docs/PROGRESS.md` so it can be re-fetched.
+Verify the file starts with the magic bytes `wOF2` before moving on. Record the version and source URL in `docs/PROGRESS.md` so it can be re-fetched.
 
-- [ ] **Step 2: Write the build pipeline and confirm it produces the three bundles**
+- [ ] **Step 2: Write the build pipeline and confirm three bundles**
 
 Run: `npm run build`
-Expected: `public/_worker.js`, `public/app.js` and `public/sw.js` all exist. `client/sw.js` may be a one-line stub at this point:
+Expected: `public/_worker.js`, `public/app.js`, `public/sw.js` all exist. `client/sw.js` may be a stub at this point:
 
 ```js
 // Replaced in Task 19.
@@ -3261,7 +2593,7 @@ export function renderShell({ root, name, cards, dock, onNavigate, now = new Dat
 }
 ```
 
-`public/index.html` — a minimal shell with a strict CSP. **No external anything:**
+`public/index.html` — minimal shell with a strict CSP, no external anything:
 
 ```html
 <!doctype html>
@@ -3283,7 +2615,7 @@ export function renderShell({ root, name, cards, dock, onNavigate, now = new Dat
 </html>
 ```
 
-`public/app.css` — Console tokens plus the dashboard grid. The desktop grid is content-driven so Phase 1's two cards fill the width and later phases add columns without a rewrite:
+`public/app.css` — Console tokens plus a content-driven dashboard grid, so Phase 1's two cards fill the width and later phases add columns without a rewrite:
 
 ```css
 :root {
@@ -3304,7 +2636,6 @@ export function renderShell({ root, name, cards, dock, onNavigate, now = new Dat
 }
 
 * { box-sizing: border-box; margin: 0; }
-
 html, body { height: 100%; }
 
 body {
@@ -3314,11 +2645,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-#root {
-  height: 100dvh;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-}
+#root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
 
 .greeting {
   font-family: "SamuelOS Display", var(--sans);
@@ -3361,10 +2688,8 @@ body {
 .dock {
   height: var(--dock-h);
   border-top: 2px solid var(--ink);
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: center;
+  display: flex; gap: 0.75rem;
+  align-items: center; justify-content: center;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -3390,24 +2715,24 @@ body {
 }
 ```
 
-`scripts/shot.mjs` — an authenticated screenshot driver. **The shared `Websites/screenshot.js` cannot log in and would only ever capture the login form.** It must: launch puppeteer, go to the dev origin, perform first-run setup or unlock with a known test password, wait for `#root .card` to exist, then capture. Accept a hash route as `process.argv[2]` and an output path as `argv[3]`.
+`scripts/shot.mjs` — an **authenticated** screenshot driver. The shared `Websites/screenshot.js` cannot log in and would only ever capture the login form. It must launch puppeteer, hit the dev origin, run first-run setup or login with a known test password, wait for `#root .card`, then capture. Accept a hash route as `argv[2]` and an output path as `argv[3]`.
 
-Invoke it with `MSYS_NO_PATHCONV=1` on Git Bash — MSYS mangles hash-route arguments into Windows paths.
+Invoke with `MSYS_NO_PATHCONV=1` on Git Bash — MSYS mangles hash-route arguments into Windows paths.
 
-- [ ] **Step 4: Verify by screenshot, at both widths**
+- [ ] **Step 4: Verify by screenshot at both widths**
 
 ```bash
 npm run build
 npx wrangler dev --port 8787
 ```
 
-Then, in a second shell:
+Then in a second shell:
 
 ```bash
 MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/" docs/screenshots/shell-desktop.png
 ```
 
-Capture at 1440x900 and at 390x844. Confirm on the desktop shot that the page has **no** scrollbar and each card scrolls independently, and on the mobile shot that the dock is pinned. Commit both PNGs.
+Capture at 1440x900 and 390x844. Confirm the desktop shot has **no page scrollbar** and each card scrolls independently; confirm the mobile shot pins the dock. Commit both PNGs.
 
 - [ ] **Step 5: Commit**
 
@@ -3418,161 +2743,55 @@ git commit -m "feat: app shell with greeting header, column grid and dock"
 
 ---
 
-### Task 13: First-run setup and unlock
+### Task 13: First-run setup and login
+
+Much smaller than the E2E version it replaces: no data key, no recovery code, no verifier, no key stashing.
 
 **Files:**
-- Create: `client/ui/unlock.js`, `client/core/session-boot.js`
+- Create: `client/ui/login.js`, `client/core/auth.js`
 - Modify: `client/main.js`
-- Test: `tests/client/session-boot.test.js`
+- Test: `tests/client/auth.test.js`
 
 **Interfaces:**
-- Consumes: everything in `client/core/crypto.js`; `openDb` and `createStore`.
+- Consumes: `deriveAuthToken`, `randomBytes`, `toHex` from `client/core/crypto.js`.
 - Produces:
-  - `deriveAndSetup(password, fetchImpl)` — generates the DEK and recovery code, wraps both, POSTs `/api/setup`, returns `{ dek, recoveryCode }`.
-  - `deriveAndUnlock(password, fetchImpl)` — GETs `/api/kdf`, derives, POSTs `/api/login`, unwraps, checks the verifier, returns `{ dek }`. Throws `new Error("wrong-password")` or `new Error("corrupt-vault")` — distinguishable, per the spec.
-  - `unlockWithRecovery(code, fetchImpl)` — same but through the recovery wrapping.
-  - `stashKey(dek)` / `loadKey()` — put and get the non-extractable `CryptoKey` in IndexedDB under `meta.dek`, so the service worker can reach it in Task 19.
+  - `client/core/auth.js`: `checkSetup(fetchImpl)` → `{ setup, kdfSalt, kdfIterations }`; `setupVault(password, fetchImpl)`; `login(password, fetchImpl)`; `changePassword(current, next, fetchImpl)`; `logout(fetchImpl)`. All throw `new Error("wrong-password")` on 401/403.
+  - `client/ui/login.js`: `mountLogin(el, { onAuthenticated, fetchImpl })` rendering either first-run setup (password + confirm) or login (password), chosen by `checkSetup`.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/session-boot.test.js`:
+`tests/client/auth.test.js`, against an in-memory fake server that exercises the real derivation:
 
 ```js
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { deriveAndSetup, deriveAndUnlock, unlockWithRecovery, stashKey, loadKey } from "../../client/core/session-boot.js";
-
-// A tiny in-memory stand-in for the server, exercising the real crypto path.
-function fakeServer() {
-  let vault = null;
-  return {
-    vault: () => vault,
-    fetchImpl: vi.fn(async (url, init) => {
-      const path = new URL(url, "https://os.test").pathname;
-      const body = init && init.body ? JSON.parse(init.body) : {};
-      const ok = (v) => new Response(JSON.stringify(v), { status: 200, headers: { "content-type": "application/json" } });
-
-      if (path === "/api/kdf") {
-        return ok(vault
-          ? {
-              setup: true, kdfSalt: vault.kdfSalt, kdfIterations: vault.kdfIterations,
-              recoverySalt: vault.recoverySalt,
-            }
-          : { setup: false });
-      }
-      if (path === "/api/setup") { vault = { ...body }; return ok({ ok: true }); }
-      if (path === "/api/login") {
-        if (!vault) return new Response("{}", { status: 401 });
-        // Mirrors the server: either token is accepted.
-        if (body.authToken === vault.authToken) return ok({ ...vault, unlockedVia: "password" });
-        if (body.authToken === vault.recoveryAuthToken) return ok({ ...vault, unlockedVia: "recovery" });
-        return new Response("{}", { status: 401 });
-      }
-      throw new Error(`unexpected ${path}`);
-    }),
-  };
-}
-
-beforeEach(() => {
-  indexedDB.deleteDatabase("samuelos");
+it("setup generates a random kdf salt and sends 600000 iterations", async () => {
+  // Assert the POSTed body has a 16-byte-hex salt and kdfIterations === 600000.
 });
-
-describe("setup", () => {
-  it("returns a usable data key and a recovery code", async () => {
-    const server = fakeServer();
-    const { dek, recoveryCode } = await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    expect(dek).toBeDefined();
-    expect(recoveryCode).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$/);
-  });
-
-  it("sends only wrapped material to the server", async () => {
-    const server = fakeServer();
-    await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    const sent = JSON.stringify(server.vault());
-    expect(sent).not.toContain("correct horse");
-  });
+it("setup never sends the raw password", async () => {
+  // The single most important assertion in this file.
 });
-
-describe("unlock", () => {
-  it("round-trips: setup then unlock yields the same data key", async () => {
-    const server = fakeServer();
-    const first = await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    const second = await deriveAndUnlock("correct horse", server.fetchImpl, { iterations: 1000 });
-
-    // Prove equality by encrypting with one key and decrypting with the other.
-    const { encryptRecord, decryptRecord } = await import("../../client/core/crypto.js");
-    const { iv, ciphertext } = await encryptRecord(first.dek, { x: 42 });
-    expect(await decryptRecord(second.dek, iv, ciphertext)).toEqual({ x: 42 });
-  });
-
-  it("throws wrong-password for a bad password", async () => {
-    const server = fakeServer();
-    await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    await expect(deriveAndUnlock("wrong horse", server.fetchImpl, { iterations: 1000 }))
-      .rejects.toThrow("wrong-password");
-  });
-
-  it("DISTINGUISHES a corrupt vault from a wrong password", async () => {
-    const server = fakeServer();
-    await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    // Damage the verifier only; the wrapped key still unwraps cleanly.
-    server.vault().verifier = "AAAA";
-    await expect(deriveAndUnlock("correct horse", server.fetchImpl, { iterations: 1000 }))
-      .rejects.toThrow("corrupt-vault");
-  });
-
-  it("unlocks through the recovery code", async () => {
-    const server = fakeServer();
-    const { recoveryCode } = await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    const recovered = await unlockWithRecovery(recoveryCode, server.fetchImpl, { iterations: 1000 });
-    expect(recovered.dek).toBeDefined();
-  });
-
-  it("rejects a wrong recovery code", async () => {
-    const server = fakeServer();
-    await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    await expect(unlockWithRecovery("AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", server.fetchImpl, { iterations: 1000 }))
-      .rejects.toThrow();
-  });
-});
-
-describe("key stashing", () => {
-  it("round-trips a non-extractable key through IndexedDB", async () => {
-    const server = fakeServer();
-    const { dek } = await deriveAndSetup("correct horse", server.fetchImpl, { iterations: 1000 });
-    await stashKey(dek);
-
-    const loaded = await loadKey();
-    expect(loaded).toBeDefined();
-    expect(loaded.extractable).toBe(false);
-
-    const { encryptRecord, decryptRecord } = await import("../../client/core/crypto.js");
-    const { iv, ciphertext } = await encryptRecord(dek, { x: 1 });
-    expect(await decryptRecord(loaded, iv, ciphertext)).toEqual({ x: 1 });
-  });
-
-  it("returns undefined when nothing is stashed", async () => {
-    expect(await loadKey()).toBeUndefined();
-  });
+it("login derives the same token as setup for the same password", async () => {});
+it("login with a wrong password throws wrong-password", async () => {});
+it("login fetches the salt from /api/kdf rather than assuming one", async () => {});
+it("changePassword sends both the current and the new token", async () => {});
+it("changePassword never sends either raw password", async () => {});
+it("uses the server's stated iteration count, not a hardcoded one", async () => {
+  // If the server ever raises 600k, the client must follow without a rebuild.
 });
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `npx vitest run --project client session-boot`
-Expected: FAIL — cannot resolve `client/core/session-boot.js`.
+Run: `npx vitest run --project client auth`
+Expected: FAIL — module does not exist.
 
 - [ ] **Step 3: Write the implementation**
 
-`client/core/session-boot.js`:
+`client/core/auth.js`:
 
 ```js
-import {
-  randomBytes, deriveMasterKey, authTokenFrom, kekFrom, generateDek, wrapDek, unwrapDek,
-  importDek, makeVerifier, checkVerifier, generateRecoveryCode, toB64, fromB64,
-} from "./crypto.js";
-import { openDb, get, put } from "./idb.js";
+import { deriveAuthToken, randomBytes, toHex } from "./crypto.js";
 
-const DEFAULT_ITERATIONS = 600000;
+const ITERATIONS = 600000;
 
 async function postJson(fetchImpl, path, body) {
   const res = await fetchImpl(path, {
@@ -3580,118 +2799,48 @@ async function postJson(fetchImpl, path, body) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.status === 401 || res.status === 403) throw new Error("wrong-password");
   if (!res.ok) throw new Error(`${path} failed: ${res.status}`);
   return res.json();
 }
 
-export async function deriveAndSetup(password, fetchImpl = fetch, opts = {}) {
-  const iterations = opts.iterations || DEFAULT_ITERATIONS;
-
-  const kdfSalt = randomBytes(16);
-  const recoverySalt = randomBytes(16);
-  const recoveryCode = generateRecoveryCode();
-
-  const master = await deriveMasterKey(password, kdfSalt, iterations);
-  const kek = await kekFrom(master);
-  const recKek = await kekFrom(await deriveMasterKey(recoveryCode, recoverySalt, iterations));
-
-  const dekBytes = await generateDek();
-  const wrappedPw = await wrapDek(kek, dekBytes);
-  const wrappedRec = await wrapDek(recKek, dekBytes);
-
-  const dek = await importDek(dekBytes, false);
-  const verifier = await makeVerifier(dek);
-
-  const recoveryMaster = await deriveMasterKey(recoveryCode, recoverySalt, iterations);
-
-  await postJson(fetchImpl, "/api/setup", {
-    authToken: await authTokenFrom(master),
-    recoveryAuthToken: await authTokenFrom(recoveryMaster),
-    kdfSalt: toB64(kdfSalt),
-    kdfIterations: iterations,
-    wrappedDekPw: toB64(wrappedPw.ciphertext),
-    wrappedDekPwIv: toB64(wrappedPw.iv),
-    recoverySalt: toB64(recoverySalt),
-    wrappedDekRecovery: toB64(wrappedRec.ciphertext),
-    wrappedDekRecoveryIv: toB64(wrappedRec.iv),
-    verifier: toB64(verifier.ciphertext),
-    verifierIv: toB64(verifier.iv),
-    deviceId: await deviceId(),
-  });
-
-  return { dek, recoveryCode };
-}
-
-async function fetchKdf(fetchImpl) {
+export async function checkSetup(fetchImpl = fetch) {
   const res = await fetchImpl("/api/kdf");
   if (!res.ok) throw new Error(`kdf failed: ${res.status}`);
   return res.json();
 }
 
-// One path for both secrets. The recovery code is just a second password, so
-// it logs in the same way and differs only in which wrapping it unwraps.
-async function unlockWith({ secret, salt, iterations, fetchImpl, which }) {
-  const master = await deriveMasterKey(secret, salt, iterations);
-
-  let vault;
-  try {
-    vault = await postJson(fetchImpl, "/api/login", {
-      authToken: await authTokenFrom(master),
-      deviceId: await deviceId(),
-    });
-  } catch (err) {
-    if (String(err.message).includes("401")) throw new Error("wrong-password");
-    throw err;
-  }
-
-  const wrapped = which === "recovery"
-    ? { ct: vault.wrappedDekRecovery, iv: vault.wrappedDekRecoveryIv }
-    : { ct: vault.wrappedDekPw, iv: vault.wrappedDekPwIv };
-
-  let dekBytes;
-  try {
-    dekBytes = await unwrapDek(await kekFrom(master), fromB64(wrapped.iv), fromB64(wrapped.ct));
-  } catch {
-    throw new Error("wrong-password");
-  }
-
-  const dek = await importDek(dekBytes, false);
-  // The verifier is what separates "you typed the wrong secret" from "the
-  // stored data is damaged". Without it, both look like the same failure.
-  if (!(await checkVerifier(dek, fromB64(vault.verifierIv), fromB64(vault.verifier)))) {
-    throw new Error("corrupt-vault");
-  }
-  return { dek, vault };
-}
-
-export async function deriveAndUnlock(password, fetchImpl = fetch, opts = {}) {
-  const kdf = await fetchKdf(fetchImpl);
-  if (!kdf.setup) throw new Error("not-set-up");
-  return unlockWith({
-    secret: password,
-    salt: fromB64(kdf.kdfSalt),
-    iterations: opts.iterations || kdf.kdfIterations,
-    fetchImpl,
-    which: "password",
+export async function setupVault(password, fetchImpl = fetch) {
+  const kdfSalt = toHex(randomBytes(16));
+  const authToken = await deriveAuthToken(password, kdfSalt, ITERATIONS);
+  return postJson(fetchImpl, "/api/setup", {
+    authToken, kdfSalt, kdfIterations: ITERATIONS, deviceId: await deviceId(),
   });
 }
 
-// After this resolves, the recovery screen MUST immediately require a new
-// password and call /api/password. A vault whose only usable secret is a
-// printed code is one lost sheet of paper from being gone.
-export async function unlockWithRecovery(code, fetchImpl = fetch, opts = {}) {
-  const kdf = await fetchKdf(fetchImpl);
+export async function login(password, fetchImpl = fetch) {
+  const kdf = await checkSetup(fetchImpl);
   if (!kdf.setup) throw new Error("not-set-up");
-  return unlockWith({
-    secret: code,
-    salt: fromB64(kdf.recoverySalt),
-    iterations: opts.iterations || kdf.kdfIterations,
-    fetchImpl,
-    which: "recovery",
+  // Use the server's stated iteration count so raising it later needs no
+  // client rebuild.
+  const authToken = await deriveAuthToken(password, kdf.kdfSalt, kdf.kdfIterations);
+  return postJson(fetchImpl, "/api/login", { authToken, deviceId: await deviceId() });
+}
+
+export async function changePassword(currentPassword, newPassword, fetchImpl = fetch) {
+  const kdf = await checkSetup(fetchImpl);
+  return postJson(fetchImpl, "/api/password", {
+    currentAuthToken: await deriveAuthToken(currentPassword, kdf.kdfSalt, kdf.kdfIterations),
+    newAuthToken: await deriveAuthToken(newPassword, kdf.kdfSalt, kdf.kdfIterations),
   });
+}
+
+export async function logout(fetchImpl = fetch) {
+  return postJson(fetchImpl, "/api/logout", {});
 }
 
 export async function deviceId() {
+  const { openDb, get, put } = await import("./idb.js");
   const db = await openDb();
   const row = await get(db, "meta", "deviceId");
   if (row) return row.v;
@@ -3699,59 +2848,25 @@ export async function deviceId() {
   await put(db, "meta", { k: "deviceId", v: id });
   return id;
 }
-
-// A CryptoKey survives IndexedDB's structured clone. Storing it
-// non-extractable means the service worker can USE it in Task 19 while its
-// raw bytes stay unreadable, even to injected script.
-export async function stashKey(dek) {
-  const db = await openDb();
-  await put(db, "meta", { k: "dek", v: dek });
-}
-
-export async function loadKey() {
-  const db = await openDb();
-  const row = await get(db, "meta", "dek");
-  return row ? row.v : undefined;
-}
 ```
 
-**Also add to `tests/server/auth.test.js` in this task**, since the recovery branch lives on the login route built in Task 7:
+Note the password change keeps the **same** `kdf_salt` — only the server-side `password_salt` rotates. That is deliberate: rotating `kdf_salt` would require re-deriving on every device before they could log in again.
 
-```js
-it("accepts the recovery auth token as a second password", async () => {
-  // Setup stores both hashes; login with the recovery token returns
-  // unlockedVia: "recovery".
-});
-it("reports unlockedVia: password for the normal token", async () => {});
-it("401s a token that matches neither hash", async () => {});
-it("does NOT let a password change alter the recovery auth hash", async () => {
-  // /api/password rewraps only the password path. If it clobbered
-  // recovery_auth_hash, the printed code would silently stop working and
-  // nobody would find out until it was needed.
-});
-```
+`client/ui/login.js` renders one of two states from `checkSetup()`: first-run (password + confirm, minimum 12 characters, mismatch blocked) or login (password only). Show a clear error on `wrong-password`. On success call `onAuthenticated()`.
+
+Wire `client/main.js`: call `checkSetup`, mount login if unauthenticated, mount the shell once a session exists. Treat a 401 from any API call as "session expired" and return to the login screen without wiping local data.
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `npx vitest run session-boot auth`
-Expected: PASS — 9 client tests and 22 server tests (Task 7's 18 plus the four recovery cases added above).
+Run: `npx vitest run --project client auth`
+Expected: PASS, 8 tests.
 
-- [ ] **Step 5: Build the unlock screen and screenshot it**
-
-`client/ui/unlock.js` renders three states: first-run setup (password + confirm, then the recovery code with a mandatory "I have saved this" checkbox and a print button), unlock (password), and recovery (24-character code). Wire `client/main.js` to show unlock when `loadKey()` returns nothing.
+- [ ] **Step 5: Screenshot both states and commit**
 
 ```bash
-npm run build
-MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/" docs/screenshots/unlock.png
-```
-
-Verify the recovery-code screen cannot be dismissed without ticking the acknowledgement.
-
-- [ ] **Step 6: Commit**
-
-```bash
+MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/" docs/screenshots/login.png
 git add -A
-git commit -m "feat: first-run setup, unlock, recovery code and key stashing"
+git commit -m "feat: first-run setup and login"
 ```
 
 ---
@@ -3764,132 +2879,42 @@ git commit -m "feat: first-run setup, unlock, recovery code and key stashing"
 - Test: `tests/client/habits-model.test.js`
 
 **Interfaces:**
-- Consumes: `computeStreaks`, `isComplete`, `isPaused` from `client/core/streak.js`; `todayCivil` from `client/core/civil.js`; the store from Task 9.
-- Produces: `createHabitsModel(store, settings)` with `load()`, `toggle(habitId, today)`, `setQuantity(habitId, today, value)`, `add({ name, kind, target, unit })`, `reorder(ids)`, `pause(habitId, reason, from, to)`, `resume(habitId)`, `archive(habitId)`; and `mountHabits(el, model)`.
+- Consumes: `computeStreaks`, `isComplete`, `isPaused` from `client/core/streak.js`; `todayCivil` from `client/core/civil.js`; the store.
+- Produces: `createHabitsModel(store)` with `load(today)`, `isDone(id, today)`, `quantity(id, today)`, `toggle(id, today)`, `setQuantity(id, today, value)`, `add({name, kind, target, unit}, today)`, `reorder(ids)`, `pause(id, reason, from, to)`, `resume(id, today)`, `archive(id)`, `streaks(today)`; and `mountHabits(el, model)`.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/habits-model.test.js`:
+`tests/client/habits-model.test.js` — ten cases:
 
-```js
-import { describe, it, expect, beforeEach } from "vitest";
-import { openDb } from "../../client/core/idb.js";
-import { createStore } from "../../client/core/store.js";
-import { createHabitsModel } from "../../client/ui/habits.js";
-import { generateDek, importDek } from "../../client/core/crypto.js";
-
-let model, store;
-const TODAY = "2026-08-10";
-
-beforeEach(async () => {
-  indexedDB.deleteDatabase("samuelos-habits-test");
-  const db = await openDb("samuelos-habits-test");
-  store = createStore({ db, dek: await importDek(await generateDek(), false), deviceId: "dev-a" });
-  model = createHabitsModel(store);
-});
-
-describe("adding", () => {
-  it("stamps createdOn with today so it cannot break an existing run", async () => {
-    await model.add({ name: "Read", kind: "check" }, TODAY);
-    const [habit] = await model.load(TODAY);
-    expect(habit.body.createdOn).toBe(TODAY);
-  });
-
-  it("appends in order", async () => {
-    await model.add({ name: "A", kind: "check" }, TODAY);
-    await model.add({ name: "B", kind: "check" }, TODAY);
-    const habits = await model.load(TODAY);
-    expect(habits.map((h) => h.body.order)).toEqual([0, 1]);
-  });
-});
-
-describe("completion", () => {
-  it("toggles a checkbox habit on and off", async () => {
-    const habit = await model.add({ name: "Read", kind: "check" }, TODAY);
-    await model.toggle(habit.id, TODAY);
-    expect(await model.isDone(habit.id, TODAY)).toBe(true);
-    await model.toggle(habit.id, TODAY);
-    expect(await model.isDone(habit.id, TODAY)).toBe(false);
-  });
-
-  it("records a partial quantity without completing", async () => {
-    const habit = await model.add({ name: "Water", kind: "quantity", target: 8 }, TODAY);
-    await model.setQuantity(habit.id, TODAY, 5);
-    expect(await model.isDone(habit.id, TODAY)).toBe(false);
-    expect(await model.quantity(habit.id, TODAY)).toBe(5);
-  });
-
-  it("completes a quantity habit at target", async () => {
-    const habit = await model.add({ name: "Water", kind: "quantity", target: 8 }, TODAY);
-    await model.setQuantity(habit.id, TODAY, 8);
-    expect(await model.isDone(habit.id, TODAY)).toBe(true);
-  });
-
-  it("writes one entry per habit per day, not one per toggle", async () => {
-    const habit = await model.add({ name: "Read", kind: "check" }, TODAY);
-    await model.toggle(habit.id, TODAY);
-    await model.toggle(habit.id, TODAY);
-    await model.toggle(habit.id, TODAY);
-    expect((await store.list("habit_entry")).length).toBe(1);
-  });
-});
-
-describe("pausing", () => {
-  it("records a reason", async () => {
-    const habit = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
-    await model.pause(habit.id, "sprained ankle", "2026-08-05", null);
-    const [pause] = await store.list("habit_pause");
-    expect(pause.body.reason).toBe("sprained ankle");
-    expect(pause.body.to).toBeNull();
-  });
-
-  it("resume closes the open pause rather than deleting it", async () => {
-    const habit = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
-    await model.pause(habit.id, "ankle", "2026-08-05", null);
-    await model.resume(habit.id, TODAY);
-    const [pause] = await store.list("habit_pause");
-    // The history of WHY a streak survived must stay auditable.
-    expect(pause.body.to).toBe(TODAY);
-  });
-});
-
-describe("streaks", () => {
-  it("reports overall and per-habit numbers", async () => {
-    const a = await model.add({ name: "A", kind: "check" }, "2026-08-08");
-    await model.toggle(a.id, "2026-08-08");
-    await model.toggle(a.id, "2026-08-09");
-    await model.toggle(a.id, TODAY);
-    const streaks = await model.streaks(TODAY);
-    expect(streaks.perHabit[a.id]).toBe(3);
-    expect(streaks.overall).toBe(3);
-  });
-
-  it("excludes an archived habit from the overall requirement", async () => {
-    const a = await model.add({ name: "A", kind: "check" }, "2026-08-09");
-    const b = await model.add({ name: "B", kind: "check" }, "2026-08-09");
-    await model.toggle(a.id, "2026-08-09");
-    await model.toggle(a.id, TODAY);
-    await model.archive(b.id);
-    expect((await model.streaks(TODAY)).overall).toBe(2);
-  });
-});
-```
+- `add()` stamps `createdOn` from the **caller's** `today`, never `new Date()` inside the model — that is what makes "a new habit cannot break an existing run" testable
+- `add()` appends with increasing `order`
+- toggle a checkbox habit on and off
+- a partial quantity records but does not complete
+- a quantity habit at target completes
+- **one `habit_entry` per habit per day, not one per toggle** — toggling three times leaves exactly one entry (id `entry:<habitId>:<date>`, so a repeat overwrites)
+- `pause()` records the reason and a null `to` for open-ended
+- `resume()` **closes** the open pause by setting `to`, rather than deleting it — the history of why a streak survived must stay auditable
+- `streaks()` reports overall and per-habit numbers
+- `archive()` excludes the habit from the overall requirement without deleting it
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run --project client habits-model`
-Expected: FAIL — cannot resolve `client/ui/habits.js`.
+Expected: FAIL — module does not exist.
 
-- [ ] **Step 3: Write the model and the view**
+- [ ] **Step 3: Write the model and view**
 
-Implement `createHabitsModel(store)` with the methods above. Key rules to honour, all already covered by tests:
+Honour, in `createHabitsModel(store)`:
 
-- `add()` stamps `createdOn` from the caller's `today`, never from `new Date()` inside the model — that is what makes the "new habit cannot break a run" rule testable.
-- One `habit_entry` record per habit per day, id `entry:<habitId>:<date>` so a repeat toggle overwrites rather than appends.
-- `resume()` sets `to` on the open pause instead of removing it.
-- `archive()` sets `archived: true`; it never deletes, so history survives.
+- `add()` takes `today` as an argument and stamps `createdOn` from it.
+- Entry ids are `entry:<habitId>:<date>` so a repeat toggle overwrites rather than appends.
+- `resume()` sets `to` on the open pause; it never removes it.
+- `archive()` sets `archived: true`; it never deletes.
+- **Quantity habits must be created with `target >= 1`** — `client/core/streak.js` documents that assumption and this model is what enforces it. Reject or clamp at creation.
 
-The view (`mountHabits`) renders, in order: the overall streak as the card's headline number, the ordered habit list with a checkbox or stepper per row and its own streak, a 30-day completion grid, and an "Add habit" control. Drag to reorder writes `order` and persists. **Escape every habit name before it reaches the DOM** — use `textContent`, never `innerHTML`.
+`mountHabits(el, model)` renders: the overall streak as the card's headline number; the ordered habit list with a checkbox or stepper per row plus its own streak; a compact 30-day completion grid; and an "Add habit" control. Drag to reorder persists `order`.
+
+**Escape every habit name before it reaches the DOM — use `textContent`, never `innerHTML`.**
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -3898,7 +2923,7 @@ Expected: PASS, 10 tests.
 
 - [ ] **Step 5: Verify by screenshot**
 
-Seed at least three habits — one checkbox, one quantity mid-progress, one paused — plus two weeks of entries, so the screenshot actually proves the streak number, the stepper and the pause badge all render. A seed that only inserts habits would produce a screenshot missing most of what this task exists to build.
+Seed **three habits — one checkbox, one quantity mid-progress, one paused — plus two weeks of entries**, so the screenshot actually proves the streak number, the stepper and the pause badge all render. A seed that only inserts habits produces a screenshot missing most of what this task exists to build.
 
 ```bash
 MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/" docs/screenshots/habits.png
@@ -3922,125 +2947,24 @@ git commit -m "feat: habits card with streaks, quantities, pauses and reordering
 
 **Interfaces:**
 - Consumes: `sectionTasks` from `client/core/sort-tasks.js`; `nextOccurrence` from `client/core/repeat.js`; the store.
-- Produces: `createTasksModel(store)` with `load()`, `add(fields)`, `update(id, fields)`, `complete(id, today)`, `remove(id)`, `sections(today)`, `projects()`, `addProject(name)`; and `mountTasks(el, model)`.
+- Produces: `createTasksModel(store)` with `load()`, `add(fields)`, `update(id, fields)`, `complete(id, today)`, `remove(id)`, `sections(today)`, `projects()`, `addProject(name)`, `removeProject(id)`; and `mountTasks(el, model)`.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/tasks-model.test.js`:
+`tests/client/tasks-model.test.js` — ten cases:
 
-```js
-import { describe, it, expect, beforeEach } from "vitest";
-import { openDb } from "../../client/core/idb.js";
-import { createStore } from "../../client/core/store.js";
-import { createTasksModel } from "../../client/ui/tasks.js";
-import { generateDek, importDek } from "../../client/core/crypto.js";
+**completion:** a one-time task disappears from every section · a repeating task is **rescheduled**, not completed away (`completedAt` stays null, `due` advances) · a **completion-anchored** repeat anchors to `today`, not to the old due date (completed 08-10 with `{kind:"days", n:3}` → `2026-08-13`, not `2026-08-04`) · a scheduled date advances too when there is no due date · a repeating task with an **unrecognised** rule completes rather than looping forever
 
-let model, store;
-const TODAY = "2026-08-10";
+**sections:** the five sections order correctly with one task in each
 
-beforeEach(async () => {
-  indexedDB.deleteDatabase("samuelos-tasks-test");
-  const db = await openDb("samuelos-tasks-test");
-  store = createStore({ db, dek: await importDek(await generateDek(), false), deviceId: "dev-a" });
-  model = createTasksModel(store);
-});
-
-describe("completion", () => {
-  it("makes a one-time task disappear from every section", async () => {
-    const task = await model.add({ title: "Once", due: TODAY });
-    await model.complete(task.id, TODAY);
-    const s = await model.sections(TODAY);
-    expect([...s.overdue, ...s.dueToday, ...s.scheduledToday, ...s.scheduled, ...s.projects]).toHaveLength(0);
-  });
-
-  it("RESCHEDULES a repeating task instead of completing it away", async () => {
-    const task = await model.add({
-      title: "Rent", due: "2026-08-01", repeat: { kind: "monthlyDate", anchor: "date" },
-    });
-    await model.complete(task.id, TODAY);
-    const reloaded = await store.get(task.id);
-    expect(reloaded.body.completedAt).toBeNull();
-    expect(reloaded.body.due).toBe("2026-09-01");
-  });
-
-  it("anchors a completion-anchored repeat to TODAY, not to the old due date", async () => {
-    const task = await model.add({
-      title: "Water plants", due: "2026-08-01", repeat: { kind: "days", n: 3, anchor: "completion" },
-    });
-    await model.complete(task.id, TODAY);
-    // Completed on the 10th, so next is the 13th -- not the 4th.
-    expect((await store.get(task.id)).body.due).toBe("2026-08-13");
-  });
-
-  it("advances a scheduled date too when there is no due date", async () => {
-    const task = await model.add({
-      title: "Review", scheduled: "2026-08-03", repeat: { kind: "weeks", n: 1, anchor: "date" },
-    });
-    await model.complete(task.id, TODAY);
-    expect((await store.get(task.id)).body.scheduled).toBe("2026-08-10");
-  });
-
-  it("completes a repeating task with an unrecognised rule rather than looping forever", async () => {
-    const task = await model.add({ title: "Odd", due: TODAY, repeat: { kind: "fortnightly", anchor: "date" } });
-    await model.complete(task.id, TODAY);
-    expect((await store.get(task.id)).body.completedAt).toBeTruthy();
-  });
-});
-
-describe("sections", () => {
-  it("orders overdue, due today, scheduled today, scheduled, projects", async () => {
-    await model.add({ title: "late", due: "2026-08-01" });
-    await model.add({ title: "due", due: TODAY });
-    await model.add({ title: "sched-today", scheduled: TODAY });
-    await model.add({ title: "sched-later", scheduled: "2026-09-01" });
-    await model.add({ title: "someday" });
-
-    const s = await model.sections(TODAY);
-    expect(s.overdue.map((t) => t.title)).toEqual(["late"]);
-    expect(s.dueToday.map((t) => t.title)).toEqual(["due"]);
-    expect(s.scheduledToday.map((t) => t.title)).toEqual(["sched-today"]);
-    expect(s.scheduled.map((t) => t.title)).toEqual(["sched-later"]);
-    expect(s.projects.map((t) => t.title)).toEqual(["someday"]);
-  });
-});
-
-describe("projects as labels", () => {
-  it("creates a project by naming it, with no tasks required", async () => {
-    await model.addProject("House");
-    expect((await model.projects()).map((p) => p.body.name)).toEqual(["House"]);
-  });
-
-  it("keeps an undated project task in the projects section", async () => {
-    const p = await model.addProject("House");
-    await model.add({ title: "Paint", project: p.id });
-    expect((await model.sections(TODAY)).projects.map((t) => t.title)).toEqual(["Paint"]);
-  });
-
-  it("LIFTS a dated project task into its date section", async () => {
-    const p = await model.addProject("House");
-    await model.add({ title: "Paint", project: p.id, due: TODAY });
-    const s = await model.sections(TODAY);
-    expect(s.dueToday.map((t) => t.title)).toEqual(["Paint"]);
-    expect(s.projects).toHaveLength(0);
-  });
-
-  it("deleting a project orphans its tasks rather than deleting them", async () => {
-    const p = await model.addProject("House");
-    await model.add({ title: "Paint", project: p.id });
-    await model.removeProject(p.id);
-    const s = await model.sections(TODAY);
-    expect(s.projects.map((t) => t.title)).toEqual(["Paint"]);
-    expect(s.projects[0].project).toBeNull();
-  });
-});
-```
+**projects as labels:** a project is created by naming it, with no tasks required · an undated project task stays in `projects` · a **dated** project task is lifted into its date section · deleting a project **orphans** its tasks rather than deleting them
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run --project client tasks-model`
-Expected: FAIL — cannot resolve `client/ui/tasks.js`.
+Expected: FAIL — module does not exist.
 
-- [ ] **Step 3: Write the model and the view**
+- [ ] **Step 3: Write the model and view**
 
 The one piece of real logic is `complete()`:
 
@@ -4066,7 +2990,11 @@ export async function completeTask(store, task, today) {
 }
 ```
 
-The view renders the five sections in order with a section heading each, an "Add task" button pinned to the top of the card, and an editor taking title, due, scheduled, repeat kind + interval + **anchor**, project, and notes. Dated tasks display their project as a chip. **All user text reaches the DOM through `textContent`.**
+The view renders the five sections in order with a heading each, an "Add task" button pinned to the top of the card, and an editor taking title, due, scheduled, repeat kind + interval + **anchor**, project and notes. Dated tasks show their project as a chip.
+
+**Ordering within a section** (deferred here from Task 5): `scheduledToday` and `projects` arrive unsorted. Sort them explicitly in the view — `scheduledToday` by title, `projects` grouped by project name then title — so the list is stable rather than dependent on insertion order.
+
+**All user text reaches the DOM through `textContent`.**
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -4075,7 +3003,7 @@ Expected: PASS, 10 tests.
 
 - [ ] **Step 5: Verify by screenshot**
 
-Seed at least one task in **every** section, including a repeating one and a project-labelled one, then capture. A screenshot with three empty sections proves nothing.
+Seed at least one task in **every** section, including a repeating one and a project-labelled one. A screenshot with three empty sections proves nothing.
 
 ```bash
 MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/" docs/screenshots/tasks.png
@@ -4093,56 +3021,41 @@ git commit -m "feat: tasks card with five sections, repeats and project labels"
 ### Task 16: Settings
 
 **Files:**
-- Create: `client/ui/settings.js`
-- Modify: `src/api/settings.js` (new), `src/index.js`, `client/main.js`
-- Test: `tests/server/settings.test.js`, `tests/client/settings-model.test.js`
+- Create: `client/ui/settings.js`, `src/api/settings.js`
+- Modify: `src/index.js`, `client/main.js`
+- Test: `tests/server/settings.test.js`
 
 **Interfaces:**
-- Consumes: `deriveAndSetup`-adjacent helpers from `client/core/session-boot.js`; the store.
-- Produces:
-  - Server route `GET|POST /api/debrief-settings` reading and writing the **plaintext** `debrief_state` columns.
-  - `changePassword(oldPassword, newPassword, fetchImpl)` — unwraps with the old, re-wraps with the new, POSTs `/api/password`. Never re-encrypts a record.
-  - `mountSettings(el, { store, fetchImpl })`.
+- Produces: `GET|POST /api/debrief-settings` reading and writing `debrief_state`; `mountSettings(el, { store, fetchImpl })`.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1: Write the failing test**
 
-`tests/server/settings.test.js` must cover: the route is session-gated; a POST persists `debrief_time`, `debrief_enabled` and `timezone`; a GET reads them back; an invalid time like `"25:00"` is rejected with 400; and the defaults are `09:00`, enabled, `America/New_York`.
+`tests/server/settings.test.js` — eight cases: the route is session-gated on both verbs · POST persists `debriefTime`, `debriefEnabled` and `timezone` · GET reads them back · defaults are `09:00`, enabled, `America/New_York` · an invalid time (`"25:00"`, `"9:00"`, `"abc"`) is rejected 400 · an unknown IANA zone is rejected 400 · a cross-origin POST is 403 · POST is idempotent.
 
-`tests/client/settings-model.test.js` must cover:
+- [ ] **Step 2: Run test to verify it fails**
 
-```js
-it("changes the password without re-encrypting a single record", async () => {
-  // Set up, write three task records, change the password, unlock with the
-  // new one, and assert all three still decrypt AND that their ciphertext
-  // bytes are byte-identical to before the change.
-});
-
-it("rejects a wrong old password", async () => { /* expect "wrong-password" */ });
-```
-
-That second assertion — ciphertext unchanged — is the whole point of the wrapped-key design and is the thing a regression would silently break.
-
-- [ ] **Step 2: Run tests to verify they fail**
-
-Run: `npx vitest run settings`
-Expected: FAIL on both projects.
+Run: `npx vitest run --project server settings`
+Expected: FAIL — route 404s.
 
 - [ ] **Step 3: Implement**
 
-Settings screen sections: change password · re-display and print the recovery code (behind a password re-prompt) · backup export and import (wired in Task 17) · debrief time and on/off · day boundary · manage habit pauses · active sessions with "sign out everywhere".
+Settings screen sections: **change password** (current + new + confirm, via `changePassword` from Task 13) · **debrief time and on/off** · **day boundary** · **manage habit pauses** · **backup export/import** (wired in Task 17) · **active sessions with "sign out everywhere"**.
 
-The **debrief time writes to two places**: the encrypted `settings` record for UI, and `POST /api/debrief-settings` in plaintext so the server can fire the push. If those two ever disagree, the server's copy is what actually schedules — surface the server value in the UI, not the local one.
+The debrief time writes to **two** places: the encrypted-free `settings` record for UI state, and `POST /api/debrief-settings` for the server that actually fires the push. If they disagree, **the server's copy is what fires** — surface the server value in the UI, not the local one.
 
-- [ ] **Step 4: Run tests to verify they pass**
+Validate the time server-side with a strict `^([01]\d|2[0-3]):[0-5]\d$`, and validate the timezone by attempting `Intl.DateTimeFormat(undefined, { timeZone })` and catching.
 
-Run: `npx vitest run settings`
-Expected: PASS.
+- [ ] **Step 4: Run test to verify it passes**
 
-- [ ] **Step 5: Commit**
+Run: `npx vitest run --project server settings`
+Expected: PASS, 8 tests.
+
+- [ ] **Step 5: Screenshot and commit**
 
 ```bash
+MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/#/settings" docs/screenshots/settings.png
 git add -A
-git commit -m "feat: settings with password change, debrief schedule and session management"
+git commit -m "feat: settings with password change, debrief schedule and sessions"
 ```
 
 ---
@@ -4154,36 +3067,28 @@ git commit -m "feat: settings with password change, debrief schedule and session
 - Test: `tests/client/backup.test.js`
 
 **Interfaces:**
-- Consumes: the store; `crypto.js`.
-- Produces: `exportBackup(store, { decrypted, dek, recoveryCode })` returning a JSON string; `parseBackup(text)`; `importBackup(store, parsed, { mode })` where mode is `"replace" | "merge"`, returning `{ unchanged, added, newer }`.
+- Produces: `exportBackup(store)` → JSON string; `parseBackup(text)`; `importBackup(store, parsed, { mode })` where mode is `"replace" | "merge"`, returning `{ unchanged, added, newer }`.
 
-**No API route.** Both directions run entirely in the browser, because IndexedDB is the only place plaintext exists.
+**No API route** — both directions run in the browser against IndexedDB, which already holds the complete dataset.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/backup.test.js` must cover:
+`tests/client/backup.test.js` — nine cases:
 
-```js
-it("round-trips an encrypted export", async () => { /* export, wipe, import, assert records identical */ });
-it("round-trips a decrypted export", async () => { /* same, with decrypted: true */ });
-it("an encrypted export contains NO plaintext task title", async () => {
-  // The whole point: this file must be safe to drop in Dropbox.
-});
-it("a decrypted export DOES contain the title, and says so in a warning field", async () => {});
-it("replace mode wipes records absent from the file", async () => {});
-it("merge mode keeps a local record that is newer than the file's", async () => {});
-it("merge mode reports accurate unchanged/added/newer counts", async () => {});
-it("rejects a truncated file atomically, writing nothing", async () => {
-  // Validate fully BEFORE the first write.
-});
-it("rejects a file whose version is from the future", async () => {});
-it("preserves habit history across a round trip", async () => {});
-```
+- round-trips: export, wipe the store, import, records identical
+- the export contains readable task titles, and the UI copy says so — **this file is not encrypted** and where it is stored matters
+- `replace` mode wipes records absent from the file
+- `merge` mode keeps a local record newer than the file's, using the same LWW rule as sync
+- `merge` reports accurate `unchanged` / `added` / `newer` counts
+- **a truncated file is rejected atomically, writing nothing** — validate the whole file before the first write
+- a file with a future `version` is rejected
+- a file with the wrong `format` string is rejected
+- habit history (`habit_entry`, `habit_pause`) survives a round trip
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run --project client backup`
-Expected: FAIL.
+Expected: FAIL — module does not exist.
 
 - [ ] **Step 3: Implement**
 
@@ -4194,26 +3099,24 @@ File shape:
   "format": "samuelos-backup",
   "version": 1,
   "exportedAt": 1786700000000,
-  "encrypted": true,
-  "recoverySalt": "<b64>",
-  "records": [{ "id": "", "type": "", "updated_at": 0, "device_id": "", "deleted": 0, "iv": "", "ciphertext": "" }]
+  "records": [
+    { "id": "", "type": "", "updated_at": 0, "device_id": "", "deleted": 0, "body": {} }
+  ]
 }
 ```
 
-For `decrypted: true`, drop `iv`/`ciphertext`, inline `body`, set `"encrypted": false`, and add `"warning": "This file is NOT encrypted."`.
-
-Validate the entire parsed file — format string, version, every row's shape — **before writing anything**, so a truncated file cannot leave the store half-imported.
+Validate `format`, `version` and every row's shape **before writing anything**, so a truncated file cannot leave the store half-imported. Import shows a count summary before committing.
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run --project client backup`
-Expected: PASS, 10 tests.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: encrypted and decrypted backup export with replace/merge import"
+git commit -m "feat: backup export and replace/merge import"
 ```
 
 ---
@@ -4221,42 +3124,45 @@ git commit -m "feat: encrypted and decrypted backup export with replace/merge im
 ### Task 18: Push, server side
 
 **Files:**
-- Create: `src/lib/webpush.js`, `src/db/push.js`, `src/db/debrief.js`, `src/api/push.js`, `src/api/tick.js`, `src/api/debrief.js`, `src/lib/hmac.js`, `scripts/generate-vapid.mjs`
+- Create: `src/lib/webpush.js`, `src/lib/hmac.js`, `src/db/push.js`, `src/db/debrief.js`, `src/api/push.js`, `src/api/tick.js`, `scripts/generate-vapid.mjs`
 - Modify: `src/index.js`
 - Test: `tests/server/push.test.js`, `tests/server/tick.test.js`
 
 **Interfaces:**
-- Consumes: `requireSession`, `json`, `HttpError`.
-- Produces: `sendPush(env, subscription, payload)`; `POST /api/push/subscribe`; `POST /api/tick`; `GET /api/debrief`.
+- Produces: `sendPush(env, subscription, payload)`; `POST /api/push/subscribe`; `POST /api/tick`.
 
-**Vendor `src/lib/webpush.js` from Undercut** — it is the RFC 8291 implementation already proven on Samuel's iPhone. Copy the file, do not rewrite it.
+**Vendor `src/lib/webpush.js` from Undercut** (`Websites/Undercut/src/lib/webpush.js`) — it is the RFC 8291 implementation already proven against Samuel's iPhone. Copy it; do not rewrite it.
 
 - [ ] **Step 1: Write the failing tests**
 
-`tests/server/tick.test.js` — these are the ones that matter:
+`tests/server/tick.test.js` — the ones that matter:
 
 ```js
 it("is reachable WITHOUT a session", async () => {
-  // If a later refactor sweeps /api/tick behind the session gate or the
-  // origin check, the cron pinger is silently 403'd and the product stops
-  // working with nothing visibly broken. Undercut hit exactly this.
-  const res = await call("/api/tick", { method: "POST", headers: { "x-signature": validSig(body) }, body });
-  expect(res.status).not.toBe(401);
+  // If a later refactor sweeps /api/tick behind the session gate or the origin
+  // check, the cron pinger is silently 403'd and the product stops working
+  // with nothing visibly broken. Undercut hit exactly this.
 });
-
 it("403s a bad HMAC signature", async () => {});
 it("403s a missing signature header", async () => {});
 it("204s when the configured time has not arrived", async () => {});
 it("sends when the configured time HAS arrived", async () => {});
-it("does not send twice in the same day", async () => {});
+it("does not send twice on the same civil day", async () => {});
 it("does not send when debrief_enabled is 0", async () => {});
+it("does not send when composeDebrief returns null", async () => {
+  // Nothing outstanding is not worth a 9 AM notification.
+});
 it("records a failure in debrief_state.last_result rather than swallowing it", async () => {
   // An empty catch inside ctx.waitUntil is less observable than no catch.
 });
 it("respects the configured timezone when deciding whether the time has arrived", async () => {});
+it("puts the rendered title and body in the push payload", async () => {
+  // The service worker does no computation; everything it displays comes
+  // from here.
+});
 ```
 
-`tests/server/push.test.js` — subscribe is session-gated, stores endpoint/p256dh/auth, is idempotent on a repeat endpoint, and `GET /api/debrief` is session-gated and returns the stored ciphertext untouched.
+`tests/server/push.test.js` — subscribe is session-gated; stores `endpoint`/`p256dh`/`auth`; is idempotent on a repeated endpoint; 400s a malformed subscription.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -4265,11 +3171,9 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement**
 
-`/api/tick` decides using the **plaintext** `debrief_state` row: compare the current wall-clock time in `timezone` against `debrief_time`, and check `last_sent_at` falls on an earlier civil day. On a hit, load every push subscription and send an opaque payload — the body carries no content because the server has none.
+`/api/tick` reads `debrief_state`, compares the current wall-clock time in `timezone` against `debrief_time`, and checks `last_sent_at` falls on an earlier civil day. On a hit it calls `composeDebrief` (Task 11) and, if that returns non-null, sends the rendered payload to every stored subscription.
 
-Write the outcome to `debrief_state.last_result` in every branch, including failure. Never wrap the send in a bare `try {} catch {}` inside `ctx.waitUntil`.
-
-`GET /api/debrief` returns the stored `debrief`-type record's ciphertext verbatim. The server cannot read it and must not try.
+Write the outcome to `debrief_state.last_result` in **every** branch including failure. Never wrap the send in a bare `try {} catch {}` inside `ctx.waitUntil`.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -4280,12 +3184,14 @@ Expected: PASS.
 
 ```bash
 git add -A
-git commit -m "feat: web push, HMAC tick endpoint and opaque debrief delivery"
+git commit -m "feat: web push, HMAC tick endpoint and 9 AM debrief delivery"
 ```
 
 ---
 
-### Task 19: Push client, service worker and the PWA layer
+### Task 19: Service worker and the PWA layer
+
+Much simpler than the E2E version: the worker decrypts nothing and computes nothing. It displays what the payload carries.
 
 **Files:**
 - Create: `client/sw.js` (replacing the stub), `public/manifest.webmanifest`, `public/icons/*`, `scripts/make-icons.mjs`
@@ -4293,33 +3199,22 @@ git commit -m "feat: web push, HMAC tick endpoint and opaque debrief delivery"
 - Test: `tests/client/sw-logic.test.js`
 
 **Interfaces:**
-- Consumes: `loadKey` from `session-boot.js`; `renderDebrief` from `core/debrief.js`; `todayCivil` from `core/civil.js`; `decryptRecord` from `core/crypto.js`.
-- Produces: `handlePush(event, deps)` — extracted from the service worker so it is testable without a real SW environment. `deps` is `{ loadKey, fetchDebrief, showNotification, now, timezone, dayBoundary }`.
+- Produces: `handlePush(event, deps)` — extracted from the service worker so it is testable without a real SW environment. `deps` is `{ showNotification }`.
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/client/sw-logic.test.js`:
+`tests/client/sw-logic.test.js` — five cases:
 
 ```js
-it("decrypts the debrief and shows a RICH notification", async () => {
-  // The server sent an opaque payload; everything readable comes from the
-  // locally-held key.
-});
-
-it("falls back to a bare nudge when no key is stashed", async () => {
-  // Signed out: title still shows, body is generic, nothing throws.
-});
-
-it("falls back to a bare nudge when the fetch 401s", async () => {});
-
-it("computes against NOW, so a three-day-old blob still reads correctly", async () => {
-  // Build a blob dated 2026-08-07, fire the push on 2026-08-10, and assert
-  // the counts reflect the 10th. This is the property that lets the snapshot
-  // go stale without the notification lying.
-});
-
+it("shows the title and body from the payload", async () => {});
+it("falls back to a generic notification when the payload is empty", async () => {});
+it("falls back when the payload is not valid JSON", async () => {});
 it("never throws out of handlePush", async () => {
   // An unhandled rejection in a push handler kills the notification entirely.
+});
+it("does not fetch anything", async () => {
+  // The payload is self-contained; a fetch here would fail when offline and
+  // is the seam a future E2E retrofit would reopen deliberately.
 });
 ```
 
@@ -4330,22 +3225,17 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement**
 
-`client/sw.js` wires `handlePush` into `self.addEventListener("push", ...)` and adds a shell cache. Three rules the cache must follow, all learned the hard way on this stack:
+`client/sw.js` wires `handlePush` into `self.addEventListener("push", ...)` and adds a shell cache. Three rules the cache must follow, each learned the hard way on this stack:
 
 1. **Never cache-first the HTML shell** — that strands the installed PWA on its install-time build with no update path.
-2. **Ignore all cross-origin requests** in the fetch handler. A service worker `fetch()` to another origin is blocked by CSP `connect-src`, and proxying one silently breaks the app from the second visit onward.
+2. **Ignore all cross-origin requests** in the fetch handler. A service worker `fetch()` to another origin is blocked by CSP `connect-src`, and proxying one silently broke CubingClubs from the second visit onward.
 3. `boot()` must have an offline path, or an offline reload renders a blank page.
 
 `public/manifest.webmanifest`: `display: "standalone"`, `background_color` and `theme_color` both `#101312`, name `SamuelOS`, icons at 192 and 512.
 
-Settings gains an "Enable notifications" control. **Attach it as `addEventListener`, never `onclick = enablePush`** — a bare assignment of an imported binding throws at render time and blanks the whole screen, which is exactly the bug Undercut shipped and caught in review.
+Settings gains an "Enable notifications" control. **Attach it with `addEventListener`, never `onclick = enablePush`** — a bare assignment of an imported binding throws at *render* time and blanks the whole screen, which is the bug Undercut shipped and caught in review.
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npx vitest run --project client sw-logic`
-Expected: PASS, 5 tests.
-
-- [ ] **Step 5: Verify the whole suite and screenshot the settings screen**
+- [ ] **Step 4: Run test and verify the whole suite**
 
 ```bash
 npx vitest run
@@ -4354,11 +3244,11 @@ MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/#/settings" docs/screenshots/settings
 
 Confirm the settings screen renders fully with the notification control present — not a blank panel.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: service worker that decrypts the debrief locally, plus the PWA layer"
+git commit -m "feat: service worker and PWA layer"
 ```
 
 ---
@@ -4369,24 +3259,22 @@ git commit -m "feat: service worker that decrypts the debrief locally, plus the 
 - Create: `cron-pinger/wrangler.toml`, `cron-pinger/src/index.js`, `README.md`, `docs/DEPLOY.md`
 - Test: `tests/server/deploy-readiness.test.js`
 
-**Interfaces:**
-- Consumes: `POST /api/tick` from Task 18.
-- Produces: a Worker on `* * * * *` that HMAC-signs a request to `${APP_ORIGIN}/api/tick`.
-
 - [ ] **Step 1: Write the failing test**
 
-`tests/server/deploy-readiness.test.js` asserts the things that are cheap to check and expensive to discover live:
+`tests/server/deploy-readiness.test.js` — the guarantees that are cheap to check and expensive to discover live:
 
 ```js
 it("serves X-Robots-Tag from the WORKER, not from _headers", async () => {
   // Pages advanced mode ignores _headers for assets served via
-  // env.ASSETS.fetch, so a header set there would be unprovable and absent.
+  // env.ASSETS.fetch, so a header set there would be silently absent.
 });
 it("404s /api/unknown as JSON rather than serving index.html at 200", async () => {});
 it("treats /api/sync/ and /api/sync identically", async () => {
   // My Email shipped a 405 because a trailing slash hit the asset fallback.
 });
-it("does not expose any wrapped key material from an unauthenticated route", async () => {});
+it("requires a session on every /api route except /api/kdf, /api/setup, /api/login and /api/tick", async () => {
+  // Enumerate the routes explicitly rather than sampling.
+});
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -4398,15 +3286,17 @@ Expected: FAIL on whichever guarantees are not yet true.
 
 `cron-pinger/src/index.js` is ~30 lines: on `scheduled`, HMAC-sign a timestamped body with `TICK_SECRET` and POST it to `${APP_ORIGIN}/api/tick`. **`APP_ORIGIN` must have no trailing slash** — My Email's relay lost hours to exactly that.
 
-`docs/DEPLOY.md` records the full sequence, and must state plainly:
+`docs/DEPLOY.md` must state plainly:
 
-- The pinger is **dashboard-pasted**, not deployed from the CLI: Pages-scoped tokens cannot deploy Workers.
+- The pinger is **dashboard-pasted**, not CLI-deployed: Pages-scoped tokens cannot deploy Workers.
 - Attaching `os.374585.xyz` is a **dashboard step** — the deploy token has no DNS scope.
-- `TICK_SECRET` must be set as a **Secret**, not a plaintext variable. Soda City Cubing's was left as plaintext and became dashboard-readable.
+- `TICK_SECRET` must be a **Secret**, not a plaintext variable. Soda City Cubing's was left plaintext and became dashboard-readable.
 - Watch for a **trailing newline** when setting secrets via `wrangler secret put`; it silently breaks comparison.
 - A cron-only Worker showing **"No URLs enabled"** is normal — routes and schedules are unrelated.
-- For roughly 15 minutes after a Pages deploy, about 1 request in 20 to a brand-new route can still hit the old build. Do not debug a fresh route until propagation settles.
-- iOS web push requires the PWA be **installed to the home screen**. Installed PWAs are also exempt from the 7-day storage eviction that would otherwise destroy the stashed key.
+- For ~15 minutes after a Pages deploy, roughly 1 request in 20 to a brand-new route can still hit the old build. Do not debug a fresh route until propagation settles.
+- iOS web push requires the PWA be **installed to the home screen**.
+- **Password recovery:** a forgotten password is fixed by updating the vault row directly. Document the exact `wrangler d1 execute` command. This escape hatch exists because SamuelOS is not end-to-end encrypted (spec §8) — state that explicitly so nobody "hardens" it away.
+- **The security posture, in plain words:** the server can read everything; anyone with the password or the Cloudflare account can read everything; a D1 leak is a real data leak. Do not overclaim.
 
 - [ ] **Step 4: Deploy and verify live**
 
@@ -4416,9 +3306,9 @@ npx wrangler d1 create samuelos-db
 npx wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true
 ```
 
-Then verify on the live origin, not locally: setup completes, unlock works from a second device, a task written on one device appears on the other, `X-Robots-Tag` is present, `/api/tick` 403s without a signature, and — after Samuel installs the PWA and enables notifications — a real 9 AM push arrives with real counts in it.
+Verify on the live origin, not locally: setup completes · login works from a second device · a task written on one device appears on the other · `X-Robots-Tag` present · `/api/tick` 403s without a signature · after Samuel installs the PWA and enables notifications, a real 9 AM push arrives with real counts.
 
-**Stop and hand over to Samuel** for: creating the D1 database binding in the dashboard, pasting the pinger Worker, attaching the custom domain, and setting `TICK_SECRET`, `SESSION_SECRET` and the VAPID keys.
+**Stop and hand over to Samuel** for: creating the D1 binding in the dashboard, pasting the pinger Worker, attaching the custom domain, and setting `TICK_SECRET`, `SESSION_SECRET` and the VAPID keys.
 
 - [ ] **Step 5: Commit**
 
@@ -4434,10 +3324,10 @@ git commit -m "feat: cron pinger, deploy runbook and live verification"
 Before declaring Phase 1 complete, all of these must be true and evidenced:
 
 - [ ] `npx vitest run` — both projects green, no skips.
-- [ ] Screenshots committed for shell (desktop + mobile), unlock, habits, tasks, settings — **every screen, not just the first.**
+- [ ] Screenshots committed for shell (desktop + mobile), login, habits, tasks, settings — **every screen, not just the first.**
 - [ ] A record written on the desktop appears on the phone and vice versa.
-- [ ] Password change verified to leave record ciphertext byte-identical.
-- [ ] Recovery code verified to unlock a vault whose password is unknown.
+- [ ] Password change verified to leave every record body untouched.
 - [ ] Backup exported, store wiped, backup imported, data identical.
 - [ ] A real 9 AM push received on the iPhone with correct counts.
-- [ ] `docs/PROGRESS.md` current.
+- [ ] **`grep -rn "json_extract\|JSON.parse" src/` returns hits only in `src/debrief.js`** — the body-is-opaque rule holds, and a future E2E retrofit stays cheap.
+- [ ] `docs/PROGRESS.md` current; no bracketed placeholders anywhere.

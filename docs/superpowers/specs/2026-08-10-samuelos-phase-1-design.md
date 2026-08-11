@@ -25,7 +25,7 @@ It exists only for Samuel. There are no other users, no sharing, no signup.
 
 | Phase | Contents |
 |---|---|
-| **1 (this spec)** | Shell, auth, E2E crypto, sync, backup/export, Habits, Tasks, Settings, 9 AM debrief push |
+| **1 (this spec)** | Shell, auth, sync, backup/export, Habits, Tasks, Settings, 9 AM debrief push |
 | 2 | Finances (fiat, precious metals, crypto) + read-only widgets (CubingClubs count, Soda City countdown, socials) |
 | 3 | Calendar app + dashboard card |
 | 4 | Notes (Obsidian-lite) |
@@ -61,7 +61,7 @@ ignores `_headers` for assets served via `env.ASSETS.fetch`).
 IndexedDB in the browser is the source of truth. Every mutation:
 
 1. writes to IndexedDB immediately (UI updates with no network wait),
-2. enqueues an encrypted upload in a durable outbox,
+2. enqueues the record for upload in a durable outbox,
 3. drains the outbox when online, with exponential backoff.
 
 Pulls happen on load, on window focus, and on a 5-minute timer.
@@ -76,84 +76,70 @@ This is correct-enough because there is exactly one user, who edits one device
 at a time. It is not a CRDT and does not attempt to merge concurrent edits to
 the same record; the later write wins wholesale.
 
-### 2.3 Crypto
+### 2.3 Authentication
 
-**The password is not the encryption key.** This is the single most important
-property in the design. Crossposter has the opposite construction — its
-`ADMIN_PASSWORD` doubles as the AES key for stored credentials — which means
-changing that password silently makes every stored secret undecryptable. That
-mistake is not repeated here.
+**Records are stored as plaintext JSON.** The app is protected by a password, a
+90-day session cookie, three-layer noindex, and TLS — the same model as MAIL,
+Tempmail and Undercut.
 
-Key hierarchy, all client-side:
+Password handling:
 
-```
-password
-  └─ PBKDF2-SHA256(password, salt_kdf, 600_000)          → masterKey
-       ├─ HKDF(masterKey, info="auth")                    → authToken  (sent to server)
-       └─ HKDF(masterKey, info="wrap")                    → KEK        (never leaves browser)
+- The password travels over TLS and is hashed **server-side** with
+  PBKDF2-HMAC-SHA256 at 600,000 iterations against a per-vault random salt.
+  600k is the current OWASP figure; it is native to WebCrypto, which workerd
+  provides, so there is no wasm blob and no dependency.
+- Comparison is constant-time.
+- **There is no recovery code, and none is needed.** Samuel owns the D1
+  database, so a forgotten password is fixed by updating the vault row directly
+  with wrangler. `docs/DEPLOY.md` documents the exact command. That escape
+  hatch is the practical dividend of not encrypting end-to-end, and the README
+  should say so plainly rather than leaving it to be discovered.
 
-DEK = crypto.getRandomValues(32 bytes)                    -- generated once at setup, never changes
-  ├─ AES-GCM-wrapped by KEK                               → stored server-side
-  └─ AES-GCM-wrapped by recoveryKey                       → stored server-side
+**Honest security posture.** The server can read everything. Anyone with the
+password, or with access to the Cloudflare account, can read everything. This
+protects against a stranger finding the URL; it does not protect against a
+database leak. State it in the README in those words — an app that overclaims
+its privacy is worse than one that is candid about it.
 
-recoveryCode (24 printable chars, generated at setup)
-  └─ PBKDF2-SHA256(recoveryCode, salt_recovery, 600_000)  → recoveryKey
-```
+### 2.3a Keeping end-to-end encryption reversible
 
-- 600k PBKDF2 iterations is the current OWASP figure for PBKDF2-HMAC-SHA256.
-  It is native to WebCrypto, so there is no wasm blob and no external request.
-  Cost is roughly one second on a phone, paid only at unlock.
-- The server stores a slow hash of `authToken` (PBKDF2, separate salt) — it
-  never sees the password, `masterKey`, `KEK` or `DEK`.
-- **Changing the password re-wraps the DEK.** It does not re-encrypt any data.
-- The recovery code is the only way back in after a forgotten password. Setup
-  must display it, require an explicit "I have saved this" acknowledgement, and
-  offer a print view. Settings can re-display it (behind a password re-prompt).
-- A **verifier** — a known constant encrypted under the DEK — lets the client
-  distinguish "wrong password" from "corrupted vault".
+E2E was considered and rejected for Phase 1 (rationale in §8), but the decision
+is deliberately **not** one-way. Two constraints preserve the option at
+essentially zero cost today:
 
-**Per-record encryption.** Every record is its own AES-256-GCM ciphertext with a
-random 12-byte IV. One large encrypted blob would be simpler but would make
-two-device sync impossible: two devices editing different records would clobber
-each other wholesale.
+1. **The record `body` is opaque to the server.** Server code stores and returns
+   whole records; it never queries inside a body — no `json_extract` in a
+   `WHERE` clause, no server-side filtering or search on record contents. There
+   is **exactly one documented exception**, the debrief composer (§3.6), and it
+   is confined to a single module.
+2. **All record-shaped logic lives in pure modules** under `client/core/`
+   (`streak`, `sort-tasks`, `repeat`, `civil`) that both the browser bundle and
+   the Worker bundle import. Nothing about them assumes which side is running.
 
-**Honest leak profile.** The server learns: how many records exist, of what
-type, when each was last touched, and roughly how large each is. It never learns
-their contents. This should be stated plainly in the README rather than claiming
-the server "knows nothing".
-
-**Auth and decryption are separate gates.** The session cookie proves to the API
-that it may hand out ciphertext; the password unlocks the DEK in the browser.
-Neither alone is sufficient.
+Hold that line and adding E2E later is: change what `body` holds at two
+serialization points (`src/db/records.js`, `client/core/store.js`), add key
+management, move the debrief composer from the Worker to the service worker,
+and run a one-time re-encryption pass. Let server code start reaching into
+bodies and every such site becomes retrofit cost instead.
 
 ### 2.4 Schema
 
 ```sql
 CREATE TABLE vault (
-  id                        INTEGER PRIMARY KEY CHECK (id = 1),
-  kdf_salt                  BLOB    NOT NULL,
-  kdf_iterations            INTEGER NOT NULL,
-  auth_hash                 BLOB    NOT NULL,
-  auth_salt                 BLOB    NOT NULL,
-  recovery_auth_hash        BLOB    NOT NULL,
-  wrapped_dek_pw            BLOB    NOT NULL,
-  wrapped_dek_pw_iv         BLOB    NOT NULL,
-  recovery_salt             BLOB    NOT NULL,
-  wrapped_dek_recovery      BLOB    NOT NULL,
-  wrapped_dek_recovery_iv   BLOB    NOT NULL,
-  verifier                  BLOB    NOT NULL,
-  verifier_iv               BLOB    NOT NULL,
-  created_at                INTEGER NOT NULL
+  id              INTEGER PRIMARY KEY CHECK (id = 1),
+  password_hash   TEXT    NOT NULL,
+  password_salt   TEXT    NOT NULL,
+  kdf_iterations  INTEGER NOT NULL,
+  created_at      INTEGER NOT NULL
 );
 
 CREATE TABLE records (
   id          TEXT    PRIMARY KEY,   -- client-generated UUIDv7
-  type        TEXT    NOT NULL,      -- task | habit | habit_entry | habit_pause | project | settings | debrief
+  type        TEXT    NOT NULL,      -- task | habit | habit_entry | habit_pause | project | settings
   updated_at  INTEGER NOT NULL,      -- ms epoch, client clock
   device_id   TEXT    NOT NULL,
   deleted     INTEGER NOT NULL DEFAULT 0,
-  iv          BLOB    NOT NULL,
-  ciphertext  BLOB    NOT NULL
+  body        TEXT    NOT NULL       -- JSON. OPAQUE to the server: see 2.3a
 );
 CREATE INDEX idx_records_updated ON records(updated_at);
 
@@ -175,26 +161,24 @@ CREATE TABLE push_subscriptions (
 
 CREATE TABLE debrief_state (
   id              INTEGER PRIMARY KEY CHECK (id = 1),
-  debrief_time    TEXT    NOT NULL DEFAULT '09:00',   -- PLAINTEXT, see note
-  debrief_enabled INTEGER NOT NULL DEFAULT 1,          -- PLAINTEXT, see note
+  debrief_time    TEXT    NOT NULL DEFAULT '09:00',
+  debrief_enabled INTEGER NOT NULL DEFAULT 1,
   timezone        TEXT    NOT NULL DEFAULT 'America/New_York',
   last_sent_at    INTEGER,
   last_result     TEXT
 );
 ```
 
-**`debrief_time` must be plaintext, and this is a deliberate exception.** The
-server is what fires the push, and it cannot read the encrypted `settings`
-record to learn when. Storing the schedule in ciphertext would make the feature
-impossible. A wake-up time is not sensitive in the way task contents are, so it
-is stored in the clear; the client writes it here whenever the setting changes
-and keeps a copy inside the encrypted `settings` record for UI. **This is the
-only user setting that lives in plaintext**, and the README must say so rather
-than let it be discovered later.
+`debrief_state` holds the push schedule the cron tick reads. It duplicates
+`debriefTime` from the `settings` record deliberately: the tick must answer
+"is it time?" on every minute-firing without deserialising a record, and the
+settings record remains the UI's source of truth. The client writes both on
+change; if they ever disagree, **`debrief_state` is what actually fires** and
+the UI should surface that value.
 
 Only `records` grows. Phases 2–5 add values to `type`, not tables.
 
-### 2.5 Record payloads (plaintext, inside the ciphertext)
+### 2.5 Record payloads (the JSON stored in `body`)
 
 ```jsonc
 // type: task
@@ -222,27 +206,31 @@ Only `records` grows. Phases 2–5 add values to `type`, not tables.
 // type: settings      (singleton)
 { "debriefTime": "09:00", "debriefEnabled": true, "dayBoundary": "00:00",
   "timezone": "America/New_York" }
-
-// type: debrief       (singleton; see 3.6)
-{ "tasks": [{ "title": "", "due": "", "scheduled": "" }],
-  "habits": [{ "name": "", "lastDone": "", "paused": false }],
-  "generatedAt": <ms> }
 ```
+
+There is no `debrief` record type. The server composes the notification
+directly from `task`, `habit`, `habit_entry` and `habit_pause` rows at send
+time (§3.6) — the projection blob only existed to feed a service worker that
+could decrypt, and nothing needs decrypting now.
 
 ### 2.6 API
 
 | Route | Purpose |
 |---|---|
-| `POST /api/setup` | First run only. Creates the vault row. 409 once claimed. |
-| `POST /api/login` | Body carries `authToken`. Sets session cookie, returns wrapped DEK + salts. |
-| | **The recovery code is simply a second password.** Setup derives a second auth token from it, stored as `recovery_auth_hash`; login accepts either and reports `unlockedVia`. This avoids a separate unauthenticated recovery endpoint, and means the recovery path reuses the login path that is already tested. |
+| `POST /api/setup` | First run only. Sets the password, creates the vault row. 409 once claimed. |
+| `POST /api/login` | Body carries the password. Sets the session cookie. |
 | `POST /api/logout` | Revokes this session. |
-| `POST /api/password` | Re-wraps the DEK. Body carries new `authToken` + new wrapped DEK. |
+| `GET  /api/sessions` | Lists active sessions. |
+| `POST /api/sessions/revoke-all` | Signs out every device. |
+| `POST /api/password` | Changes the password. Requires the current one. |
 | `GET  /api/sync?since=<ms>` | Rows with `updated_at > since`, paginated. |
 | `POST /api/sync` | Batch upsert. LWW applied server-side; returns winners. |
-| `GET  /api/debrief` | Returns the encrypted `debrief` record. Called by the service worker. |
+| `GET/POST /api/debrief-settings` | Reads and writes the plaintext push schedule. |
 | `POST /api/push/subscribe` | Stores a push subscription. |
 | `POST /api/tick` | HMAC-signed, called by the cron pinger. Not session-gated. |
+
+There is no `GET /api/debrief`: the service worker no longer fetches and
+decrypts a blob, because the push payload now carries the rendered text.
 
 **D1 has a 100-bound-parameter limit per statement** — My Email hit this in
 production where local SQLite could not reproduce it. All batch operations in
@@ -347,25 +335,24 @@ project as a chip.
 
 ### 3.4 Settings
 
-Change password (re-wraps the DEK, no data re-encryption) · re-display and print
-the recovery code, behind a password re-prompt · backup export and import ·
+Change password (requires the current one) · backup export and import ·
 debrief time and on/off · day boundary · manage habit pauses · list active
 sessions and sign out everywhere.
 
 ### 3.5 Backup and restore
 
 **Export:** a single JSON file containing settings, every record, and full habit
-history. **Encrypted by default** — restorable with the recovery code, therefore
-safe to store anywhere — with an explicit "export decrypted" option for
-portability, which warns clearly that the resulting file is plaintext.
+history, as plain JSON. The file is **not encrypted** and the export UI says so
+in those words — it is a readable copy of everything, so where it gets stored
+matters.
 
 **Import:** offers *replace* or *merge*, and shows a count summary
 ("412 records: 380 unchanged, 20 new, 12 newer in file") before committing.
 Merge uses the same LWW rule as sync.
 
-**Backup has no API route, deliberately.** Both directions run entirely in the
-browser against IndexedDB, because that is the only place plaintext exists. The
-server is never involved in an export and never sees a decrypted one.
+**Backup has no API route.** Both directions run in the browser against
+IndexedDB, which already holds the complete local-first dataset — adding a
+server route would duplicate the sync endpoint for no gain.
 
 ### 3.6 Morning debrief push
 
@@ -374,29 +361,26 @@ Pages Functions cannot run cron, so a separate `cron-pinger/` Worker is
 `POST /api/tick` with an HMAC signature every minute; the app decides whether
 the debrief is due for the configured time and 204s if not.
 
-Delivery path, preserving E2E end to end:
+Delivery path:
 
-1. The browser maintains an encrypted **`debrief` record** — a compact
-   projection of incomplete tasks (with their dates) and habits (with last
-   completion). Refreshed on every mutation.
-2. `/api/tick` fires, sees the configured time has arrived, and **the server**
-   sends a web push with an **opaque payload** — it carries no content, because
-   the server has none to give. (The app cannot send this itself: it is closed.)
-3. The service worker wakes, opens IndexedDB, retrieves the DEK stored as a
-   **non-extractable `CryptoKey`**, fetches `/api/debrief`, decrypts it, and
-   does the date arithmetic *at push time*.
-4. It renders a real notification: "3 overdue · 2 due today · 4 habits left".
+1. `/api/tick` fires, reads `debrief_state`, and sees the configured local time
+   has arrived and nothing was sent yet on this civil day.
+2. **The server composes the notification itself**, reading `task`, `habit`,
+   `habit_entry` and `habit_pause` rows and running them through the same pure
+   `sort-tasks` and `streak` modules the UI uses. This is the single documented
+   exception to the "`body` is opaque to the server" rule in §2.3a, and it lives
+   in one module (`src/debrief.js`) so a later E2E retrofit has exactly one
+   place to move.
+3. It sends a web push whose payload carries the rendered title and body.
+4. The service worker displays it. It does no computation and holds no state.
 
-Because step 3 computes against `Date.now()` rather than reading a pre-rendered
-string, **a stale snapshot still produces a correct notification** — a task due
-tomorrow correctly becomes "due today" without the app being opened.
+The date arithmetic happens at **send** time against the current civil day in
+the configured timezone, so the text is always correct for the moment it
+arrives — "3 overdue · 2 due today · 4 habits left".
 
-If the DEK is absent (signed out) or the session has expired, it degrades to a
-bare "Debrief ready" nudge.
-
-**iOS constraints:** web push requires the PWA be installed to the home screen.
-Installed PWAs are exempt from the 7-day storage eviction that would otherwise
-destroy the stored key. Both facts must be surfaced in onboarding.
+**iOS constraint:** web push requires the PWA be installed to the home screen.
+Surface that in onboarding, because notifications silently never arrive
+otherwise.
 
 Default 9:00 AM, `America/New_York`.
 
@@ -432,8 +416,8 @@ and mono. **No external font requests, ever.**
 
 | Condition | Behaviour |
 |---|---|
-| Wrong password | Distinguished from a corrupt vault by the verifier; distinct messages. |
-| One record fails to decrypt | **Do not blank the app.** Render that row as damaged, log it, continue. One bad row must never brick the dashboard. |
+| Wrong password | 401 with a generic message; no distinction between "no vault" and "wrong password" in the response. |
+| One record fails to parse | **Do not blank the app.** Render that row as damaged, log it, continue. One malformed `body` must never brick the dashboard. |
 | Offline | Outbox persists in IndexedDB; retries with exponential backoff. UI shows a quiet sync indicator, never a blocking error. |
 | Sync conflict | Resolved by LWW silently. Not surfaced. |
 | Push send failure | Logged to `debrief_state.last_result`, surfaced in Settings if the last run failed. Never silently swallowed inside `ctx.waitUntil`. |
@@ -452,8 +436,8 @@ independently testable:
 - `streak` — overall and per-habit streak computation
 - `repeat` — next-occurrence expansion for all six repeat kinds and both anchors
 - `sort-tasks` — the five-section ordering
-- `crypto` — key derivation, wrap/unwrap, record encrypt/decrypt
 - `merge` — LWW resolution including tombstones
+- `debrief` — composing the notification text from records
 
 **Known hazard, called out deliberately:** plan-authored tests share the plan's
 blind spots. Undercut's build found seven bugs in plan-supplied code, six of them
@@ -496,13 +480,39 @@ server-side search.
 These follow from decisions Samuel made knowingly and are recorded so they are
 not relitigated mid-build:
 
-1. **Losing both the password and the recovery code is total, permanent data
-   loss.** There is no reset path and cannot be one.
-2. **The all-habits streak is brittle by design.** One missed habit on a
+1. **No end-to-end encryption.** Decided 2026-08-11, reversing the 2026-08-10
+   choice, after the tradeoff was laid out concretely. The reasoning that
+   settled it:
+   - The permanent cost was **no server-side email search, ever** — inbound SMTP
+     arrives as plaintext, so Phase 5 would have to envelope-encrypt at ingest
+     and could never index. For a daily-driver mail client that is a limitation
+     felt every day.
+   - The security gain was **narrower than it appears**. E2E in a web app you
+     serve yourself protects against a database leak, but not against account
+     compromise: whoever controls the Cloudflare account serves the JavaScript
+     that does the encryption, and can simply capture the password on the next
+     login. That is why Signal ships a native app rather than a website.
+   - The realistic threat — a stranger reaching the URL — is gated identically
+     by the password either way.
+   - Secondary costs avoided: background polling of balances and prices keeps
+     working, backups stay readable, debugging stays possible, and every future
+     phase avoids a "what can the server see?" negotiation.
+
+   **What is accepted in exchange:** the server can read everything, and so can
+   anyone with the password or the Cloudflare account. A D1 leak is a real data
+   leak. The README states this plainly rather than overclaiming.
+
+2. **The decision is deliberately reversible** — see §2.3a. The `body`-is-opaque
+   rule and the pure-module discipline keep a later retrofit to two
+   serialization points, key management, moving one debrief module, and a
+   one-time re-encryption pass. The two places a retrofit would still hurt are
+   email search and background polling, because by then they are capabilities
+   in use rather than features not yet built.
+
+3. **The all-habits streak is brittle by design.** One missed habit on a
    ten-habit list ends the run. Mitigated only by the new-habit and pause rules
    above.
-3. **Phase 5 will never have server-side email search**, because inbound SMTP is
-   plaintext at the server and must be envelope-encrypted at ingest.
-4. **Balances, spot prices and follower counts can only refresh while the app is
-   open**, except where a value is public enough to poll server-side in
-   plaintext (follower counts qualify; wallet balances do not).
+
+4. **A forgotten password is recoverable** by editing the vault row directly
+   with wrangler — documented in `docs/DEPLOY.md`. This is a genuine dividend of
+   not encrypting end-to-end and did not exist under the previous design.
