@@ -104,6 +104,18 @@ describe("composeDebrief", () => {
     expect(result).toBeNull();
   });
 
+  it("excludes a habit not yet created (createdOn after today)", async () => {
+    // OPTS's civil today is 2026-08-10. A habit created the next day did not
+    // exist yet and must not be counted against the owner this morning --
+    // the server-side half of the same rule streak.js already enforces
+    // (computeStreaks stops a habit's walk-back at its own createdOn).
+    await seed("habit", "h1", habit({ createdOn: "2026-08-11" }));
+
+    const result = await composeDebrief(env.DB, OPTS);
+
+    expect(result).toBeNull();
+  });
+
   it("excludes paused habits from the outstanding count", async () => {
     await seed("habit", "h1", habit());
     await seed("habit_pause", "p1", pause("h1", "2026-08-01", "2026-08-31"));

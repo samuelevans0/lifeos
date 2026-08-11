@@ -600,3 +600,25 @@
 - Full suite: `npx vitest run` -- 183 passed (172 prior + 11 new; no
   regressions elsewhere).
 - Commit: `b6fd6f5` (server-side debrief composer)
+
+### Review fix
+
+- **`h.createdOn <= today` had zero coverage** (Important) -- every habit
+  fixture in the suite used the same default `createdOn: "2020-01-01"`, so
+  deleting that clause from the `habitsLeft` filter in `src/debrief.js`
+  still passed all 11 tests. It is not incidental: it is the server-side
+  half of a rule `streak.js` already enforces (`computeStreaks` stops a
+  habit's walk-back at its own `createdOn`) -- without it, the 9 AM
+  notification would count habits Samuel hasn't created yet, and nothing in
+  CI would catch the regression. Fixed by adding a test that seeds a habit
+  with `createdOn` one day after the test's civil "today" and asserts it is
+  excluded (`composeDebrief` returns `null`). Verified the fix is
+  load-bearing, not tautological: deleted the clause, confirmed the new
+  test failed for the right reason (habit counted as `"1 habit left"`
+  instead of the call returning `null`; the other 11 tests stayed green,
+  proving the new test is the only one this clause guards), then restored
+  it.
+- Tests: `npx vitest run --project server debrief` -- 12 passed (11 prior +
+  1 new).
+- Full suite: `npx vitest run` -- 184 passed (183 prior + 1 new; no
+  regressions elsewhere).
