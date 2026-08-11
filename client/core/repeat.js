@@ -62,9 +62,11 @@ export function nextOccurrence(rule, fromIso) {
       let y = Number(fromIso.slice(0, 4));
       let m = Number(fromIso.slice(5, 7));
       // Search forward to find the next nth weekday strictly after fromIso.
-      // Scale the search to roughly 4 years regardless of month increment n.
-      const bound = Math.ceil(48 / n);
-      for (let i = 0; i < bound; i++) {
+      // The constant 48 is the number of candidate months to check. Since we advance
+      // by n months per iteration, the total months searched is 48 × n, which grows
+      // with n — this is intentional, providing longer search horizons for rules with
+      // larger month increments.
+      for (let i = 0; i < 48; i++) {
         const hit = nthWeekdayOfMonth(y, m, weekday, nth);
         if (hit && compare(hit, fromIso) > 0) return hit;
         m += n;

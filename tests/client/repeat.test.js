@@ -83,6 +83,12 @@ describe("monthlyNth", () => {
     // From 2026-08-11, bi-monthly on 2nd Tuesday: 2026-08 → skip → 2026-10-13
     expect(nextOccurrence({ kind: "monthlyNth", nth: 2, weekdays: [2], n: 2 }, "2026-08-11")).toBe("2026-10-13");
   });
+  it("searches far ahead with large n and skip-prone nth (yearly on 5th Tuesday)", () => {
+    // From 2026-08-01, search yearly for 5th Tuesday.
+    // Aug 2026: starts Sat, Tuesdays are 4,11,18,25 (no 5th) → skip
+    // Aug 2027: starts Sun (1 year = 365 days later), Tuesdays are 3,10,17,24,31 (5th is 31) → found
+    expect(nextOccurrence({ kind: "monthlyNth", nth: 5, weekdays: [2], n: 12 }, "2026-08-01")).toBe("2027-08-31");
+  });
 });
 
 describe("yearly", () => {

@@ -60,8 +60,8 @@
     the nth weekday and that date is after fromIso, returns it; otherwise
     advances through subsequent months (every n months) until found. Returns
     null for empty weekday list. Implemented via `nthWeekdayOfMonth` helper.
-    Search bound scales with n (`Math.ceil(48 / n)` iterations to maintain
-    ~4-year search window regardless of month increment).
+    Searches 48 candidate months, so total coverage is 48 × n months (grows
+    with n, providing longer horizons for large month increments).
   - `"yearly"`: Add a year, clamping 29 Feb in leap years to 28 Feb in
     common years (same clamping logic as `monthlyDate`).
 - Private helpers:
@@ -73,13 +73,14 @@
 - Contract: every kind returns a date **strictly after fromIso**, or null.
 - Defensive: unrecognised `kind`, null rule, and empty `weekdays` arrays
   all return null (no throwing).
-- Tests: `npx vitest run --project client repeat` — 24 passed.
+- Tests: `npx vitest run --project client repeat` — 25 passed.
   - Original 20: days (month crossing, default n), weekdays (wrapping, single,
     empty), weeks, monthlyDate (clamping, leap year, year boundary), monthlyNth
     (next month, skipping), yearly (clamping), unknown kind.
-  - Review fixes (4 new): monthlyDate with n:2 (year boundary), monthlyNth
-    with current-month check and n:2 (bi-monthly), yearly with n:3. monthlyNth
-    now correctly returns same-month occurrences if strictly after fromIso.
-  - Full client suite: 45 passed (21 civil + 24 repeat). Full project: 49 passed.
-- Commits: `694e6a6` (initial); `3b3f409` (docs); `[fix-sha]` (fixes for
-  monthlyNth current-month check, n-parameter testing, and search-bound scaling)
+  - Review fixes (5 new): monthlyDate with n:2 (year boundary), monthlyNth
+    with current-month check and n:2 (bi-monthly), yearly with n:3, monthlyNth
+    with large n and skip-prone nth (yearly on 5th Tuesday). monthlyNth now
+    correctly returns same-month occurrences if strictly after fromIso.
+  - Full client suite: 46 passed (21 civil + 25 repeat). Full project: 50 passed.
+- Commits: `694e6a6` (initial); `3b3f409` (docs); `73d4a39` (first fixes);
+  `[fix2-sha]` (revert search-bound scaling + large-n test)
