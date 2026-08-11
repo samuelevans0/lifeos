@@ -255,3 +255,4 @@
   setup 4, login 4, session gate 6, password change 4).
 - Full suite: `npx vitest run` — 118 passed (97 prior + 21 new; no
   regressions elsewhere).
+- Commit: `e6724bf` (vault, sessions, login and password change)
