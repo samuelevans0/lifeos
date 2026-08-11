@@ -83,4 +83,4 @@
     correctly returns same-month occurrences if strictly after fromIso.
   - Full client suite: 46 passed (21 civil + 25 repeat). Full project: 50 passed.
 - Commits: `694e6a6` (initial); `3b3f409` (docs); `73d4a39` (first fixes);
-  `[fix2-sha]` (revert search-bound scaling + large-n test)
+  `c46e8a2` (revert search-bound scaling + large-n test)

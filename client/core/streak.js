@@ -1,0 +1,87 @@
+import { addDays, compare } from "./civil.js";
+
+const MAX_LOOKBACK_DAYS = 3650;
+
+export function isComplete(habit, entry) {
+  if (!entry) return false;
+  const value = Number(entry.value) || 0;
+  if (habit.kind === "quantity") return value >= (Number(habit.target) || 1);
+  return value >= 1;
+}
+
+export function isPaused(pauses, habitId, dateIso) {
+  for (const p of pauses) {
+    if (p.habitId !== "ALL" && p.habitId !== habitId) continue;
+    if (compare(dateIso, p.from) < 0) continue;
+    if (p.to && compare(dateIso, p.to) > 0) continue;
+    return true;
+  }
+  return false;
+}
+
+function indexEntries(entries) {
+  const byKey = new Map();
+  for (const e of entries) byKey.set(`${e.habitId}|${e.date}`, e);
+  return byKey;
+}
+
+// Walk backwards from `today`. `classify(date)` returns one of three verdicts,
+// and the three-way split is the whole subtlety of this module:
+//
+//   "count"  the day was earned -- add it to the streak
+//   "skip"   the day is neutral (paused) -- bridge over it without adding
+//   "break"  the run ends here
+//
+// A two-way boolean cannot express this. Treating a paused day as `true`
+// inflates the streak by the length of every pause; treating it as `false`
+// breaks the run a pause exists to protect.
+//
+// Today is special: a day that is merely "not done yet" must not end the run,
+// so a "break" verdict on today is tolerated and the walk continues to
+// yesterday.
+function walkBack(today, earliest, classify) {
+  let streak = classify(today) === "count" ? 1 : 0;
+  let cursor = addDays(today, -1);
+
+  for (let i = 0; i < MAX_LOOKBACK_DAYS; i++) {
+    if (earliest && compare(cursor, earliest) < 0) break;
+    const verdict = classify(cursor);
+    if (verdict === "break") break;
+    if (verdict === "count") streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+  return streak;
+}
+
+export function computeStreaks({ habits, entries, pauses, today }) {
+  const live = habits.filter((h) => !h.archived);
+  const byKey = indexEntries(entries);
+  const perHabit = {};
+
+  for (const habit of live) {
+    perHabit[habit.id] = walkBack(today, habit.createdOn, (date) => {
+      if (compare(date, habit.createdOn) < 0) return "break";
+      if (isComplete(habit, byKey.get(`${habit.id}|${date}`))) return "count";
+      return isPaused(pauses, habit.id, date) ? "skip" : "break";
+    });
+  }
+
+  if (live.length === 0) return { overall: 0, perHabit };
+
+  const earliest = live.reduce(
+    (min, h) => (compare(h.createdOn, min) < 0 ? h.createdOn : min),
+    live[0].createdOn,
+  );
+
+  const overall = walkBack(today, earliest, (date) => {
+    const required = live.filter(
+      (h) => compare(date, h.createdOn) >= 0 && !isPaused(pauses, h.id, date),
+    );
+    // Nothing was required of you that day, so it is neutral rather than
+    // earned. That is what a pause is for.
+    if (required.length === 0) return "skip";
+    return required.every((h) => isComplete(h, byKey.get(`${h.id}|${date}`))) ? "count" : "break";
+  });
+
+  return { overall, perHabit };
+}
