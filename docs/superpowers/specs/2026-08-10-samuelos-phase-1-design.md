@@ -418,13 +418,13 @@ grid, not Console's tool-panel arrangement.
 Samuel's Canva sketches are black-on-white; that is **placeholder art**, confirmed,
 not a light-mode decision.
 
-**Typography.** The greeting needs a self-hosted display face with real
-character. The sketch's face reads as Poppins or similar, which is exactly the
-convergent geometric default that Samuel's preferences rule out as an AI tell.
-**Build-time gate:** the first UI task presents three self-hosted alternatives
-for Samuel to pick from, and does not proceed to the shell CSS until he has.
-Everything else uses Console's system sans and mono. **No external font
-requests, ever.**
+**Typography.** The greeting uses **Space Grotesk Bold**, self-hosted at
+`public/fonts/display.woff2` — chosen by Samuel on 2026-08-10 over Bricolage
+Grotesque and Instrument Sans. It is the proportional sibling of Space Mono, so
+it sits naturally beside the mono used for all data, and it avoids the
+convergent geometric defaults (Poppins, Inter, Montserrat and company) that his
+preferences rule out as an AI tell. Everything else uses Console's system sans
+and mono. **No external font requests, ever.**
 
 ---
 

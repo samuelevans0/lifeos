@@ -19,6 +19,7 @@ Every task's requirements implicitly include this section.
 - **Dark only.** Console tokens: ground `#101312`, panel `#181c1a`, line `#2a302c`, ink `#d6dbd2`, dim `#7d857c`, ok `#8fd460`, bad `#ff6b57`, warn `#ffb454`. Mono for all data, system sans for prose.
 - **The UI must not look AI-generated.** No centered-hero clichés, no convergent-default fonts as identity, no generic three-column filler.
 - **D1 binds a maximum of 100 parameters per statement.** Every batch write chunks. Local SQLite will not catch a violation; production will.
+- **The last-write-wins rule has exactly one implementation**, `shared/merge.js`, imported by both bundles. Never write a second copy.
 - **Civil dates, never timestamps, for all date logic.** Due dates, scheduled dates, habit entry dates and repeat rules are `YYYY-MM-DD` strings manipulated as strings/integers. No `Date` arithmetic in local time anywhere in `repeat.js`, `streak.js` or `sort-tasks.js`. This is what keeps DST out of the streak engine.
 - **`debrief_time`, `debrief_enabled` and `timezone` are the only plaintext user settings.** Everything else is encrypted. Do not add a second exception without a spec change.
 - **Never add AI co-author trailers to commits.**
@@ -51,13 +52,14 @@ SamuelOS/
     api/debrief.js              GET /api/debrief
     api/push.js                 POST /api/push/subscribe
     api/tick.js                 POST /api/tick  (HMAC, NOT session-gated)
+  shared/                       imported by BOTH bundles
+    merge.js                    PURE last-write-wins resolution
   client/                       CLIENT — bundled to public/app.js and public/sw.js
     main.js                     app entry: boot, unlock, route
     sw.js                       service worker entry
     core/crypto.js              key hierarchy, wrap/unwrap, record encrypt/decrypt
     core/idb.js                 IndexedDB wrapper
     core/store.js               local-first read/write + durable outbox
-    core/merge.js               PURE last-write-wins resolution
     core/sync.js                pull/push engine with backoff
     core/repeat.js              PURE next-occurrence engine
     core/streak.js              PURE streak engine
@@ -2115,14 +2117,15 @@ git commit -m "feat: vault setup, login, sessions and password re-wrap"
 ### Task 8: Records and the sync API
 
 **Files:**
-- Create: `src/db/records.js`, `src/api/sync.js`
+- Create: `shared/merge.js`, `src/db/records.js`, `src/api/sync.js`
 - Modify: `src/index.js`
-- Test: `tests/server/sync.test.js`
+- Test: `tests/server/sync.test.js`, `tests/client/merge.test.js`
 
 **Interfaces:**
 - Consumes: `requireSession` from `src/lib/session.js`; `json`, `readJson`, `HttpError`, `checkOrigin` from `src/lib/http.js`.
 - Produces:
-  - `src/db/records.js`: `since(db, sinceMs, limit)` returning `{ rows, more }`; `upsertMany(db, rows)` returning `{ applied, rejected }`; `incomingWins(incoming, stored)`; `validateRow(row)`; `CHUNK`.
+  - `shared/merge.js`: `incomingWins(incoming, stored): boolean`. **One implementation, imported by both bundles** — the server via `src/db/records.js` and the browser via `client/core/store.js` (Task 9). esbuild bundles both sides, so a single module serves both. If server and client ever disagreed on this rule, two devices would stop converging and nothing would report it.
+  - `src/db/records.js`: `since(db, sinceMs, limit)` returning `{ rows, more }`; `upsertMany(db, rows)` returning `{ applied, rejected }`; `validateRow(row)`; `CHUNK`.
   - Wire row shape (JSON, base64 for binary): `{ id, type, updated_at, device_id, deleted, iv, ciphertext }`.
   - Routes: `GET /api/sync?since=<ms>&limit=<n>`, `POST /api/sync`.
 
@@ -2284,9 +2287,52 @@ Expected: FAIL — `/api/sync` 404s.
 
 - [ ] **Step 3: Write the implementation**
 
+`shared/merge.js` — the single source of truth for the conflict rule:
+
+```js
+// Imported by BOTH bundles: the Worker via src/db/records.js and the browser
+// via client/core/store.js. Newer wins; an exact tie goes to the LOWER
+// device_id, so two devices converge on the same answer without talking to
+// each other. There is deliberately only one copy of this function -- two
+// copies that drifted would desynchronise the devices silently.
+export function incomingWins(incoming, stored) {
+  if (!stored) return true;
+  if (incoming.updated_at !== stored.updated_at) return incoming.updated_at > stored.updated_at;
+  return incoming.device_id < stored.device_id;
+}
+```
+
+`tests/client/merge.test.js` — runs in the node project since the module is pure:
+
+```js
+import { describe, it, expect } from "vitest";
+import { incomingWins } from "../../shared/merge.js";
+
+describe("incomingWins", () => {
+  it("accepts anything when nothing is stored", () => {
+    expect(incomingWins({ updated_at: 1, device_id: "a" }, null)).toBe(true);
+  });
+  it("prefers the newer timestamp", () => {
+    expect(incomingWins({ updated_at: 2, device_id: "b" }, { updated_at: 1, device_id: "a" })).toBe(true);
+    expect(incomingWins({ updated_at: 1, device_id: "a" }, { updated_at: 2, device_id: "b" })).toBe(false);
+  });
+  it("breaks a tie on the lower device id", () => {
+    expect(incomingWins({ updated_at: 1, device_id: "a" }, { updated_at: 1, device_id: "b" })).toBe(true);
+    expect(incomingWins({ updated_at: 1, device_id: "b" }, { updated_at: 1, device_id: "a" })).toBe(false);
+  });
+  it("is symmetric: exactly one side wins a tie", () => {
+    const a = { updated_at: 1, device_id: "a" };
+    const b = { updated_at: 1, device_id: "b" };
+    expect(incomingWins(a, b)).not.toBe(incomingWins(b, a));
+  });
+});
+```
+
 `src/db/records.js`:
 
 ```js
+import { incomingWins } from "../../shared/merge.js";
+
 // D1 binds at most 100 parameters PER STATEMENT. The INSERT below uses 7, so
 // the ceiling only bites on IN-clauses -- hence CHUNK. Local SQLite will not
 // catch a violation; production will.
@@ -2313,15 +2359,6 @@ export async function since(db, sinceMs, limit) {
 
   const more = results.length > limit;
   return { rows: more ? results.slice(0, limit) : results, more };
-}
-
-// Must stay byte-identical in meaning to client/core/merge.js. Newer wins; an
-// exact tie goes to the LOWER device_id so both devices converge on the same
-// answer without talking to each other.
-export function incomingWins(incoming, stored) {
-  if (!stored) return true;
-  if (incoming.updated_at !== stored.updated_at) return incoming.updated_at > stored.updated_at;
-  return incoming.device_id < stored.device_id;
 }
 
 async function fetchExisting(db, ids) {
@@ -2421,13 +2458,12 @@ git commit -m "feat: encrypted record sync with server-side LWW and D1 chunking"
 ### Task 9: Client store, outbox and merge
 
 **Files:**
-- Create: `client/core/idb.js`, `client/core/merge.js`, `client/core/store.js`
+- Create: `client/core/idb.js`, `client/core/store.js`
 - Test: `tests/client/store.test.js`
 
 **Interfaces:**
-- Consumes: `encryptRecord`, `decryptRecord`, `toB64`, `fromB64` from `client/core/crypto.js`.
+- Consumes: `encryptRecord`, `decryptRecord`, `toB64`, `fromB64` from `client/core/crypto.js`; **`incomingWins` from `shared/merge.js`** (built and tested in Task 8 — do not create a second copy).
 - Produces:
-  - `client/core/merge.js`: `incomingWins(incoming, stored): boolean`
   - `client/core/idb.js`: `openDb(name)`, `get(db, store, key)`, `put(db, store, value)`, `del(db, store, key)`, `all(db, store)`, `clear(db, store)`. Object stores: `records` (keyPath `id`), `outbox` (keyPath `id`), `meta` (keyPath `k`).
   - `client/core/store.js`: `createStore({ db, dek, deviceId, now })` returning `{ list(type), get(id), put(type, id, body), remove(id), applyRemote(rows), outbox(), clearOutbox(ids), meta(k), setMeta(k, v) }`.
 
@@ -2439,7 +2475,6 @@ git commit -m "feat: encrypted record sync with server-side LWW and D1 chunking"
 import { describe, it, expect, beforeEach } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { incomingWins } from "../../client/core/merge.js";
 import { generateDek, importDek, encryptRecord, toB64 } from "../../client/core/crypto.js";
 
 let store, dek;
@@ -2451,19 +2486,8 @@ beforeEach(async () => {
   store = createStore({ db, dek, deviceId: "dev-a" });
 });
 
-describe("incomingWins", () => {
-  it("accepts anything when nothing is stored", () => {
-    expect(incomingWins({ updated_at: 1, device_id: "a" }, null)).toBe(true);
-  });
-  it("prefers the newer timestamp", () => {
-    expect(incomingWins({ updated_at: 2, device_id: "b" }, { updated_at: 1, device_id: "a" })).toBe(true);
-    expect(incomingWins({ updated_at: 1, device_id: "a" }, { updated_at: 2, device_id: "b" })).toBe(false);
-  });
-  it("breaks a tie on the lower device id", () => {
-    expect(incomingWins({ updated_at: 1, device_id: "a" }, { updated_at: 1, device_id: "b" })).toBe(true);
-    expect(incomingWins({ updated_at: 1, device_id: "b" }, { updated_at: 1, device_id: "a" })).toBe(false);
-  });
-});
+// incomingWins itself is tested in tests/client/merge.test.js against
+// shared/merge.js. These tests exercise it only through the store.
 
 describe("local writes", () => {
   it("reads back what it wrote", async () => {
@@ -2573,19 +2597,6 @@ Expected: FAIL — cannot resolve `client/core/idb.js`.
 
 - [ ] **Step 3: Write the implementation**
 
-`client/core/merge.js`:
-
-```js
-// Must stay identical in meaning to incomingWins() in src/db/records.js. If
-// these two ever diverge, two devices stop converging and the divergence is
-// silent.
-export function incomingWins(incoming, stored) {
-  if (!stored) return true;
-  if (incoming.updated_at !== stored.updated_at) return incoming.updated_at > stored.updated_at;
-  return incoming.device_id < stored.device_id;
-}
-```
-
 `client/core/idb.js`:
 
 ```js
@@ -2624,7 +2635,7 @@ export const clear = (db, store) => run(db, store, "readwrite", (s) => s.clear()
 
 ```js
 import * as idb from "./idb.js";
-import { incomingWins } from "./merge.js";
+import { incomingWins } from "../../shared/merge.js";
 import { encryptRecord, decryptRecord, toB64, fromB64 } from "./crypto.js";
 
 export function createStore({ db, dek, deviceId, now = () => Date.now() }) {
@@ -3165,30 +3176,23 @@ git commit -m "feat: debrief projection that stays correct when the snapshot is 
 
 ---
 
-### Task 12: Build pipeline, app shell and the typeface gate
-
-**This task contains a gate that blocks on Samuel.** Do not write shell CSS until he has chosen a display face.
+### Task 12: Build pipeline and app shell
 
 **Files:**
-- Create: `public/index.html`, `public/app.css`, `client/main.js`, `client/ui/shell.js`, `scripts/shot.mjs`, `scripts/font-samples.mjs`
+- Create: `public/index.html`, `public/app.css`, `public/fonts/display.woff2`, `client/main.js`, `client/ui/shell.js`, `scripts/shot.mjs`
 - Test: verified by screenshot, not by unit tests.
 
 **Interfaces:**
 - Consumes: nothing from earlier tasks yet — this is chrome only.
 - Produces: `renderShell({ root, greeting, cards, dock, onNavigate })` from `client/ui/shell.js`, where `cards` is `[{ id, title, mount(el) }]` and `dock` is `[{ id, label, icon, enabled }]`. `greetingFor(hour): string` is exported for reuse and returns `"GM" | "GA" | "GE" | "GN"`.
 
-- [ ] **Step 1: Present three self-hosted display faces and STOP**
+- [ ] **Step 1: Install the display face**
 
-Write `scripts/font-samples.mjs` — a script that renders a static HTML page showing "GM, Samuel" at ~64px in three candidate faces, each self-hosted from a local `.woff2`, on the `#101312` ground. Screenshot it and show Samuel.
+**Samuel has chosen Space Grotesk** (SIL OFL). Fetch the Bold (700) weight as a `.woff2` and save it to `public/fonts/display.woff2`. The `@font-face` block in `app.css` below already points at that exact path.
 
-Constraints on the candidates, from `ClaudeBrain/You/Preferences.md`:
-- **Not** Poppins, Montserrat, Inter, Roboto, Open Sans, Lato, or Nunito — these are the convergent defaults that read as AI-generated.
-- Must be self-hostable with a licence permitting it (SIL OFL or similar).
-- Must carry real character at display size while staying legible at 64px+ on a phone.
+Non-negotiable: the file is **self-hosted**. No CDN link, no Google Fonts URL, not even at build time in the shipped HTML — a cross-origin font request is blocked by this app's CSP and would silently leave the greeting rendering in the fallback sans.
 
-Suggested starting candidates, all OFL: **Space Grotesk**, **Bricolage Grotesque**, **Instrument Sans**. Download the `.woff2` to `public/fonts/` — do not link a CDN.
-
-**Do not proceed to Step 2 until Samuel picks one.** Record the choice in `docs/PROGRESS.md`.
+Verify the file exists and is a real woff2 (starts with the magic bytes `wOF2`) before moving on. Record the version and source URL in `docs/PROGRESS.md` so it can be re-fetched.
 
 - [ ] **Step 2: Write the build pipeline and confirm it produces the three bundles**
 
