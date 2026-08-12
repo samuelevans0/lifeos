@@ -1928,3 +1928,85 @@ tombstones, the D1 parameter chunking, the rejected-row contract.
   `public/app.css` needed no change (`.offline-banner` reused verbatim, per
   the brief).
 - Commit: `85f0b38` (wire the sync engine into boot with a status indicator)
+
+## Task 15B: Adopt the global origin and session gate
+
+**Added 2026-08-11, mid-build, after a security finding.** Task 7's review
+caught that `/api/setup` had no `checkOrigin` and fixed it there only.
+SamuelOS checked origin **per handler**, which is exactly why a handler
+could be missed -- its three sibling projects (My Email, Tempmail,
+Undercut) all gate globally in the router instead, making the omission
+structurally impossible. This task adopts that shape before Tasks 16, 18
+and 20 add more routes, so every route added from here on inherits both
+gates for free.
+
+- **`src/index.js`**: `route()` restructured into the sibling-project order,
+  load-bearing:
+  1. `/api/health` -- open, returns immediately.
+  2. **machine endpoints** (`/api/tick` prefix) -- own auth, both gates
+     skipped, returns immediately. Currently a 404 stub; Task 18 wires up
+     real HMAC verification here. This branch **must** precede the origin
+     gate: a Worker-to-Worker `fetch` (the Task 18 cron pinger) sends no
+     `Origin` header, so a global origin gate reached first would silently
+     403 it and the 9 AM push would stop working with nothing visibly
+     broken -- the exact failure Undercut's own build hit.
+  3. **origin gate** -- every non-GET/HEAD request, via the existing
+     `checkOrigin`.
+  4. **session gate** -- every request whose path doesn't start with one of
+     `OPEN_PREFIXES`, via the existing `requireSession`.
+  5. route dispatch (unchanged path+method table).
+  6. static asset fallthrough (unchanged).
+  - `OPEN_PREFIXES` (exported const): `["/api/health", "/api/kdf",
+    "/api/setup", "/api/login", "/api/logout"]` -- the session-gate open
+    set. `/api/tick` is not in this list; it never reaches the gates at
+    all, exiting via its own branch above. `tests/server/gates.test.js`
+    imports and asserts against this exact array rather than keeping a
+    copy, so the router can't drift out from under the test.
+- **`src/api/auth.js`, `src/api/setup.js`, `src/api/sync.js`**: deleted the
+  now-redundant per-handler calls -- `checkOrigin` from `handleLogin`,
+  `handleSetup`, `handleRevokeAll`, `handlePassword`, `handleSyncPush`;
+  `requireSession` from `handleSessions`, `handleRevokeAll`,
+  `handlePassword`, `handleSyncPull`, `handleSyncPush`. Left in place, both
+  would still work -- the point of deleting them is to remove the
+  responsibility from the handlers entirely, since "each handler gates
+  itself" was the belief that produced the original `/api/setup` hole.
+  `handlePassword`'s `verifyAuthToken(currentAuthToken)` check is
+  untouched: that's a business rule (an unattended logged-in browser can't
+  change the password), not a duplicate of either gate.
+- Tests: `tests/server/gates.test.js` (new, 15 cases) -- tests the
+  **router**, not individual handlers:
+  - every non-GET route in `/api/setup`, `/api/login`, `/api/logout`,
+    `/api/password`, `/api/sessions/revoke-all`, `/api/sync` 403s a
+    cross-origin POST (`it.each`, enumerated explicitly).
+  - `GET /api/kdf` and `GET /api/sync` work with **no** `Origin` header at
+    all.
+  - `/api/sync` (both verbs), `/api/sessions`, `/api/password` all 401
+    without a cookie (`it.each`, enumerated explicitly).
+  - `OPEN_PREFIXES` equals exactly the five open paths -- a route silently
+    joining that list later fails this test.
+  - the `/api/tick` stub is reached (404) with neither an `Origin` header
+    nor a cookie -- proves it is genuinely exempt from both gates, not just
+    coincidentally unblocked.
+- **Deliberate behaviour change, existing test fixed to match** --
+  `tests/server/health.test.js`'s `"404s an unknown api path as json, not
+  html"`: the session gate matches on the **requested path against
+  `OPEN_PREFIXES`**, not on whether a route actually exists for it, so an
+  unmatched `/api/*` path (e.g. `/api/nope`) now hits the gate the same as
+  a real route and 401s when unauthenticated, rather than falling through
+  to the dispatcher's terminal 404 unauthenticated. This is a fail-closed
+  default consistent with the whole point of this task (every path not on
+  the explicit open list requires a session, including ones nobody wrote a
+  handler for) and matches Undercut's own shape (its `handleApi` gates
+  before its own fallback 404 too). Split into two tests: unauthenticated
+  now expects 401 (still JSON, not HTML), and a new case proves the
+  dispatcher's 404 fallback still fires once a session exists (POSTs
+  `/api/setup` for a cookie first). No other existing test in `auth.test.js`
+  or `sync.test.js` needed a status change -- every one of those combines
+  either (valid cookie + bad origin) or (no cookie + same origin), and both
+  gates already agreed on the outcome for those combinations regardless of
+  which ran first; the only place the two orderings actually disagreed was
+  exactly the unrouted-path case above, where the old code ran no gate at
+  all.
+- Full suite: `npx vitest run` -- 255 passed (239 prior + 15 new in
+  `gates.test.js` + 1 net new in `health.test.js`, no regressions).
+- Build: `npm run build` succeeds.

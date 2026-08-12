@@ -1,11 +1,9 @@
-import { json, readJson, HttpError, checkOrigin } from "../lib/http.js";
+import { json, readJson, HttpError } from "../lib/http.js";
 import { getVault, createVault } from "../db/vault.js";
 import { createSession } from "../db/sessions.js";
 import { sessionCookie, SESSION_TTL_MS } from "../lib/session.js";
 
 export async function handleSetup(request, env) {
-  if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
-
   // TOCTOU between this check and the INSERT below: two concurrent first-run
   // requests could both pass it. Harmless -- `vault.id` has
   // `PRIMARY KEY CHECK (id = 1)`, so the loser's INSERT fails outright (a

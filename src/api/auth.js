@@ -1,7 +1,7 @@
-import { json, readJson, HttpError, checkOrigin } from "../lib/http.js";
+import { json, readJson, HttpError } from "../lib/http.js";
 import { getVault, verifyAuthToken, setPassword } from "../db/vault.js";
 import { createSession, revokeSession, revokeAll, listSessions } from "../db/sessions.js";
-import { sessionCookie, clearCookie, readCookie, requireSession, SESSION_TTL_MS } from "../lib/session.js";
+import { sessionCookie, clearCookie, readCookie, SESSION_TTL_MS } from "../lib/session.js";
 
 // Pre-auth by necessity: the client needs the salt and iteration count to
 // derive the token it is about to send. Both are public values.
@@ -12,8 +12,6 @@ export async function handleKdf(request, env) {
 }
 
 export async function handleLogin(request, env) {
-  if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
-
   const body = await readJson(request);
   if (typeof body.authToken !== "string") throw new HttpError(400, "missing authToken");
   if (!(await verifyAuthToken(env.DB, body.authToken))) throw new HttpError(401, "unauthorized");
@@ -29,21 +27,15 @@ export async function handleLogout(request, env) {
 }
 
 export async function handleSessions(request, env) {
-  await requireSession(request, env);
   return json({ sessions: await listSessions(env.DB) });
 }
 
 export async function handleRevokeAll(request, env) {
-  await requireSession(request, env);
-  if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
   await revokeAll(env.DB);
   return json({ ok: true }, 200, { "set-cookie": clearCookie() });
 }
 
 export async function handlePassword(request, env) {
-  await requireSession(request, env);
-  if (!checkOrigin(request)) throw new HttpError(403, "bad origin");
-
   const body = await readJson(request);
   for (const key of ["currentAuthToken", "newAuthToken"]) {
     if (typeof body[key] !== "string" || !body[key]) throw new HttpError(400, `missing ${key}`);
