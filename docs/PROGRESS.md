@@ -2057,3 +2057,4 @@ gates for free.
   fix.
 - Full suite: `npx vitest run` -- 257 passed (255 prior + 2 new, no
   regressions).
+- Commit: `1f19a50` (exact-match OPEN_PATHS and /api/tick, per review)
