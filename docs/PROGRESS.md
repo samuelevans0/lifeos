@@ -2010,3 +2010,4 @@ gates for free.
 - Full suite: `npx vitest run` -- 255 passed (239 prior + 15 new in
   `gates.test.js` + 1 net new in `health.test.js`, no regressions).
 - Build: `npm run build` succeeds.
+- Commit: `f0a0891` (central origin and session gates in the router)
