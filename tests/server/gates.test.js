@@ -1,6 +1,6 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
-import worker, { OPEN_PREFIXES } from "../../src/index.js";
+import worker, { OPEN_PATHS } from "../../src/index.js";
 
 // Tests the ROUTER, not individual handlers -- the whole point of Task 15B
 // is that origin/session gating is structural (every route inherits it by
@@ -87,13 +87,24 @@ describe("session gate", () => {
     const res = await call(path, init);
     expect(res.status).toBe(401);
   });
+
+  // Review finding: OPEN_PATHS was originally matched with `startsWith`,
+  // so a future route merely sharing a prefix with an open one -- e.g.
+  // /api/logindevices -- would have silently joined the session-open set.
+  // That's the exact bug class this task exists to eliminate, one level
+  // down. Pins exact matching: a path that is NOT literally "/api/login"
+  // still requires a session, even though it starts with it.
+  it("does NOT treat /api/loginXYZ as open -- exact match, not prefix", async () => {
+    const res = await call("/api/loginXYZ", { headers: { origin: ORIGIN } });
+    expect(res.status).toBe(401);
+  });
 });
 
 describe("open set", () => {
   it("is exactly /api/health, /api/kdf, /api/setup, /api/login, /api/logout", () => {
     // Asserts against the router's OWN exported list, not a copy -- a copy
     // here would pass even if the router's real list drifted.
-    expect(OPEN_PREFIXES).toEqual(["/api/health", "/api/kdf", "/api/setup", "/api/login", "/api/logout"]);
+    expect(OPEN_PATHS).toEqual(["/api/health", "/api/kdf", "/api/setup", "/api/login", "/api/logout"]);
   });
 
   it("every open route is reachable without a cookie", async () => {
@@ -117,8 +128,8 @@ describe("open set", () => {
 describe("machine endpoints", () => {
   // Task 18 adds the real /api/tick handler (HMAC-signed, called by a
   // Worker-to-Worker fetch that carries no Origin header). This proves the
-  // prefix branch is wired ahead of both gates NOW: the stub must be
-  // REACHED -- 404, not 403 (origin gate) and not 401 (session gate) --
+  // machine-endpoint branch is wired ahead of both gates NOW: the stub must
+  // be REACHED -- 404, not 403 (origin gate) and not 401 (session gate) --
   // with neither an Origin header nor a cookie present. Undercut's build
   // hit exactly this failure when the branch was added after the gates.
   it("/api/tick stub is reached with no origin and no cookie", async () => {
@@ -126,5 +137,17 @@ describe("machine endpoints", () => {
     expect(res.status).toBe(404);
     expect(res.status).not.toBe(403);
     expect(res.status).not.toBe(401);
+  });
+
+  // Review finding, same class as OPEN_PATHS above: /api/tick is matched
+  // EXACTLY, not as a prefix, so a future route like /api/tickets can't be
+  // silently swallowed by the machine-endpoint branch (which would 404 it
+  // forever) and, more importantly, can't accidentally skip both gates the
+  // way a prefix match on "/api/tick" would let it.
+  it("does NOT treat /api/tickets as the machine endpoint -- exact match, not prefix", async () => {
+    const res = await call("/api/tickets", { method: "POST" });
+    // Not the machine stub's 404: this path is gated normally, and with no
+    // origin header on a non-GET request the origin gate is what stops it.
+    expect(res.status).toBe(403);
   });
 });

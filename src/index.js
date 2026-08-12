@@ -13,10 +13,15 @@ import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
-// The exact set of /api/* prefixes reachable without a session cookie.
-// Exported so tests/server/gates.test.js asserts against this list
-// directly -- a copy in the test file could drift from the router silently.
-export const OPEN_PREFIXES = ["/api/health", "/api/kdf", "/api/setup", "/api/login", "/api/logout"];
+// The exact set of /api/* paths reachable without a session cookie. Matched
+// EXACTLY (never a prefix) -- a future route that merely shares a prefix
+// with one of these, e.g. /api/logindevices, must not silently inherit the
+// open status of /api/login. Exported so tests/server/gates.test.js asserts
+// against this list directly -- a copy in the test file could drift from
+// the router silently. /api/health is listed here for documentation only:
+// it returns before either gate runs (see the early return below), so its
+// membership here is never actually consulted.
+export const OPEN_PATHS = ["/api/health", "/api/kdf", "/api/setup", "/api/login", "/api/logout"];
 
 function withHeaders(response) {
   const r = new Response(response.body, response);
@@ -39,8 +44,12 @@ async function route(request, env, ctx) {
   // global origin gate would silently 403 it and the 9 AM push would stop
   // working with nothing visibly broken. Task 18 wires up real HMAC
   // verification here; for now this is a stub, proven reachable (404, not
-  // 403/401) by tests/server/gates.test.js.
-  if (path.startsWith("/api/tick")) {
+  // 403/401) by tests/server/gates.test.js. Matched EXACTLY, not as a
+  // prefix -- the design (docs/superpowers/specs/.../design.md) defines
+  // /api/tick as a single endpoint, not a family of sub-paths, so a
+  // prefix match would just risk a future /api/tickets silently 404ing
+  // forever instead of ever reaching a real handler.
+  if (path === "/api/tick") {
     throw new HttpError(404, "not found");
   }
 
@@ -48,7 +57,7 @@ async function route(request, env, ctx) {
     throw new HttpError(403, "origin check failed");
   }
 
-  if (!OPEN_PREFIXES.some((p) => path.startsWith(p))) {
+  if (!OPEN_PATHS.includes(path)) {
     await requireSession(request, env);
   }
 

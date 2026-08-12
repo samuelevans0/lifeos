@@ -2011,3 +2011,49 @@ gates for free.
   `gates.test.js` + 1 net new in `health.test.js`, no regressions).
 - Build: `npm run build` succeeds.
 - Commit: `f0a0891` (central origin and session gates in the router)
+
+### Review fixes
+
+- **`OPEN_PREFIXES` used `startsWith` where exact matching belongs**
+  (Important) -- no route collided today, but this task exists specifically
+  to make the gating guarantee structural rather than remembered, and
+  prefix matching on a fixed list of five literal paths reintroduced a
+  subtler version of the exact bug class it was created to eliminate: a
+  future route sharing a prefix with an open one (`/api/logindevices`,
+  say) would silently join the session-open set. Renamed to `OPEN_PATHS`
+  (prefix semantics no longer apply, so the old name would have read
+  wrong) and switched to `OPEN_PATHS.includes(path)`. Confirmed the
+  failure mode was real before fixing it: temporarily reverted just
+  `src/index.js` (`git stash push --keep-index -- src/index.js`) and
+  reran the two new pinning tests against the old code --
+  `/api/loginXYZ` came back **404** (fell through to the dispatcher's
+  unmatched-route fallback with no session check ever having run, not
+  even a 401) instead of the expected 401.
+- **`/api/tick` had the same problem, and worse** (bundled into the same
+  fix) -- `path.startsWith("/api/tick")` meant `/api/tickets` would have
+  hit the machine-endpoint branch and skipped **both** gates entirely, not
+  just the session gate. Switched to an exact match (`path === "/api/tick"`)
+  rather than the brief's illustrative trailing-slash-prefix shape
+  (`/api/poll/`), because the design
+  (`docs/superpowers/specs/2026-08-10-samuelos-phase-1-design.md:230`)
+  defines `/api/tick` as a single endpoint, not a family of sub-paths --
+  there's nothing for a trailing slash to usefully distinguish. Same
+  stash-and-rerun proof: `/api/tickets` came back **404** (the machine
+  stub, bypassing both gates) against the old code instead of the expected
+  403 (the origin gate, which is what a normal unlisted route should hit).
+- **Bonus finding, already closed by the centralisation itself, no code
+  change needed**: `/api/logout` had **no origin check at all** under the
+  old per-handler scheme (`handleLogout` never called `checkOrigin`), and
+  no test covered it -- a second real hole, on top of the `/api/setup` one
+  that motivated this task, both invisible under per-handler gating and
+  both closed the same way by the unconditional origin gate now in the
+  router.
+- Tests: `tests/server/gates.test.js` gained 2 cases (17 total) --
+  `/api/loginXYZ` still 401s without a cookie (proves exact matching, not
+  prefix, on `OPEN_PATHS`) and `/api/tickets` still 403s cross-origin
+  rather than hitting the machine-endpoint stub (proves exact matching on
+  the `/api/tick` branch). Both were run RED against the pre-fix router
+  (via the stash-and-rerun above) before being confirmed GREEN against the
+  fix.
+- Full suite: `npx vitest run` -- 257 passed (255 prior + 2 new, no
+  regressions).
