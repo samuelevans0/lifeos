@@ -1,17 +1,49 @@
 // App entry: boot, unlock, route (per the plan's directory map). Task 12
-// built the chrome; this task (13) puts the login gate in front of it --
-// the screen standing between a stranger with the URL and the owner's data.
-// Tasks 14 and 15 replace the placeholder cards with the real Habits and
-// Tasks mounts, and Task 16 wires the Settings dock tile.
-import { checkSession, screenFor } from "./core/auth.js";
+// built the chrome; Task 13 put the login gate in front of it. This task
+// (14) replaces the Habits placeholder with the real card, backed by a
+// single shared IndexedDB store; Task 15 does the same for Tasks, and
+// Task 16 wires the Settings dock tile.
+import { openDb } from "./core/idb.js";
+import { checkSession, screenFor, deviceId } from "./core/auth.js";
+import { createStore } from "./core/store.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
+import { createHabitsModel, mountHabits } from "./ui/habits.js";
 
 const NAME = "Samuel";
 
-// Card ids match the future `client/ui/habits.js` / `client/ui/tasks.js`
-// mounts so Tasks 14/15 can swap the mount() function in place without
-// touching the card id or title.
+// One IndexedDB connection for the whole app, opened lazily on first card
+// mount and reused after -- both the Habits and (Task 15) Tasks cards read
+// through the same local-first store. Store construction is local-only
+// (client/core/store.js never calls fetch); no network/session concern
+// here, so it can happen regardless of the shell's online/offline state.
+let storePromise;
+function getStore() {
+  if (!storePromise) {
+    storePromise = (async () => {
+      const db = await openDb();
+      const id = await deviceId();
+      return createStore({ db, deviceId: id });
+    })();
+  }
+  return storePromise;
+}
+
+function habitsCard() {
+  return {
+    id: "habits",
+    title: "Habits",
+    mount(el) {
+      // shell.js calls mount() synchronously and does not await it (same
+      // pattern as mountLogin's async mountLoginScreen call below) -- the
+      // card paints itself in as soon as the store/model are ready.
+      getStore().then((store) => mountHabits(el, createHabitsModel(store)));
+    },
+  };
+}
+
+// Card ids match the future `client/ui/tasks.js` mount so Task 15 can swap
+// its mount() function in place without touching the card id or title.
 function placeholderCard(id, title, note) {
   return {
     id,
@@ -47,7 +79,7 @@ function placeholderCard(id, title, note) {
 }
 
 const CARDS = [
-  placeholderCard("habits", "Habits", "Wired in Task 14."),
+  habitsCard(),
   placeholderCard("tasks", "Tasks", "Wired in Task 15."),
 ];
 
@@ -93,10 +125,14 @@ function mountLoginScreen() {
 // screenFor, not here. Neither the "shell" nor the "shell-offline" branch
 // touches IndexedDB.
 // A 401 mid-use (the session dying while the shell is open) is the other
-// half of the brief's "return to login" requirement; there is no such call
-// in main.js yet to wire it to -- Tasks 14+ add the first authenticated
-// calls once the real Habits/Tasks/Settings mounts land, and should route a
-// 401 there back through mountLoginScreen() the same way.
+// half of the brief's "return to login" requirement; there is still no such
+// call in main.js to wire it to. Task 14 (Habits) checked this directly:
+// client/core/store.js is local-only IndexedDB, never fetch, and the Habits
+// card's interface doesn't consume client/core/sync.js -- so this task adds
+// no authenticated call site either. The first one lands whenever
+// client/core/sync.js's push()/pull() actually get wired into boot() (not
+// yet scheduled to a specific task as of Task 14); that call site should
+// route a 401 back through mountLoginScreen() the same way.
 async function boot() {
   const screen = screenFor(await checkSession(fetch));
   if (screen === "login") {

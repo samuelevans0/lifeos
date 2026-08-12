@@ -1,0 +1,166 @@
+// createHabitsModel(store) -- the pure-ish, store-backed model behind the
+// Habits card (client/ui/habits.js). All streak math is imported from
+// client/core/streak.js and never reimplemented here; these tests exercise
+// the model's own contract: createdOn stamping, one entry per habit per day,
+// pause/resume auditability, and the quantity-target floor streak.js relies
+// on. Same freshStore-per-test pattern as tests/client/store.test.js, so
+// fake-indexeddb state from one test can never leak into another.
+import { describe, it, expect } from "vitest";
+import { openDb } from "../../client/core/idb.js";
+import { createStore } from "../../client/core/store.js";
+import { createHabitsModel } from "../../client/ui/habits.js";
+
+let dbCounter = 0;
+async function freshModel(deviceId = "dev-a") {
+  const db = await openDb(`test-habits-${dbCounter++}`);
+  const store = createStore({ db, deviceId });
+  return { model: createHabitsModel(store), store };
+}
+
+describe("add()", () => {
+  it("stamps createdOn from the caller's `today`, never from `new Date()` inside the model", async () => {
+    const { model, store } = await freshModel();
+    // Deliberately not today's real date -- if add() ever swapped in
+    // `new Date()` internally instead of using the argument, this fails.
+    const id = await model.add({ name: "Read", kind: "check" }, "2031-06-15");
+    const row = await store.get(id);
+    expect(row.body.createdOn).toBe("2031-06-15");
+  });
+
+  it("appends with increasing order", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-08-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-08-01");
+    const c = await model.add({ name: "C", kind: "check" }, "2026-08-01");
+
+    const { habits } = await model.load("2026-08-01");
+    const orderOf = (id) => habits.find((h) => h.id === id).order;
+    expect(orderOf(a)).toBeLessThan(orderOf(b));
+    expect(orderOf(b)).toBeLessThan(orderOf(c));
+  });
+
+  // Beyond the brief's ten enumerated cases, but required by the "Four
+  // rules" section and the self-review checklist ("target >= 1 enforced at
+  // creation"): client/core/streak.js documents target >= 1 as an
+  // assumption it relies on for quantity habits and names habit creation as
+  // the place that must enforce it. Without this pinned, a target: 0 habit
+  // could exist and every day would trivially "complete" at value 0.
+  it("clamps a quantity habit's target up to 1 rather than letting target: 0 exist", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Push-ups", kind: "quantity", target: 0 }, "2026-08-01");
+    const row = await store.get(id);
+    expect(row.body.target).toBe(1);
+  });
+});
+
+describe("toggle()", () => {
+  it("turns a checkbox habit on, then off again", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Meditate", kind: "check" }, "2026-08-01");
+
+    expect(await model.isDone(id, "2026-08-10")).toBe(false);
+    await model.toggle(id, "2026-08-10");
+    expect(await model.isDone(id, "2026-08-10")).toBe(true);
+    await model.toggle(id, "2026-08-10");
+    expect(await model.isDone(id, "2026-08-10")).toBe(false);
+  });
+});
+
+describe("quantity habits", () => {
+  it("a partial quantity records but does not complete the day", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 8, unit: "glasses" }, "2026-08-01");
+
+    await model.setQuantity(id, "2026-08-10", 5);
+    expect(await model.quantity(id, "2026-08-10")).toBe(5);
+    expect(await model.isDone(id, "2026-08-10")).toBe(false);
+  });
+
+  it("a quantity habit at target completes", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 8 }, "2026-08-01");
+
+    await model.setQuantity(id, "2026-08-10", 8);
+    expect(await model.isDone(id, "2026-08-10")).toBe(true);
+  });
+});
+
+describe("habit_entry: one record per habit per day", () => {
+  it("toggling three times leaves exactly one entry, keyed entry:<habitId>:<date>", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+
+    await model.toggle(id, "2026-08-10");
+    await model.toggle(id, "2026-08-10");
+    await model.toggle(id, "2026-08-10");
+
+    const entries = await store.list("habit_entry");
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe(`entry:${id}:2026-08-10`);
+  });
+});
+
+describe("pause() / resume()", () => {
+  it("pause() records the reason and a null `to` for an open-ended pause", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+
+    await model.pause(id, "injury", "2026-08-05");
+
+    const pauses = await store.list("habit_pause");
+    expect(pauses).toHaveLength(1);
+    expect(pauses[0].body).toEqual({ habitId: id, reason: "injury", from: "2026-08-05", to: null });
+  });
+
+  it("resume() closes the open pause by setting `to`, never deleting it", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await model.pause(id, "injury", "2026-08-05");
+    const [before] = await store.list("habit_pause");
+
+    await model.resume(id, "2026-08-09");
+
+    const pauses = await store.list("habit_pause");
+    expect(pauses).toHaveLength(1); // still there -- not deleted
+    expect(pauses[0].id).toBe(before.id); // same record, updated in place
+    expect(pauses[0].body.to).toBe("2026-08-09");
+    expect(pauses[0].body.reason).toBe("injury"); // the "why" survives, auditable
+  });
+});
+
+describe("streaks()", () => {
+  it("reports overall and per-habit numbers computed by computeStreaks, not its own arithmetic", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
+    await model.toggle(a, "2026-08-09");
+    await model.toggle(b, "2026-08-09");
+    await model.toggle(a, "2026-08-10");
+    await model.toggle(b, "2026-08-10");
+
+    const result = await model.streaks("2026-08-10");
+    expect(result.overall).toBe(2);
+    expect(result.perHabit[a]).toBe(2);
+    expect(result.perHabit[b]).toBe(2);
+  });
+});
+
+describe("archive()", () => {
+  it("excludes the habit from the overall requirement without deleting it", async () => {
+    const { model, store } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
+    // Only A is ever completed -- with B still active, overall would be 0.
+    await model.toggle(a, "2026-08-09");
+    await model.toggle(a, "2026-08-10");
+
+    await model.archive(b);
+
+    const result = await model.streaks("2026-08-10");
+    expect(result.overall).toBe(2); // B no longer required once archived
+
+    const row = await store.get(b);
+    expect(row).toBeDefined(); // still retrievable -- archive() never deletes
+    expect(row.body.archived).toBe(true);
+  });
+});

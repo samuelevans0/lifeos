@@ -1013,3 +1013,239 @@
   `Get-NetTCPConnection -LocalPort 8787` afterward.
 - Commit: `d38c2f1` (extract testable `screenFor()` dispatch and treat a
   500 as offline)
+
+## Task 14: The Habits card
+
+- The top card on the owner's dashboard -- the first thing he sees each
+  morning, above Tasks. He chose the strictest possible overall-streak rule
+  (every non-paused habit, every day, no exceptions), so this card's headline
+  number is either trusted or ignored; there is no middle ground. Two exports
+  from `client/ui/habits.js`, deliberately kept apart: `createHabitsModel
+  (store)` (store-backed, no DOM -- what `tests/client/habits-model.test.js`
+  exercises) and `mountHabits(el, model)` (the view, no business logic).
+- **All streak math is imported from `client/core/streak.js`, never
+  reimplemented**: `computeStreaks`, `isComplete`, `isPaused` are the model's
+  only source of streak numbers. The one place this file comes close to
+  "streak logic" is the 30-day history strip `load()` builds for the grid --
+  it calls `isComplete`/`isPaused` per `(habit, day)`, the same
+  direct-composition pattern `src/debrief.js` already uses for "habits left"
+  (Task 11). It never touches `computeStreaks`' walk-back/continuity/
+  createdOn-floor machinery (`walkBack`, `MAX_LOOKBACK_DAYS`, the "today is
+  exempt from breaking" rule), so it cannot disagree with the trusted streak
+  number -- it only decorates it. Chose **per-habit** grids over one
+  card-level aggregate grid for this reason: an aggregate day-status
+  ("was every required habit complete on date X") would have meant
+  reimplementing the overall closure's `required.every(...)` predicate
+  outside `streak.js`, which is exactly the kind of duplication the brief's
+  "do not reimplement any of it in the model" rule is aimed at. A per-habit
+  strip needs only the two exported primitives, composed the same way
+  `debrief.js` already does, and still satisfies the brief's literal render
+  spec ("a compact 30-day completion grid").
+- `createHabitsModel(store)`, backed by three record types already defined
+  in `schema.sql`'s comment and the spec's §2.5 payload shapes (`habit`,
+  `habit_entry`, `habit_pause`) -- store types this task is the first to
+  actually use:
+  - `load(today)`: one call for `mountHabits` to paint from -- the trusted
+    `overall` number, and per active (non-archived) habit: `streak`, `done`,
+    `value`, `paused`/`pauseReason`, and a 30-day `history` strip.
+  - `isDone(id, today)`, `quantity(id, today)`: direct queries, independent
+    of `load()`, so tests can call them right after a mutation without going
+    through the view's snapshot shape.
+  - `toggle(id, today)`: flips a checkbox habit, or a quantity habit between
+    0 and its target. `setQuantity(id, today, value)`: direct value write,
+    clamped to `>= 0`.
+  - **One `habit_entry` per habit per day, not one per toggle**: every
+    write goes to the deterministic id `entry:<habitId>:<date>` via
+    `store.put`, so a repeated toggle overwrites the same row instead of
+    appending. Pinned directly: toggling three times leaves exactly one
+    row in `store.list("habit_entry")`.
+  - `add({name, kind, target, unit}, today)`: **stamps `createdOn` from the
+    caller's `today` argument, never `new Date()` inside the model** -- the
+    only thing that makes "a new habit cannot retroactively break an
+    existing streak" (`streak.js`'s `createdOn` floor) testable at all.
+    Appends with `order = max(existing orders) + 1`. **Clamps a quantity
+    habit's `target` up to `1`** -- `streak.js` documents `target >= 1` as
+    an assumption it relies on and names habit creation as the place that
+    must enforce it; chose clamp over reject (simpler call site, no error
+    path the view would need to surface) since the brief allows either.
+  - `reorder(ids)`: writes `order` to match array position for every
+    named id, skipping a no-op write when a habit's order already matches
+    (`habit.order === index`).
+  - `pause(id, reason, from, to = null)`: always a fresh record
+    (`crypto.randomUUID()`), reason and `from` stored verbatim, `to`
+    defaulting to `null` for an open-ended pause.
+  - `resume(id, today)`: finds the open pause (`to === null`) for that
+    exact `habitId` (never an `"ALL"` pause -- resuming one habit must not
+    accidentally reopen an entire-household pause) and **writes `to` on
+    the same record id via `store.put`** -- it is structurally incapable
+    of deleting, since nothing in this method ever calls `store.remove`.
+  - `archive(id)`: sets `archived: true` via `store.put` on the same id.
+    Never calls `store.remove` -- `computeStreaks` already filters
+    archived habits out of both the per-habit walk and the overall
+    "every habit" requirement (`client/core/streak.js`), so this alone
+    drops the habit from the trusted number while the row stays in the
+    store, retrievable via `store.get`.
+- `mountHabits(el, model)`: overall streak as the card's headline number
+  (large, `--accent` colored, "SamuelOS Display" face -- the one other loud
+  element besides the greeting); the ordered habit list, each row a
+  checkbox or a `-`/value/`+` stepper plus its own streak line, a `Paused —
+  <reason>` badge when `habit.paused`, and its 30-day grid; an "Add habit"
+  control (collapsed form: name, type select, target/unit fields that show
+  only for "Quantity"); drag-to-reorder via HTML5 DnD wired entirely with
+  `addEventListener` (`dragstart`/`dragover`/`drop`), computing the full
+  target order from the list's live DOM order and persisting it through
+  `model.reorder`. **Habit names reach the DOM through `textContent` only**
+  -- verified by grep, zero `innerHTML` in the file. No inline
+  `style="..."` attributes or `on*=""` handlers anywhere -- every visual
+  rule lives in `public/app.css`, every handler is `addEventListener`
+  (verified by grep: zero `.style.` property writes in the file either,
+  unlike the placeholder cards in `client/main.js` which still use CSSOM
+  property assignment for their throwaway rows).
+  - **Pause/resume have no UI control on this card.** Re-read the design
+    spec (§3.4) before building: "manage habit pauses" is explicitly listed
+    under *Settings*, not Habits. The card only *displays* pause state (the
+    badge); creating or clearing a pause is Task 16's job. `resume()` exists
+    and is tested because the model's interface requires it and the "never
+    deletes" invariant needs a regression guard now, not because this task's
+    view calls it anywhere yet.
+  - **"Today" for the view**: no `timezone`/`dayBoundary` parameter exists
+    yet anywhere in this task's interfaces (Settings, Task 16, will add the
+    persisted version) -- `currentToday()` calls `todayCivil(new Date(),
+    Intl.DateTimeFormat().resolvedOptions().timeZone, "00:00")`, using the
+    browser's own IANA zone and the same `"00:00"` default `civil.js`
+    itself already uses. Recomputed on every interaction (toggle, stepper
+    click, add-submit) rather than captured once at mount.
+- `client/main.js`: replaced the Habits placeholder with the real card.
+  Added a single lazily-created, memoized IndexedDB connection
+  (`getStore()`: `openDb()` + `deviceId()` from `client/core/auth.js` +
+  `createStore`) shared by the Habits card now and the Tasks card later.
+  `habitsCard().mount(el)` stays synchronous (matches `shell.js`'s
+  un-awaited `card.mount(body)` call) and kicks off `getStore().then(...)`
+  internally, same fire-and-forget pattern `mountLoginScreen()` already
+  uses for `mountLogin`.
+- `public/app.css`: new `.habits*`/`.habit-*` rules extending the existing
+  panel/mono-label language -- no new visual system. Small border-radii
+  matching `.card`/`.auth-input` (`0.25rem`-`0.35rem`), `--ok`/`--bad`/
+  `--warn` for grid-cell hit/miss/paused, `--accent` for the headline
+  number and the stepper/submit hover states. No emoji, no gradients, no
+  pill shapes.
+  - **Bug caught before committing, not by a test**: `.habits-add-form`
+    and `.habits-add-field` both use the `hidden` DOM property to
+    collapse, but `.habits-add-form { display: grid; ... }` has equal CSS
+    specificity to the browser's own `[hidden] { display: none }` rule and
+    author styles win ties over user-agent styles regardless of source
+    order -- so the add-habit form rendered permanently open in the first
+    screenshot attempt. Fixed with an explicit `.habits-add-form[hidden] {
+    display: none; }` override (the inner `.habits-add-field[hidden]` rule
+    already had one, which is why the target/unit fields correctly stayed
+    hidden while the outer form did not -- the asymmetry is what made the
+    bug visible at all). Re-screenshotted after the fix; confirmed via a
+    throwaway Puppeteer check afterward that the form starts hidden, opens
+    on the toggle click, and closes again after a successful submit.
+- Tests: `npx vitest run --project client habits-model` -- 11 passed,
+  matching the brief's ten enumerated behaviours one-for-one plus one
+  addition:
+  - `add()` (3): `createdOn` from the caller's `today` (a date nowhere near
+    the real clock, e.g. `2031-06-15`, so a `new Date()` regression would
+    fail loudly); increasing `order` across three adds; **beyond the
+    brief's ten** -- required by the "Four rules" section and the
+    self-review checklist's explicit "target >= 1 enforced at creation" --
+    `target: 0` on a quantity habit persists as `target: 1`.
+  - `toggle()` (1): a checkbox habit on, then off again, via `isDone`.
+  - Quantity habits (2): a partial value (`5` of `8`) records via
+    `quantity()` but `isDone()` stays `false`; a value at target completes.
+  - `habit_entry` (1): toggling three times leaves exactly one row, keyed
+    `entry:<habitId>:<date>`.
+  - `pause()`/`resume()` (2): `pause()` stores `{habitId, reason, from,
+    to: null}` verbatim; `resume()` leaves the record count at `1`, the
+    same record `id` as before, `to` set to the resume date, and `reason`
+    unchanged -- proving it updated in place rather than deleting and
+    recreating.
+  - `streaks()` (1): two habits, matching entries, asserts both `overall`
+    and `perHabit[id]` for each -- computed by `computeStreaks`, not by
+    any arithmetic in the model.
+  - `archive()` (1): archiving a second, never-completed habit raises
+    `overall` from what it would have been (0) to `2`, and
+    `store.get(archivedId)` still resolves with `body.archived === true`
+    -- excluded from the number, not deleted from the store.
+  - Additionally spot-checked outside the committed suite (not part of the
+    ten, not committed as a test): `reorder([c, a, b])` on three
+    freshly-added habits left `order` as `[0, 1, 2]` in the new sequence
+    `[C, A, B]` -- confirms the interface method works before trusting
+    drag-and-drop to call it.
+- Full suite: `npx vitest run` -- 212 passed (201 prior + 11 new; no
+  regressions elsewhere).
+- Build: `npm run build` succeeds; `public/app.js` grew from 12.3kb to
+  ~19kb (bundling `habits.js` and its `civil.js`/`streak.js` imports into
+  the app bundle for the first time).
+- **The mid-session-401 item carried from Task 13**: not handled by this
+  task, and said so rather than claiming otherwise. Checked directly before
+  writing any code: `client/core/store.js` is local-only IndexedDB and
+  never calls `fetch`, and this task's own interface list (`Consumes:
+  computeStreaks, isComplete, isPaused ... ; todayCivil; the store`) does
+  not include `client/core/sync.js`. So wiring the Habits card adds **no**
+  authenticated fetch call site -- the context note anticipating one was
+  aspirational, not accurate for this task's actual scope. `client/main.js`'s
+  existing comment on this (written in Task 13) has been corrected in place
+  to say so plainly and to stop pointing at "Tasks 14+" as if any of them
+  automatically qualify. The first real call site is whenever
+  `client/core/sync.js`'s `push()`/`pull()` get wired into `boot()`, not yet
+  assigned to a specific task as of this one; that site should route a 401
+  back through `mountLoginScreen()`.
+- **Screenshot** (`docs/screenshots/habits.png`, 1440x900): seeded three
+  habits directly into the same page's IndexedDB (a throwaway,
+  deleted-after-use script -- `scripts/shot.mjs` alone launches a fresh
+  browser profile per run, so a separately-seeded IndexedDB would never be
+  visible to it) with ~14 days of entries and one open-ended pause, built to
+  produce specific, checkable numbers rather than arbitrary data:
+  **Meditate** (checkbox, created 20 days ago, complete on 9 of the last 10
+  days with one deliberate miss) -- streak **9**, checkbox ticked; **Water**
+  (quantity, target 8 glasses, complete most days, **5/8 today**) -- streak
+  **8**, stepper visibly mid-progress; **Read** (checkbox, paused 6 days ago
+  for "travel", complete for a week before that) -- streak **7** (the
+  pre-pause run, bridged across the ongoing pause without being inflated by
+  it -- the exact "pause bridges, doesn't extend" rule `streak.js` encodes),
+  `Paused — travel` badge visible, checkbox unticked. **Overall streak: 8**
+  -- lower than Meditate's own 9 because Water's partial-today entry doesn't
+  count *today* (tolerated, per the "today doesn't break the run" rule) but
+  does cap how far the *overall* run currently reaches, while Meditate's own
+  streak isn't affected by Water at all. Verified programmatically before
+  saving the PNG, not just eyeballed: extracted `.habits-number`,
+  `.habit-streak`, `.habit-badge`, `.habit-qty`, `.habit-checkbox.checked`,
+  and grid `hit`/`miss` cell counts per row via `page.evaluate`, and all
+  matched the seeded data's expected numbers exactly (overall `8`; streaks
+  `9`/`8`/`7`; `"5/8 glasses"`; Read's checkbox `false` with the pause
+  badge present). The card also visibly shows the 30-day grid's leading
+  "before createdOn" blank cells (habits created 20 days ago, grid spans
+  30) and a real mix of hit (green) / miss (red) / paused (dim amber)
+  cells on every row.
+- **Live interaction check beyond the automated suite** (views have no
+  jsdom coverage in this codebase; verified against the real dev worker
+  instead, throwaway script deleted after use, same convention as Tasks
+  12/13): from a genuinely empty store (`0` habit rows), opened the
+  add-habit form via the toggle button (`hidden` flips `true` ->
+  `false`), submitted a checkbox habit named "Stretch" (`1` row appears,
+  form collapses back to `hidden: true`), toggled its checkbox, and
+  reloaded the page -- the checked state survived the reload (`true` before
+  and after), proving the toggle went through IndexedDB and not just
+  in-memory DOM state. Zero console errors attributable to this task's
+  code; the only console output was a pre-existing, unrelated CSP
+  `frame-ancestors`-via-`<meta>` notice and `manifest.webmanifest` 404s
+  (Task 19's PWA manifest doesn't exist yet).
+- **Not covered / not verified**: actual HTML5 drag-and-drop reordering in
+  a real browser (Puppeteer's CDP-level drag simulation is unreliable
+  enough that a false pass would have been worse than no attempt; the
+  underlying `model.reorder()` call it makes was verified directly
+  instead, see above). Mobile layout for this card specifically (Task 12's
+  mobile screenshot already proved the shared `.card`/`.card-body` shell
+  behaves correctly at 390px; nothing in this task's CSS changes that
+  behavior, and no new mobile-specific rule was added). Pause/resume have
+  no screenshot of their *creation* flow, since no UI exists for that in
+  this task (Task 16, per the design spec) -- only the resulting badge is
+  shown.
+- `wrangler dev`/`workerd` for this task's verification runs required two
+  rounds of `taskkill /F /T` (the same respawning-child quirk noted in Task
+  13) -- first pass left a re-spawned `workerd.exe` and its `node.exe`
+  parent still listening on `8787`; second pass against those specific PIDs
+  cleared it. Confirmed empty via `netstat -ano` afterward, no
+  `workerd.exe` process remaining.

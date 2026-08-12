@@ -1,0 +1,489 @@
+// The Habits card -- the first thing the owner sees each morning, above
+// Tasks (client/main.js). Two exports, kept deliberately separate:
+// createHabitsModel(store) is store-backed but DOM-free, so
+// tests/client/habits-model.test.js can exercise it directly; mountHabits(el,
+// model) is the view and holds no business logic of its own.
+//
+// All streak math is imported from client/core/streak.js (Task 4) and never
+// reimplemented here -- the model only *composes* computeStreaks/isComplete/
+// isPaused, the three functions the task brief names as this file's sole
+// consumption surface for streak semantics. The one place this file comes
+// close to "streak logic" is the 30-day history strip in load(): that calls
+// isComplete/isPaused per (habit, day), the same direct-composition pattern
+// src/debrief.js already uses for "habits left" (Task 11) -- it never
+// touches computeStreaks' walk-back/continuity/createdOn-floor machinery, so
+// it cannot disagree with the trusted streak number, only decorate it.
+import { computeStreaks, isComplete, isPaused } from "../core/streak.js";
+import { addDays, compare, todayCivil } from "../core/civil.js";
+
+const GRID_DAYS = 30;
+// Settings (Task 16) will make the day boundary configurable and persist it
+// in the `settings` record; until then every "today" in this card uses the
+// same default civil.js itself uses (todayCivil's own default parameter).
+const DAY_BOUNDARY = "00:00";
+
+function entryId(habitId, date) {
+  return `entry:${habitId}:${date}`;
+}
+
+function toRecord(row) {
+  return { id: row.id, ...row.body };
+}
+
+function findEntry(entries, habitId, date) {
+  return entries.find((e) => e.habitId === habitId && e.date === date);
+}
+
+// The current civil date in the browser's own timezone. Exported so
+// mountHabits and any future caller share one definition rather than each
+// re-deriving "today" slightly differently.
+export function currentToday(now = new Date()) {
+  return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
+}
+
+export function createHabitsModel(store) {
+  async function readAll() {
+    const [habitRows, entryRows, pauseRows] = await Promise.all([
+      store.list("habit"),
+      store.list("habit_entry"),
+      store.list("habit_pause"),
+    ]);
+    return {
+      habits: habitRows.map(toRecord).sort((a, b) => a.order - b.order),
+      entries: entryRows.map(toRecord),
+      pauses: pauseRows.map(toRecord),
+    };
+  }
+
+  return {
+    // Everything mountHabits needs for one paint: the trusted overall
+    // number (from computeStreaks, never recomputed here), each active
+    // habit's own streak, its today status, and a 30-day history strip.
+    async load(today) {
+      const { habits, entries, pauses } = await readAll();
+      const { overall, perHabit } = computeStreaks({ habits, entries, pauses, today });
+      const active = habits.filter((h) => !h.archived);
+
+      return {
+        overall,
+        habits: active.map((habit) => {
+          const entry = findEntry(entries, habit.id, today);
+          const paused = isPaused(pauses, habit.id, today);
+          const openPause = paused
+            ? pauses.find((p) => (p.habitId === habit.id || p.habitId === "ALL") && p.to === null)
+              ?? pauses.find((p) => (p.habitId === habit.id || p.habitId === "ALL") && isPaused([p], habit.id, today))
+            : null;
+
+          const history = [];
+          for (let i = GRID_DAYS - 1; i >= 0; i--) {
+            const date = addDays(today, -i);
+            let status;
+            if (compare(date, habit.createdOn) < 0) status = "before";
+            else if (isPaused(pauses, habit.id, date)) status = "paused";
+            else status = isComplete(habit, findEntry(entries, habit.id, date)) ? "hit" : "miss";
+            history.push({ date, status });
+          }
+
+          return {
+            id: habit.id,
+            name: habit.name,
+            kind: habit.kind,
+            target: habit.target,
+            unit: habit.unit || null,
+            order: habit.order,
+            streak: perHabit[habit.id] || 0,
+            done: isComplete(habit, entry),
+            value: entry ? Number(entry.value) || 0 : 0,
+            paused,
+            pauseReason: openPause ? openPause.reason : null,
+            history,
+          };
+        }),
+      };
+    },
+
+    async isDone(id, today) {
+      const { habits, entries } = await readAll();
+      const habit = habits.find((h) => h.id === id);
+      if (!habit) return false;
+      return isComplete(habit, findEntry(entries, id, today));
+    },
+
+    async quantity(id, today) {
+      const { entries } = await readAll();
+      const entry = findEntry(entries, id, today);
+      return entry ? Number(entry.value) || 0 : 0;
+    },
+
+    // One habit_entry per habit per day: always writes to the deterministic
+    // id entry:<habitId>:<date>, so a repeated toggle overwrites the same
+    // row (store.put) rather than appending a new one.
+    async toggle(id, today) {
+      const { habits, entries } = await readAll();
+      const habit = habits.find((h) => h.id === id);
+      if (!habit) return;
+      const entry = findEntry(entries, id, today);
+      const done = isComplete(habit, entry);
+      const value = done ? 0 : habit.kind === "quantity" ? Math.max(1, Math.trunc(Number(habit.target)) || 1) : 1;
+      await store.put("habit_entry", entryId(id, today), { habitId: id, date: today, value });
+    },
+
+    async setQuantity(id, today, value) {
+      const clamped = Math.max(0, Math.trunc(Number(value)) || 0);
+      await store.put("habit_entry", entryId(id, today), { habitId: id, date: today, value: clamped });
+    },
+
+    // createdOn is stamped from the caller's `today` -- never `new Date()`
+    // -- so "a new habit cannot retroactively break an existing streak"
+    // (client/core/streak.js's createdOn floor) is testable at all.
+    async add({ name, kind, target, unit }, today) {
+      const { habits } = await readAll();
+      const order = habits.reduce((max, h) => Math.max(max, h.order), -1) + 1;
+      const normalizedKind = kind === "quantity" ? "quantity" : "check";
+      // streak.js documents target >= 1 as an assumption it relies on for
+      // quantity habits and names habit creation as the place that
+      // enforces it -- clamp rather than let a target: 0 habit exist.
+      const normalizedTarget = normalizedKind === "quantity"
+        ? Math.max(1, Math.trunc(Number(target)) || 1)
+        : 1;
+      const id = crypto.randomUUID();
+      await store.put("habit", id, {
+        name: String(name || "").trim(),
+        kind: normalizedKind,
+        target: normalizedTarget,
+        unit: unit || null,
+        order,
+        createdOn: today,
+        archived: false,
+      });
+      return id;
+    },
+
+    async reorder(ids) {
+      const { habits } = await readAll();
+      const byId = new Map(habits.map((h) => [h.id, h]));
+      for (let index = 0; index < ids.length; index++) {
+        const habit = byId.get(ids[index]);
+        if (!habit || habit.order === index) continue;
+        const { id, ...body } = habit;
+        await store.put("habit", id, { ...body, order: index });
+      }
+    },
+
+    async pause(id, reason, from, to = null) {
+      const pauseRecordId = crypto.randomUUID();
+      await store.put("habit_pause", pauseRecordId, { habitId: id, reason, from, to });
+      return pauseRecordId;
+    },
+
+    // Closes the open pause by setting `to` -- it never removes the
+    // record. The history of why a streak survived a gap has to stay
+    // auditable, so this is always a store.put on the same pause id, never
+    // a store.remove.
+    async resume(id, today) {
+      const { pauses } = await readAll();
+      const open = pauses.find((p) => p.habitId === id && p.to === null);
+      if (!open) return;
+      const { id: pauseId, ...body } = open;
+      await store.put("habit_pause", pauseId, { ...body, to: today });
+    },
+
+    // Sets archived: true -- never deletes. computeStreaks already filters
+    // archived habits out of both the per-habit walk and the overall
+    // "every habit" requirement (client/core/streak.js), so this alone is
+    // enough to drop the habit out of the overall number while keeping it
+    // in the store for history/audit.
+    async archive(id) {
+      const { habits } = await readAll();
+      const habit = habits.find((h) => h.id === id);
+      if (!habit) return;
+      const { id: habitId, ...body } = habit;
+      await store.put("habit", habitId, { ...body, archived: true });
+    },
+
+    async streaks(today) {
+      const { habits, entries, pauses } = await readAll();
+      return computeStreaks({ habits, entries, pauses, today });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// View. No business logic: every decision here reads a field mountHabits was
+// handed by the model and turns it into DOM. Styling is entirely via classes
+// in public/app.css and individual CSSOM property assignment -- the CSP
+// (`style-src 'self'`, no `unsafe-inline`) rules out `style="..."`
+// attributes, and every handler is wired with addEventListener, never an
+// inline `on*` attribute. Habit names reach the DOM through `textContent`
+// only, never `innerHTML`.
+// ---------------------------------------------------------------------------
+
+function buildGrid(history) {
+  const grid = document.createElement("div");
+  grid.className = "habit-grid";
+  for (const day of history) {
+    const cell = document.createElement("span");
+    cell.className = `habit-cell habit-cell-${day.status}`;
+    cell.title = day.date;
+    grid.append(cell);
+  }
+  return grid;
+}
+
+function buildRow(habit, model, refresh) {
+  const row = document.createElement("li");
+  row.className = "habit-row";
+  row.draggable = true;
+  row.dataset.id = habit.id;
+
+  const control = document.createElement("div");
+  control.className = "habit-control";
+
+  if (habit.kind === "quantity") {
+    const stepper = document.createElement("div");
+    stepper.className = "habit-stepper";
+
+    const minus = document.createElement("button");
+    minus.type = "button";
+    minus.className = "habit-step";
+    minus.textContent = "−";
+    minus.setAttribute("aria-label", `Decrease ${habit.name}`);
+    minus.addEventListener("click", async () => {
+      await model.setQuantity(habit.id, currentToday(), Math.max(0, habit.value - 1));
+      await refresh();
+    });
+
+    const value = document.createElement("span");
+    value.className = "habit-qty";
+    value.textContent = habit.unit
+      ? `${habit.value}/${habit.target} ${habit.unit}`
+      : `${habit.value}/${habit.target}`;
+
+    const plus = document.createElement("button");
+    plus.type = "button";
+    plus.className = "habit-step";
+    plus.textContent = "+";
+    plus.setAttribute("aria-label", `Increase ${habit.name}`);
+    plus.addEventListener("click", async () => {
+      await model.setQuantity(habit.id, currentToday(), habit.value + 1);
+      await refresh();
+    });
+
+    stepper.append(minus, value, plus);
+    control.append(stepper);
+  } else {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "habit-checkbox";
+    checkbox.checked = habit.done;
+    checkbox.setAttribute("aria-label", habit.name);
+    checkbox.addEventListener("change", async () => {
+      await model.toggle(habit.id, currentToday());
+      await refresh();
+    });
+    control.append(checkbox);
+  }
+
+  const info = document.createElement("div");
+  info.className = "habit-info";
+
+  const nameRow = document.createElement("div");
+  nameRow.className = "habit-name-row";
+
+  const name = document.createElement("span");
+  name.className = "habit-name";
+  name.textContent = habit.name; // textContent only -- never innerHTML.
+  nameRow.append(name);
+
+  if (habit.paused) {
+    const badge = document.createElement("span");
+    badge.className = "habit-badge";
+    badge.textContent = habit.pauseReason ? `Paused — ${habit.pauseReason}` : "Paused";
+    nameRow.append(badge);
+  }
+
+  const streak = document.createElement("span");
+  streak.className = "habit-streak";
+  streak.textContent = habit.streak === 1 ? "1 day streak" : `${habit.streak} day streak`;
+
+  info.append(nameRow, streak, buildGrid(habit.history));
+  row.append(control, info);
+
+  // Drag to reorder: HTML5 DnD, wired entirely with addEventListener (no
+  // inline handler attributes). Dropping computes the full target order
+  // from the list's current DOM order and persists it via model.reorder.
+  row.addEventListener("dragstart", (event) => {
+    event.dataTransfer.setData("text/plain", habit.id);
+    event.dataTransfer.effectAllowed = "move";
+    row.classList.add("dragging");
+  });
+  row.addEventListener("dragend", () => row.classList.remove("dragging"));
+  row.addEventListener("dragover", (event) => event.preventDefault());
+  row.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    const draggedId = event.dataTransfer.getData("text/plain");
+    if (!draggedId || draggedId === habit.id || !row.parentElement) return;
+    const ids = Array.from(row.parentElement.children).map((li) => li.dataset.id);
+    const from = ids.indexOf(draggedId);
+    const to = ids.indexOf(habit.id);
+    if (from === -1 || to === -1) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    await model.reorder(ids);
+    await refresh();
+  });
+
+  return row;
+}
+
+function buildAddForm(model, refresh) {
+  const wrap = document.createElement("div");
+  wrap.className = "habits-add";
+
+  const toggleButton = document.createElement("button");
+  toggleButton.type = "button";
+  toggleButton.className = "habits-add-toggle";
+  toggleButton.textContent = "+ Add habit";
+
+  const form = document.createElement("form");
+  form.className = "habits-add-form";
+  form.hidden = true;
+
+  function field(labelText) {
+    const labelWrap = document.createElement("div");
+    labelWrap.className = "habits-add-field";
+    const label = document.createElement("label");
+    label.className = "habits-add-label";
+    label.textContent = labelText;
+    labelWrap.append(label);
+    return labelWrap;
+  }
+
+  const nameField = field("Name");
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "habits-add-input";
+  nameInput.required = true;
+  nameInput.maxLength = 80;
+  const nameLabelId = "habits-add-name";
+  nameInput.id = nameLabelId;
+  nameField.firstChild.htmlFor = nameLabelId;
+  nameField.append(nameInput);
+
+  const kindField = field("Type");
+  const kindSelect = document.createElement("select");
+  kindSelect.className = "habits-add-select";
+  const checkOption = document.createElement("option");
+  checkOption.value = "check";
+  checkOption.textContent = "Checkbox";
+  const quantityOption = document.createElement("option");
+  quantityOption.value = "quantity";
+  quantityOption.textContent = "Quantity";
+  kindSelect.append(checkOption, quantityOption);
+  kindField.append(kindSelect);
+
+  const targetField = field("Target");
+  const targetInput = document.createElement("input");
+  targetInput.type = "number";
+  targetInput.className = "habits-add-input";
+  targetInput.min = "1";
+  targetInput.step = "1";
+  targetInput.value = "1";
+  targetField.append(targetInput);
+  targetField.hidden = true;
+
+  const unitField = field("Unit (optional)");
+  const unitInput = document.createElement("input");
+  unitInput.type = "text";
+  unitInput.className = "habits-add-input";
+  unitInput.maxLength = 24;
+  unitField.append(unitInput);
+  unitField.hidden = true;
+
+  kindSelect.addEventListener("change", () => {
+    const isQuantity = kindSelect.value === "quantity";
+    targetField.hidden = !isQuantity;
+    unitField.hidden = !isQuantity;
+  });
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "habits-add-submit";
+  submit.textContent = "Add";
+
+  form.append(nameField, kindField, targetField, unitField, submit);
+
+  toggleButton.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    if (!form.hidden) nameInput.focus();
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    if (!name) return;
+    submit.disabled = true;
+    try {
+      await model.add(
+        {
+          name,
+          kind: kindSelect.value,
+          target: Number(targetInput.value),
+          unit: unitInput.value.trim() || null,
+        },
+        currentToday(),
+      );
+      form.reset();
+      targetField.hidden = true;
+      unitField.hidden = true;
+      form.hidden = true;
+      await refresh();
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  wrap.append(toggleButton, form);
+  return wrap;
+}
+
+export async function mountHabits(el, model) {
+  el.textContent = "";
+
+  const wrap = document.createElement("div");
+  wrap.className = "habits";
+
+  const head = document.createElement("div");
+  head.className = "habits-head";
+  const number = document.createElement("div");
+  number.className = "habits-number";
+  number.textContent = "0";
+  const caption = document.createElement("div");
+  caption.className = "habits-caption";
+  caption.textContent = "day streak · every habit, every day";
+  head.append(number, caption);
+
+  const list = document.createElement("ul");
+  list.className = "habits-list";
+
+  const empty = document.createElement("p");
+  empty.className = "habits-empty";
+  empty.textContent = "No habits yet.";
+
+  async function refresh() {
+    const state = await model.load(currentToday());
+    number.textContent = String(state.overall);
+    list.textContent = "";
+    if (state.habits.length === 0) {
+      list.append(empty);
+    } else {
+      for (const habit of state.habits) list.append(buildRow(habit, model, refresh));
+    }
+  }
+
+  const addForm = buildAddForm(model, refresh);
+
+  wrap.append(head, list, addForm);
+  el.append(wrap);
+
+  await refresh();
+}

@@ -190,3 +190,171 @@ body {
   color: var(--bad);
   min-height: 1em;
 }
+
+/* Habits card (Task 14). Same panel/mono-label language as everything
+   above: no emoji, no pill shapes, small consistent border-radius. */
+.habits { display: grid; gap: 1rem; }
+
+.habits-head { text-align: center; padding: 0.35rem 0 0.15rem; }
+
+.habits-number {
+  font-family: "SamuelOS Display", var(--sans);
+  font-weight: 700;
+  font-size: clamp(2.25rem, 7vw, 3.25rem);
+  line-height: 1;
+  color: var(--accent);
+}
+
+.habits-caption {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  margin-top: 0.35rem;
+}
+
+.habits-list { list-style: none; display: grid; gap: 0.85rem; }
+
+.habit-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+}
+.habit-row.dragging { opacity: 0.4; }
+
+.habit-control { display: flex; align-items: center; padding-top: 0.15rem; }
+
+.habit-checkbox {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--accent);
+}
+
+.habit-stepper { display: flex; align-items: center; gap: 0.4rem; }
+
+.habit-step {
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.habit-step:hover { border-color: var(--accent); }
+
+.habit-qty {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink);
+  min-width: 3.75rem;
+  text-align: center;
+}
+
+.habit-info { display: grid; gap: 0.35rem; min-width: 0; }
+
+.habit-name-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
+.habit-name { font-size: 0.95rem; color: var(--ink); }
+
+.habit-badge {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+}
+
+.habit-streak {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--dim);
+}
+
+.habit-grid { display: flex; gap: 2px; flex-wrap: wrap; }
+
+.habit-cell {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 0.15rem;
+  background: var(--line);
+}
+.habit-cell-hit { background: var(--ok); }
+.habit-cell-miss { background: var(--bad); }
+.habit-cell-paused { background: var(--warn); opacity: 0.55; }
+.habit-cell-before { background: transparent; border: 1px solid var(--line); }
+
+.habits-empty {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--dim);
+  text-align: center;
+  padding: 1rem 0;
+}
+
+.habits-add { margin-top: 0.15rem; }
+
+.habits-add-toggle {
+  width: 100%;
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  color: var(--dim);
+  border-radius: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 0.55rem;
+  cursor: pointer;
+}
+.habits-add-toggle:hover { border-color: var(--accent); color: var(--ink); }
+
+.habits-add-form { display: grid; gap: 0.55rem; margin-top: 0.65rem; }
+.habits-add-form[hidden] { display: none; }
+
+.habits-add-field { display: grid; gap: 0.25rem; }
+.habits-add-field[hidden] { display: none; }
+
+.habits-add-label {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.habits-add-input, .habits-add-select {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.55rem;
+}
+.habits-add-input:focus, .habits-add-select:focus { outline: none; border-color: var(--accent); }
+
+.habits-add-submit {
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: 0.3rem;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0.6rem;
+  cursor: pointer;
+}
+.habits-add-submit:hover { opacity: 0.9; }
+.habits-add-submit:disabled { opacity: 0.5; cursor: default; }
