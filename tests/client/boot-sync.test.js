@@ -1,0 +1,107 @@
+import { describe, it, expect, vi } from "vitest";
+import { syncStatusLabel, startSyncing } from "../../client/main.js";
+import { openDb } from "../../client/core/idb.js";
+import { createStore } from "../../client/core/store.js";
+
+describe("syncStatusLabel", () => {
+  it("names each status", () => {
+    expect(syncStatusLabel("syncing")).toBe("Syncing…");
+    expect(syncStatusLabel("idle")).toBe("Synced");
+    expect(syncStatusLabel("offline")).toBe("Offline");
+    expect(syncStatusLabel("error")).toBe("Sync failed");
+  });
+
+  it("does not claim success for an unrecognised status", () => {
+    // A default of "Synced" would tell the owner his data is safe when the
+    // engine is in a state nobody anticipated. Anything but that.
+    expect(syncStatusLabel("wat")).not.toBe("Synced");
+    expect(syncStatusLabel(undefined)).not.toBe("Synced");
+  });
+});
+
+// A stand-in for whatever createSync() would have produced -- same
+// { start, stop, runOnce } shape, none of the networking behind it. Lets
+// these tests pin the lifecycle decision (when does sync start, what does a
+// 401 do) without a fetch fake or a real IndexedDB round trip, the same
+// separation client/core/auth.js's screenFor() tests use.
+function fakeSync() {
+  return { start: vi.fn(), stop: vi.fn(), runOnce: vi.fn() };
+}
+
+describe("startSyncing", () => {
+  it("starts sync when the session is authenticated", () => {
+    const sync = fakeSync();
+    const result = startSyncing({ sync, screen: "shell", onSessionLost: vi.fn() });
+
+    expect(sync.start).toHaveBeenCalledTimes(1);
+    expect(result).not.toBeNull();
+  });
+
+  it("does NOT start when unauthenticated -- the owner is looking at a login form, and draining an outbox he hasn't authenticated for would 401-loop", () => {
+    const sync = fakeSync();
+    const result = startSyncing({ sync, screen: "login", onSessionLost: vi.fn() });
+
+    expect(sync.start).not.toHaveBeenCalled();
+    expect(result).toBeNull();
+  });
+
+  it("does NOT start when offline at boot -- but the store stays readable, so the app is still usable", () => {
+    const sync = fakeSync();
+    const result = startSyncing({ sync, screen: "shell-offline", onSessionLost: vi.fn() });
+
+    expect(sync.start).not.toHaveBeenCalled();
+    expect(result).toBeNull();
+  });
+
+  it("a 401 from a sync run stops the timer and returns the app to login", () => {
+    const sync = fakeSync();
+    const onSessionLost = vi.fn();
+    const lifecycle = startSyncing({ sync, screen: "shell", onSessionLost });
+
+    // No real fetch/network here: this is the exact seam client/main.js's
+    // guardedFetch wrapper calls the instant it sees a 401 on any
+    // /api/sync request, simulated directly rather than through a fetch
+    // fake so this test pins the lifecycle decision, not the HTTP plumbing.
+    lifecycle.handleUnauthorized();
+
+    expect(sync.stop).toHaveBeenCalledTimes(1);
+    expect(onSessionLost).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second 401 in the same session does not fire onSessionLost twice", () => {
+    // Realistic, not hypothetical: a push batch and a concurrent pull can
+    // both land a 401 out of the same dead session.
+    const sync = fakeSync();
+    const onSessionLost = vi.fn();
+    const lifecycle = startSyncing({ sync, screen: "shell", onSessionLost });
+
+    lifecycle.handleUnauthorized();
+    lifecycle.handleUnauthorized();
+
+    expect(sync.stop).toHaveBeenCalledTimes(1);
+    expect(onSessionLost).toHaveBeenCalledTimes(1);
+  });
+
+  // Each test opens its own uniquely-named database so fake-indexeddb state
+  // from one test can never leak into another -- same pattern as
+  // store.test.js and sync.test.js.
+  let dbCounter = 0;
+
+  it("a 401 does NOT clear IndexedDB -- the cookie expiring is not a reason to destroy local data, it is still his", async () => {
+    const db = await openDb(`test-boot-sync-${dbCounter++}`);
+    const store = createStore({ db, deviceId: "dev-401" });
+    await store.put("task", "t1", { title: "survives a 401" });
+    const before = await store.list("task");
+    expect(before).toHaveLength(1);
+
+    const sync = fakeSync();
+    const lifecycle = startSyncing({ sync, screen: "shell", onSessionLost: vi.fn() });
+    lifecycle.handleUnauthorized();
+
+    // startSyncing()/handleUnauthorized() never even receive a reference to
+    // the store -- this asserts the observable guarantee, not just the
+    // absence of a call, in case a future edit threads one in.
+    const after = await store.list("task");
+    expect(after).toEqual(before);
+  });
+});

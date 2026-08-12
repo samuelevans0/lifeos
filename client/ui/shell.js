@@ -5,7 +5,16 @@ export function greetingFor(hour) {
   return "GN";
 }
 
-export function renderShell({ root, name, cards, dock, onNavigate, now = new Date(), offline = false }) {
+export function renderShell({
+  root,
+  name,
+  cards,
+  dock,
+  onNavigate,
+  now = new Date(),
+  offline = false,
+  syncStatus = null,
+}) {
   root.textContent = "";
 
   const header = document.createElement("header");
@@ -21,11 +30,24 @@ export function renderShell({ root, name, cards, dock, onNavigate, now = new Dat
   // at all: local-first data is still usable offline, so the shell mounts
   // anyway rather than gating behind a login form whose submission
   // couldn't succeed either.
+  //
+  // Task 15A's sync-status line (below) reuses this exact class rather than
+  // inventing a second style, per the brief. The two never appear together:
+  // `offline` only ever comes from screenFor()'s "shell-offline" branch
+  // (client/main.js), which never starts a sync engine, so this branch and
+  // the syncStatus one are mutually exclusive by construction, not just by
+  // the caller's good behavior.
+  let syncNotice = null;
   if (offline) {
     const notice = document.createElement("p");
     notice.className = "offline-banner";
     notice.textContent = "Offline · showing cached data";
     header.append(notice);
+  } else if (syncStatus !== null) {
+    syncNotice = document.createElement("p");
+    syncNotice.className = "offline-banner";
+    syncNotice.textContent = syncStatus;
+    header.append(syncNotice);
   }
 
   const grid = document.createElement("main");
@@ -63,4 +85,15 @@ export function renderShell({ root, name, cards, dock, onNavigate, now = new Dat
   }
 
   root.append(header, grid, bar);
+
+  return {
+    // client/main.js's wireSync() calls this from createSync's onStatus
+    // callback, always through syncStatusLabel() first so this file never
+    // has to know the raw status vocabulary. A no-op when the shell mounted
+    // without a syncStatus (an offline boot, or any future caller that
+    // never starts sync) -- there is no element here to update.
+    setSyncStatus(text) {
+      if (syncNotice) syncNotice.textContent = text;
+    },
+  };
 }

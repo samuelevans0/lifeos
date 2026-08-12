@@ -1782,3 +1782,148 @@ saving it with **zero** days checked.
   and `Get-NetTCPConnection -LocalPort 8787` after each.
 - Commit: `03901cc` (block saving a weekdays repeat rule with no day
   selected)
+
+## Task 15A: Wire the sync engine into the running app
+
+**Added 2026-08-11, mid-build**, after `grep -rn "createSync" client/
+--include=*.js` turned up only its own definition. Task 10 built and tested
+`client/core/sync.js` at twelve cases; nothing had ever called it. The app
+was local-first only as far as IndexedDB -- nothing written after login ever
+reached the server, which made inert every property earlier tasks defended:
+the LWW tiebreak, `shared/merge.js` having exactly one implementation,
+tombstones, the D1 parameter chunking, the rejected-row contract.
+
+- **`client/main.js`**:
+  - `syncStatusLabel(status)` (exported): maps `"syncing"/"idle"/"offline"/
+    "error"` to `"Syncing…"/"Synced"/"Offline"/"Sync failed"`. Any other
+    value -- `undefined`, a future status nobody's written yet -- gets
+    `"Sync unknown"`, never `"Synced"`: telling the owner his data is safe
+    when the engine is in an unanticipated state is the one wrong answer
+    this function can give, same rationale as `screenFor`'s
+    unrecognized-state default (Task 13).
+  - `startSyncing({ sync, screen, onSessionLost })` (exported): the pure
+    lifecycle decision, extracted the same way Task 13 extracted `screenFor`
+    so it's testable without jsdom (none added; this file is the first
+    client-project test to import `client/main.js` at all, so its former
+    unconditional `document.getElementById(...)` / `boot()` calls at module
+    scope had to be guarded behind `typeof document !== "undefined"` --
+    otherwise importing it for `syncStatusLabel` alone would throw before a
+    single test ran). Returns `null` (never calls `sync.start()`) unless
+    `screen === "shell"` -- covers both "unauthenticated" (`"login"`, would
+    401-loop draining an outbox nobody's logged in for) and "offline at
+    boot" (`"shell-offline"`, no server to sync against, store stays
+    readable regardless) with one gate. When it does start, it returns
+    `{ sync, handleUnauthorized() }`: calling `handleUnauthorized()` stops
+    the timer and calls `onSessionLost()`, guarded so two requests that both
+    land a 401 in the same run (a push batch and a concurrent pull) can't
+    double-fire it. Never touches the store -- it never has a reference to
+    one.
+  - `wireSync(store, shellHandle)` (private): builds a `guardedFetch` that
+    inspects the raw response status for 401 and calls
+    `handleUnauthorized()` -- chosen over adding an `onUnauthorized` hook to
+    `client/core/sync.js` because that file isn't in this task's file list
+    and its own `onStatus` can only ever say `"error"`, indistinguishable
+    from a 500. Wires `createSync`'s `onStatus` to
+    `shellHandle.setSyncStatus(syncStatusLabel(status))`, and registers
+    `visibilitychange`/`focus` listeners that call `sync.runOnce()` on wake
+    -- removed inside `onSessionLost` so a refocus after logout can't
+    restart the 401 loop.
+  - `enterShell(offline)` (private): shared by `boot()` (already-
+    authenticated page load) and the login screen's `onAuthenticated` (a
+    fresh login) -- both mean "show the shell," only the online case also
+    means "start sync." `getStore().then(wireSync).catch(...)` mirrors the
+    Task 14 review-fix rejection-handling shape already used by
+    `habitsCard()`/`tasksCard()`, so a failure to open the store surfaces as
+    `"Sync failed"` instead of a silent hang claiming `"Syncing…"` forever.
+- **`client/ui/shell.js`**: `renderShell` takes a new `syncStatus` param and
+  now returns `{ setSyncStatus(text) }`. Reuses the existing
+  `.offline-banner` class verbatim for the sync-status line rather than
+  inventing a second style, per the brief -- the two never render together,
+  since `offline` only ever comes from `screenFor`'s `"shell-offline"`
+  branch, which never starts sync. `public/app.css` needed no changes as a
+  result.
+- **401 handling, the choice**: inspecting the raw fetch response status in
+  `client/main.js`'s `guardedFetch`, not adding an `onUnauthorized` hook to
+  `createSync`. `client/core/sync.js` is unmodified -- exactly as Task 10
+  left it.
+- Tests: `npx vitest run --project client boot-sync` -- 8 passed.
+  - RED confirmed by `git stash push --keep-index -- client/main.js
+    client/ui/shell.js` (test file left in place, untracked) then rerunning:
+    failed with `ReferenceError: document is not defined` at the old
+    unconditional `const root = document.getElementById("root")`, popped
+    the stash back for GREEN.
+  - `syncStatusLabel` (2): names each of the four statuses; an unrecognised
+    status (`"wat"`, `undefined`) is never `"Synced"`.
+  - `startSyncing` (6, using a fake `{ start, stop, runOnce }` sync -- same
+    separation `screenFor`'s tests use): starts when authenticated; does
+    NOT start when unauthenticated; does NOT start when offline at boot; a
+    401 (`lifecycle.handleUnauthorized()`, simulating what `guardedFetch`
+    calls) stops the timer and calls `onSessionLost`; a second 401 doesn't
+    double-fire `onSessionLost`; a 401 does not touch IndexedDB -- a real
+    store (fake-indexeddb) with one row is unaffected, `list()` returns the
+    same row before and after.
+- Full suite: `npx vitest run` -- 239 passed (231 prior + 8 new).
+- Build: `npm run build` succeeds; `public/app.js` 66.1kb (up from 60.8kb).
+- **Step 5, the end-to-end proof**: `scripts/verify-sync.mjs` (committed).
+  Two separate IndexedDB databases (`fake-indexeddb/auto`, same isolation
+  pattern `tests/client/sync.test.js` already uses between test cases, used
+  twice in one process instead of once), two distinct `deviceId`s, two real
+  `/api/login` sessions against one running `npx wrangler dev`. Device A
+  writes a habit and pushes it; device B pulls and is asserted to have
+  received it (title and body verified, not just presence); device B then
+  edits the same record and pushes; device A pulls and is asserted to see
+  the edit -- proving the reverse direction and exercising the actual
+  last-write-wins path (`shared/merge.js`'s `incomingWins`, the same
+  function both `client/core/store.js#applyRemote` and
+  `src/db/records.js#upsertMany` consume) rather than just "a new record
+  replicates once." Default password matches `scripts/shot.mjs`'s exactly
+  (`screenshot-password-1234`) since local `wrangler dev` D1 state
+  (`.wrangler/state`) persists across script runs -- there is one vault per
+  machine regardless of which script claims it first; a 401 from a password
+  mismatch now gets an explicit error naming the `wrangler d1 execute`
+  command to reset local state. Actual output:
+  ```
+  verify-sync: two devices against http://127.0.0.1:8787
+    authenticated device A (verify-device-a-d24cc112-...) and device B (verify-device-b-76be270a-...)
+    device A wrote habit 03b65ed8-5423-43cf-b45e-23ad25b822bf
+    device A synced (pushed the new habit)
+    device B synced (pulled)
+    PASS: device B sees habit 03b65ed8-... written by device A -- body: {"name":"Two-device convergence check","createdBy":"device-a"}
+    device B synced (pushed its edit)
+    device A synced (pulled)
+    PASS: device A sees device B's edit -- body: {"name":"Two-device convergence check (edited by B)","createdBy":"device-a"}
+  verify-sync: PASS -- both directions converged through a real wrangler dev server
+  ```
+- **Live verification beyond the script and the unit tests**, against the
+  real running app in a real browser (Browser pane, DOM read/written via
+  `javascript_tool` rather than clicks, since the pane wasn't compositing
+  frames for screenshots this session -- console-level interaction only,
+  no visual capture taken): logged in against `wrangler dev` (same shared
+  local vault/password as `verify-sync.mjs`), confirmed the shell painted
+  `.offline-banner` text `"Synced"` beneath the greeting (`bannerCount: 1`,
+  reusing the existing class, no second style). Added a real task through
+  the Tasks card's own add form ("401 survival check ...") -- confirmed in
+  IndexedDB (`recordCount: 3`, `outboxCount: 1`, the new title present).
+  Then called `POST /api/logout` from the page's own `fetch` (real cookie
+  jar, real Set-Cookie clear) to kill the session server-side without
+  touching the app's JS state at all, and dispatched synthetic
+  `visibilitychange`/`focus` events to trigger the wake listener. Result:
+  the shell unmounted and the login form reappeared (`hasPasswordInput:
+  true`, `hasCards: 0`, body text `"Welcome back / Enter your password to
+  continue."`) -- `handleUnauthorized` fired for real, not just in a test
+  double. Re-read IndexedDB immediately after: `recordCount: 3`,
+  `outboxCount: 1`, task title unchanged -- byte-for-byte the same as
+  before the 401, proving the "leave IndexedDB alone" requirement against
+  the real store, not just the fake one in `boot-sync.test.js`.
+- `wrangler dev`/`workerd`: same respawning-child quirk as every prior
+  round. `Get-CimInstance Win32_Process` traced the parent chain (`npx` ->
+  `wrangler` bin -> dev-server `node` -> two `workerd` processes);
+  `taskkill /F /T` on the top-level `npx` PID (found via
+  `ParentProcessId`/`ProcessName` filtering, not assumed) cleared all nine
+  processes in the tree in one pass. Confirmed empty via `Get-Process
+  workerd,wrangler` and a `curl` against `127.0.0.1:8787` returning no
+  connection afterward.
+- Files changed: `client/main.js`, `client/ui/shell.js`,
+  `tests/client/boot-sync.test.js` (new), `scripts/verify-sync.mjs` (new).
+  `public/app.css` needed no change (`.offline-banner` reused verbatim, per
+  the brief).

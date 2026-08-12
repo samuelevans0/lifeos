@@ -6,12 +6,71 @@
 import { openDb } from "./core/idb.js";
 import { checkSession, screenFor, deviceId } from "./core/auth.js";
 import { createStore } from "./core/store.js";
+import { createSync } from "./core/sync.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
 import { createHabitsModel, mountHabits } from "./ui/habits.js";
 import { createTasksModel, mountTasks } from "./ui/tasks.js";
 
 const NAME = "Samuel";
+
+const SYNC_LABELS = {
+  syncing: "Syncing…",
+  idle: "Synced",
+  offline: "Offline",
+  error: "Sync failed",
+};
+
+// Never defaults to "Synced": telling the owner his data is safe when the
+// sync engine is in a state nobody anticipated is the one wrong answer this
+// function can give. An unrecognised status gets its own label instead of
+// silently borrowing the success one.
+export function syncStatusLabel(status) {
+  return SYNC_LABELS[status] || "Sync unknown";
+}
+
+// The pure lifecycle decision, extracted the same way Task 13 extracted
+// screenFor(): this file cannot be exercised by jsdom (none is added, per
+// this codebase's established pattern -- pure logic + screenshot-verified
+// views), so the decision worth pinning with a test lives here, not inline
+// in wireSync()/boot() below.
+//
+// `sync` is whatever `createSync` produced (or, in tests, a fake with the
+// same `{ start, stop, runOnce }` shape) -- this function never constructs
+// one itself, so it stays DOM- and fetch-free.
+export function startSyncing({ sync, screen, onSessionLost }) {
+  // Both non-"shell" screens land here for the same underlying reason:
+  // "login" means the owner hasn't authenticated yet -- draining his outbox
+  // would 401-loop against a session that doesn't exist -- and
+  // "shell-offline" means the boot probe couldn't reach the server at all,
+  // so starting a sync engine against no connection would just spin;
+  // the store stays fully readable without it either way. wireSync() below
+  // is this build's only call site and always passes "shell" literally, but
+  // this gate is still real and directly tested: a future second call site
+  // inherits the same protection screenFor() gives boot() against showing
+  // the wrong screen, rather than having to remember to reimplement it.
+  if (screen !== "shell") return null;
+
+  sync.start(5 * 60 * 1000);
+
+  let sessionLost = false;
+  return {
+    sync,
+    // Called by wireSync()'s fetch wrapper the instant it sees a 401 on any
+    // /api/sync request. A 401 mid-session means the cookie expired -- not
+    // that the data is gone -- so this stops the timer and hands back to
+    // login, and touches nothing else. IndexedDB is out of scope for this
+    // function entirely: it never had a handle to the store to begin with.
+    // Guarded so two requests that both land a 401 in the same run (a push
+    // batch and a concurrent pull, say) can't fire onSessionLost twice.
+    handleUnauthorized() {
+      if (sessionLost) return;
+      sessionLost = true;
+      sync.stop();
+      onSessionLost();
+    },
+  };
+}
 
 // One IndexedDB connection for the whole app, opened lazily on first card
 // mount and reused after -- both the Habits and (Task 15) Tasks cards read
@@ -104,14 +163,114 @@ function onNavigate(id) {
   console.log(`navigate: ${id}`);
 }
 
-const root = document.getElementById("root");
+// Task 15A is the first task to import this module from a test (Step 1's
+// tests/client/boot-sync.test.js, importing syncStatusLabel/startSyncing) --
+// every prior client test only ever reached into client/core or the DOM-free
+// half of client/ui files. The client project runs on plain `node`, not
+// jsdom (no DOM environment is added here, same rule as everywhere else in
+// this codebase), so `document` does not exist at import time in that
+// project. Guarding this assignment (and the boot() call at the bottom) is
+// what keeps `import { syncStatusLabel } from "../../client/main.js"` from
+// throwing before a single test runs.
+let root;
+if (typeof document !== "undefined") {
+  root = document.getElementById("root");
+}
 
 function mountShell(offline = false) {
-  renderShell({ root, name: NAME, cards: CARDS, dock: DOCK, onNavigate, offline });
+  // syncStatusLabel("syncing") as the initial line, never a blank one that
+  // would flip to real content a tick later: enterShell() below only calls
+  // this when it is about to actually start syncing (offline is false), so
+  // "Syncing…" is true the instant it paints, not a placeholder guess.
+  return renderShell({
+    root,
+    name: NAME,
+    cards: CARDS,
+    dock: DOCK,
+    onNavigate,
+    offline,
+    syncStatus: offline ? null : syncStatusLabel("syncing"),
+  });
+}
+
+// The fetch wrapper that gives the sync engine's 401s somewhere to go.
+// client/core/sync.js (Task 10) is not in this task's file list, and its own
+// onStatus can only ever report "error" -- indistinguishable from a 500 or a
+// malformed response. Only the raw response status carries the one signal
+// that specifically means "the cookie expired": a 401. Inspecting it here,
+// at the fetch call site, was chosen over adding an onUnauthorized hook to
+// createSync itself, so sync.js stays exactly as Task 10 left it.
+//
+// `handleUnauthorized` starts as a no-op and is replaced with the real one
+// from startSyncing()'s return value a few lines down, before this wrapper
+// is ever actually called -- push()/pull() only reach it after at least one
+// IndexedDB round trip (store.outbox()/store.meta()), which is always later
+// than the synchronous wiring below.
+function wireSync(store, shellHandle) {
+  let handleUnauthorized = () => {};
+  const guardedFetch = async (url, init) => {
+    const res = await fetch(url, init);
+    if (res.status === 401) handleUnauthorized();
+    return res;
+  };
+
+  const sync = createSync({
+    store,
+    fetchImpl: guardedFetch,
+    onStatus: (status) => shellHandle.setSyncStatus(syncStatusLabel(status)),
+  });
+
+  function onWake() {
+    sync.runOnce();
+  }
+  function onVisibilityWake() {
+    if (document.visibilityState === "visible") onWake();
+  }
+
+  const lifecycle = startSyncing({
+    sync,
+    screen: "shell",
+    onSessionLost: () => {
+      // The cookie is gone, not the data -- IndexedDB is never touched
+      // here, only the timer (inside startSyncing's handleUnauthorized) and
+      // the two wake listeners this call owns. Removed before remounting
+      // login so a refocus after logout can't fire another runOnce() and
+      // start the exact 401 loop this exists to stop.
+      document.removeEventListener("visibilitychange", onVisibilityWake);
+      window.removeEventListener("focus", onWake);
+      mountLoginScreen();
+    },
+  });
+  handleUnauthorized = lifecycle.handleUnauthorized;
+
+  document.addEventListener("visibilitychange", onVisibilityWake);
+  window.addEventListener("focus", onWake);
+}
+
+// Shared by boot() (already-authenticated page load) and mountLoginScreen's
+// onAuthenticated (a fresh login): both mean "show the shell," and only the
+// online case also means "start the sync engine over it." Offline never
+// starts one -- screenFor()'s "shell-offline" is the only way `offline` gets
+// here true, and that path has no server to sync against anyway.
+function enterShell(offline) {
+  const shellHandle = mountShell(offline);
+  if (!offline) {
+    getStore()
+      .then((store) => wireSync(store, shellHandle))
+      .catch((err) => {
+        // Same rejection-handling shape as habitsCard()/tasksCard() above
+        // (Task 14 review fix): a failure here (openDb()/deviceId()
+        // rejecting) must not be a silent no-op, or the shell would sit
+        // there claiming "Syncing…" forever while nothing happens.
+        console.error("sync failed to start:", err);
+        shellHandle.setSyncStatus(syncStatusLabel("error"));
+      });
+  }
+  return shellHandle;
 }
 
 function mountLoginScreen() {
-  mountLogin(root, { onAuthenticated: () => mountShell(false), fetchImpl: fetch });
+  mountLogin(root, { onAuthenticated: () => enterShell(false), fetchImpl: fetch });
 }
 
 // Product requirement: "password lock, but stay signed in via cookies." The
@@ -126,22 +285,26 @@ function mountLoginScreen() {
 // on purpose: the logic worth pinning with a test already lives in
 // screenFor, not here. Neither the "shell" nor the "shell-offline" branch
 // touches IndexedDB.
-// A 401 mid-use (the session dying while the shell is open) is the other
-// half of the brief's "return to login" requirement; there is still no such
-// call in main.js to wire it to. Task 14 (Habits) checked this directly:
-// client/core/store.js is local-only IndexedDB, never fetch, and the Habits
-// card's interface doesn't consume client/core/sync.js -- so this task adds
-// no authenticated call site either. The first one lands whenever
-// client/core/sync.js's push()/pull() actually get wired into boot() (not
-// yet scheduled to a specific task as of Task 14); that call site should
-// route a 401 back through mountLoginScreen() the same way.
+//
+// The 401 mid-use case (the session dying while the shell is open) that the
+// comment here used to flag as still-unwired is what this task (15A) adds:
+// enterShell()'s "shell" branch is the first authenticated call site in
+// main.js, and wireSync()'s guardedFetch is what routes a 401 back through
+// mountLoginScreen() -- see startSyncing() and wireSync() above.
 async function boot() {
   const screen = screenFor(await checkSession(fetch));
   if (screen === "login") {
     mountLoginScreen();
     return;
   }
-  mountShell(screen === "shell-offline");
+  enterShell(screen === "shell-offline");
 }
 
-boot();
+// See the guard on `root` above: importing this module (as
+// tests/client/boot-sync.test.js does, for syncStatusLabel/startSyncing)
+// must not also run the real app -- boot() calls checkSession(fetch), which
+// would fire a real, unhandled-rejection-prone network call against a
+// relative URL with no page to mount into.
+if (typeof document !== "undefined") {
+  boot();
+}
