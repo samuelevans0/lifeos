@@ -1654,3 +1654,5 @@ decision, the other a sharper consequence of it the reviewer found.
   `taskkill /F /T` on the top-level `npx` PID cleared the whole tree in one
   pass. Confirmed empty via `Get-Process workerd` and
   `Get-NetTCPConnection -LocalPort 8787` afterward.
+- Commit: `3c375ff` (make all six repeat kinds reachable and stop editing
+  from dropping them)
