@@ -2248,3 +2248,5 @@ gates for free.
   fix (no regressions; the fixes touch no code path any existing test
   exercises).
 - Build: `npm run build` succeeds.
+- Commit: `78f6eaf` (release the Escape listener on Settings close, dedupe
+  TIME_RE)
