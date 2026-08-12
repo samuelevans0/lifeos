@@ -2250,3 +2250,152 @@ gates for free.
 - Build: `npm run build` succeeds.
 - Commit: `78f6eaf` (release the Escape listener on Settings close, dedupe
   TIME_RE)
+
+## Task 17: Backup export and import
+
+- `client/ui/backup.js` -- the owner's escape hatch: "back up and import ALL
+  DATA" was one of his original requirements, and the only feature in this
+  build whose failure mode is losing everything he has. No API route -- both
+  directions run in the browser against IndexedDB, which already holds the
+  complete dataset (Task 9's store).
+- Three pure/async exports, all DOM-free:
+  - `exportBackup(store)` -- reads every known record type (`task`,
+    `project`, `habit`, `habit_entry`, `habit_pause`, `settings` -- store.js's
+    `list(type)` interface has no "every type" method, so this is an
+    explicit, documented constant `BACKUP_TYPES`; a future new record type
+    must be added to it or it silently falls outside both export and
+    replace-mode's wipe) and returns a pretty-printed JSON string:
+    `{ format: "samuelos-backup", version: 1, exportedAt, records: [...] }`.
+  - `parseBackup(text)` -- validates the WHOLE file (JSON syntax, `format`,
+    `version` -- rejects a future one -- and every record's shape:
+    id/type/updated_at/device_id/deleted/body) before returning anything.
+    Never touches a store; doesn't even receive one. This is what makes
+    "validate before writing" true by construction rather than by
+    convention: there is no code path from a bad file to a store write,
+    because `importBackup` only ever runs on an object this function already
+    accepted whole.
+  - `importBackup(store, parsed, { mode })` -- two-phase. Phase 1 (read-only)
+    classifies every file record against what's currently stored via
+    `incomingWins` (`shared/merge.js`, imported not reimplemented -- the same
+    rule `sync.js` and the server use) into `added` (no local record),
+    `newer` (the file's copy wins the LWW comparison, gets applied), or
+    `unchanged` (local wins, kept as-is). Phase 2 commits: `applyRemote` for
+    everything in the apply set, plus (`replace` mode only) `store.remove()`
+    for every locally-known id the file doesn't mention at all. Returns
+    `{ unchanged, added, newer }`.
+  - **Design decision the brief left open, made explicitly and documented
+    inline (`planImport`'s comment) in case a reviewer reads it differently**:
+    both modes use the SAME `incomingWins` comparison for same-id conflicts --
+    the only behavioral difference between `replace` and `merge` is the
+    wipe-absent-records step. A `replace` restore can never silently regress
+    an edit made locally after the backup was taken just because the owner
+    picked the more destructive-sounding mode; "replace" means "the file
+    becomes the whole truth, and anything not in it is gone," not "ignore
+    recency." The brief's own pairing (`replace` wipes absent records;
+    `merge` keeps a local record newer than the file's) names exactly one
+    distinguishing behavior per mode, which is what this reading is built on.
+  - `previewImport(store, parsed, { mode })` -- one addition beyond the
+    brief's three named functions, sharing `planImport` with `importBackup`
+    so the counts are guaranteed identical between the two. This is what
+    makes rule 3's "report counts before committing" real rather than
+    aspirational: the DOM layer calls this first (no write), shows the
+    summary, and only a separate "Confirm" click calls `importBackup`.
+  - `UNENCRYPTED_NOTICE` -- exported string constant, used both by the DOM
+    section and asserted directly in the test. Spec 8 dropped end-to-end
+    encryption; the copy says "This file is not encrypted" in those words.
+- `buildBackupSection(store)` -- the DOM half, filling in the mount point
+  Task 16 reserved (`dataset.section = "backup"`, moved here from
+  `settings.js`). Export is a button that builds the JSON, wraps it in a
+  `Blob`, and triggers a download via a detached `<a download>` (no runtime
+  dependency). Import is a file input + replace/merge radios (merge default)
+  + "Review import" (parses, previews, shows "N to add, N to update, N
+  unchanged", enables Confirm) + "Confirm import" (disabled until a preview
+  has run; commits, then re-disables). No `innerHTML`, no inline
+  `style="..."` or `on*=""` attributes -- every handler via
+  `addEventListener`, every label via `textContent`, same discipline as the
+  rest of `client/ui/`. Not unit-tested: this codebase's established pattern
+  (no jsdom, Task 13 onward) verifies DOM-heavy view code by screenshot/
+  manual pass instead, which is how this file's UI half was actually
+  verified (below).
+- `client/ui/settings.js`: removed its own Task 16 placeholder
+  `buildBackupSection()` (the "coming in a later update" stub) and the
+  section it built; imports `buildBackupSection` from `./backup.js` and calls
+  it with `store` in the body's section list. The `dataset.section =
+  "backup"` mount point moved into backup.js's own version of the section.
+- Tests (RED then GREEN): `tests/client/backup.test.js`, 10 cases -- the
+  brief's nine plus one addition.
+  - Round trip (1): export, wipe the store (`idb.clear`), import in
+    `replace` mode, both a task and a project round-trip with identical
+    bodies; asserts `{ unchanged: 0, added: 2, newer: 0 }`.
+  - No encryption (1): a task with a distinctive title is asserted present
+    verbatim in the exported JSON string, AND `UNENCRYPTED_NOTICE` is
+    asserted to contain "not encrypted" (case-insensitive) -- both halves of
+    the brief's single bullet.
+  - Replace mode (1): a task created locally after the export (absent from
+    the file) is gone after a replace import; the two records that were in
+    the file are untouched.
+  - Merge mode (3): keeps a local record edited after the export (LWW, same
+    rule as sync) -- asserted both on body and that `updated_at` grew past
+    the exported value; accurate `unchanged`/`added`/`newer` counts across a
+    3-record hand-built file exercising all three buckets at once, with the
+    resulting store state asserted for each; the addition -- `previewImport`
+    reports counts identical to what `importBackup` then actually returns,
+    and is proven to write nothing first (checked against the raw store
+    before the commit call runs).
+  - Malformed files, rejected atomically (3): a truncated file (the real
+    exported JSON cut in half, landing inside the `records` array) throws
+    from `parseBackup`, and the store -- three pre-seeded records across two
+    types -- is asserted byte-for-byte untouched afterward; a `version: 2`
+    file (this build only understands version 1) throws, store untouched; a
+    `format: "some-other-app-backup"` file throws, store untouched.
+  - Habit history (1): `habit` + two `habit_entry` rows + one `habit_pause`
+    row survive a full wipe-and-restore with bodies asserted `toEqual` the
+    originals, plus list-length checks on both `habit_entry` and
+    `habit_pause` -- this is rule 4's namesake risk (the streak number
+    surviving with its evidence gone).
+  - `npx vitest run --project client backup` -- 10 passed. Confirmed RED
+    first (`Cannot find module '../../client/ui/backup.js'`), then GREEN
+    after implementation.
+- Full suite: `npx vitest run` -- 275 passed (265 prior + 10 new; no
+  regressions).
+- Build: `npm run build` succeeds; `public/app.js` grew from 84.4kb (Task 16)
+  to 94.9kb.
+- Manual verification (Claude Browser, against `npx wrangler dev --port
+  8787`, reusing an already-authenticated session from an earlier task):
+  opened Settings, confirmed the Backup section renders with the exact
+  notice text, correct button classes (`settings-submit`/`settings-action`/
+  `settings-danger`), Confirm disabled at rest, merge radio checked by
+  default, zero `[style]` attributes and zero `on*` attribute nodes anywhere
+  in the section's subtree. Exercised the real flow end to end from the
+  page's own script context (not a synthetic call into the module): clicked
+  Export -- status turned "Backup downloaded." (success class), no console
+  errors; built a one-record backup `File` via `DataTransfer`, assigned it to
+  the file input, clicked Review -- summary read "1 to add, 0 to update, 0
+  unchanged.", Confirm enabled, and the record was confirmed ABSENT from the
+  live IndexedDB at that point (proving preview genuinely hadn't written
+  anything); clicked Confirm -- status read "Import complete -- 1 to add, 0
+  to update, 0 unchanged.", Confirm re-disabled, and the record now existed
+  in IndexedDB with the exact body sent. No console errors at any point. The
+  synthetic test record was deleted from the local dev database afterward so
+  it doesn't linger as fake seed data.
+- Process hygiene: `wrangler dev` was started via the Bash tool's background
+  mode; stopped via `taskkill /F /T` on the top-level `npx` PID (the same
+  Windows quirk Task 15A/16 documented -- a plain `Stop-Process` on
+  `workerd`/`wrangler` leaves respawned `workerd.exe` behind), confirmed
+  empty afterward with `Get-Process wrangler,workerd`.
+- **Scope, deliberately left alone**: the fixed `BACKUP_TYPES` list (`task`,
+  `project`, `habit`, `habit_entry`, `habit_pause`, `settings`) is the
+  complete set of types any code in this build currently writes to the store
+  (verified by grepping every `store.put(`/`store.list(` call site) -- see
+  the note above about a future type needing a one-line addition. Not
+  exercised: what happens if IndexedDB itself throws mid-`importBackup` (e.g.
+  quota exceeded, the tab is killed). `parseBackup`'s whole-file validation
+  guarantees nothing UNVALIDATED is ever written, but `importBackup`'s own
+  multi-record apply loop is not wrapped in a single IndexedDB transaction --
+  store.js's public interface doesn't expose one spanning multiple
+  `put`/`remove` calls, and Task 9 already documents each call opening its
+  own transaction -- so a browser crash between individual writes could in
+  principle leave a partial commit. This is the same boundary every other
+  multi-record write in this codebase already has (`applyRemote`'s own loop,
+  `clearOutbox`'s own loop); Task 17 does not attempt to add cross-call
+  atomicity nothing else in the app has either.

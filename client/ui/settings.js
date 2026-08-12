@@ -27,6 +27,7 @@
 // via textContent), no inline style="..." (CSSOM/classes only, and this
 // file uses classes exclusively), every handler wired with addEventListener.
 import { createHabitsModel } from "./habits.js";
+import { buildBackupSection } from "./backup.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
 import { isValidTime } from "../../shared/time.js";
@@ -446,23 +447,10 @@ function buildHabitPausesSection(store) {
 }
 
 // ---------------------------------------------------------------------------
-// Backup export/import -- MOUNT POINT ONLY. Task 17 builds exportBackup/
-// parseBackup/importBackup (client/ui/backup.js) and fills this section in;
-// this task deliberately stops at reserving the spot, per the brief's scope
-// note.
+// Backup export/import -- Task 17. buildBackupSection (client/ui/backup.js)
+// owns the whole section, including the `dataset.section = "backup"` mount
+// point this file originally reserved; settings.js only wires it in.
 // ---------------------------------------------------------------------------
-
-function buildBackupSection() {
-  const wrap = section("Backup");
-  wrap.dataset.section = "backup";
-
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = "Export and import are coming in a later update. Backups are not encrypted -- where you store the file will matter.";
-  wrap.append(hint);
-
-  return wrap;
-}
 
 // ---------------------------------------------------------------------------
 // Active sessions + sign out everywhere
@@ -640,7 +628,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
       buildDebriefSection(fetchImpl, store, debriefInitial),
       buildDayBoundarySection(store, localSettings),
       buildHabitPausesSection(store),
-      buildBackupSection(),
+      buildBackupSection(store),
       buildSessionsSection(fetchImpl),
     );
   })();
