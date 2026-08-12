@@ -1513,3 +1513,144 @@
   `Get-NetTCPConnection -LocalPort 8787`, both empty afterward.
 - Commit: `cf66932` (tasks card with five sections, repeats and project
   labels)
+
+### Review fix
+
+Two Important findings, one disclosed at submission with a stated scope
+decision, the other a sharper consequence of it the reviewer found.
+
+- **Only four of spec §3.3's six repeat kinds were reachable from the
+  editor's picker** (Important) -- `REPEAT_KINDS` offered `days`/`weeks`/
+  `monthlyDate`/`yearly`; `weekdays` and `monthlyNth` were missing. The
+  original submission's stated reasoning ("the brief's field list didn't
+  call for the extra parameters") was the wrong authority to defer to --
+  spec §3.3 line 327 enumerates the vocabulary explicitly ("every N days,
+  specific weekdays, every N weeks, monthly on a date, monthly on the nth
+  weekday, yearly"), and the task instructions are explicit that the spec
+  governs where the brief's condensation and the spec diverge. The cost of
+  leaving it: `repeat.js` (Task 3) implements all six, including a
+  `monthlyNth` search that took two review-fix rounds to get right (one of
+  them a regression where a search-bound change would have made a
+  once-yearly "5th Tuesday" rule silently stop repeating forever) -- all of
+  that work was unreachable from the product. The owner runs a cubing club
+  that meets on a recurring weekday (a real "2nd Tuesday of the month"
+  case), which is what made this concrete rather than academic.
+- **Editing an existing `weekdays`/`monthlyNth` task silently destroyed its
+  repeat rule** (Important, the sharper consequence) -- `repeatSelect.value
+  = initial.repeat?.kind` had no matching `<option>` for either kind, so
+  the select resolved to `""` (a real DOM behavior: assigning `.value` to
+  an absent option value is a silent no-op, not an error), and the submit
+  handler treated an empty kind as "no repeat." Opening the editor on such
+  a task and hitting Save with zero changes wrote `repeat: null`. Nothing
+  in Phase 1 creates a task of either kind yet, but Task 17 (backup import)
+  and Task 15A (cross-device sync) both land soon and either can introduce
+  one -- silent data destruction on a no-op save is exactly the kind of bug
+  that surfaces months later against a real repeat rule the owner actually
+  relies on.
+- **Fix, contained to `client/ui/tasks.js`'s `buildTaskForm`**:
+  - `REPEAT_KINDS` now lists all six kinds, ordered to match spec §3.3's
+    vocabulary sentence verbatim.
+  - Two new pure, exported functions are the single source of truth for
+    both directions: `repeatFormValues(repeat)` computes the exact field
+    values the form should initialize to from a stored rule;
+    `repeatFromFormValues(values)` computes the exact rule object the
+    submit handler persists from the current field values.
+    `buildTaskForm`'s initialization code and its submit handler call
+    these and nothing else, so the DOM code and the tested code cannot
+    drift apart the way they did before this fix.
+  - New controls: seven weekday checkboxes (`.tasks-add-weekdays` /
+    `.tasks-add-weekday-option`) producing `rule.weekdays: [...]` for
+    `weekdays`; an "Occurrence" select (1st-5th) plus a single "Weekday"
+    select for `monthlyNth` -- deliberately one weekday, not a checkbox
+    group, because `repeat.js:59` only ever reads `weekdays[0]`, and
+    letting a user pick several with the rest silently ignored would be
+    its own small version of the same bug class. Each control group's
+    `hidden` is toggled by `updateRepeatVisibility()`, keyed off the
+    selected kind.
+  - **Bug caught while wiring the new fields, not by a test**: toggling
+    `.hidden` on individual `.tasks-add-field` elements (the new `nField`/
+    `weekdaysField`/`nthField`/`weekdayField` visibility toggling) silently
+    did nothing, because `.tasks-add-field { display: grid }` and the
+    browser's own `[hidden] { display: none }` are equal specificity and
+    author styles win regardless of source order -- the exact bug Task 14
+    hit and fixed for `.habits-add-field`, just not yet fixed for this
+    card's own field class since nothing had toggled an individual
+    `.tasks-add-field` before now (only the outer `.tasks-add-repeat-detail`
+    wrapper, which already had its own override). Added
+    `.tasks-add-field[hidden] { display: none; }`.
+  - `load()` is now wired into the edit flow (`buildRow`'s edit button
+    calls `model.load()` + `model.projects()` and looks up the task by id
+    from the fresh list, rather than reusing the closed-over `task` from
+    the last `refresh()`) so its comment's claim -- "the view uses this to
+    look up a task's current fields when opening the editor" -- is now
+    literally true rather than aspirational. Kept rather than deleted: the
+    brief's interface list names `load()` as part of what
+    `createTasksModel` produces, and that's the specification.
+  - `.task-action` (Edit/Delete) grew from `font-size: 0.62rem;
+    padding: 0.2rem 0.45rem` to `font-size: 0.68rem; padding: 0.5rem 0.7rem;
+    min-height: 2.25rem; min-width: 3.5rem` -- a clearer touch target on
+    the card's primary controls, no stated numeric constraint to hit, just
+    made them tappable. Visible in the re-captured screenshot below.
+  - **Deferred, not changed, per explicit instruction**: the two-button
+    (Edit/Delete) row chrome stays as-is. A single overflow control might
+    read calmer on mobile, but that's the owner's call on his own
+    daily-driver interface, being raised with him separately rather than
+    decided here.
+- Tests: `npx vitest run --project client tasks-model` -- 16 passed (10
+  prior + 6 new). Verified load-bearing before trusting them, not just
+  written and left green: reverted `REPEAT_KINDS` to the pre-fix four-kind
+  list and `repeatFromFormValues` to its pre-fix generic-only branch,
+  reran, and confirmed exactly the 4 tests tied to the fix failed for the
+  right reason (`weekdays` round-trip: expected `weekdays:[1,3,5]`, got
+  `n:1` instead; `monthlyNth` weekday-collapse test: expected `[4]`, got
+  `undefined`), the other 12 stayed green, then restored the fix.
+  - "every repeat kind spec §3.3 names is reachable from the picker": a
+    structural guard against this exact regression class recurring --
+    diffs `REPEAT_KINDS`' non-empty values against the spec's six kinds.
+  - "a monthlyNth rule survives populate-then-submit with no changes": the
+    reviewer's specifically requested case -- a `{kind:"monthlyNth", n:1,
+    nth:2, weekdays:[2], anchor:"date"}` rule ("2nd Tuesday") round-trips
+    through `repeatFormValues` then `repeatFromFormValues` unchanged.
+  - "a weekdays rule survives populate-then-submit with no changes": same
+    round trip for `{kind:"weekdays", weekdays:[1,3,5], anchor:"completion"}`.
+  - "a days/weeks/monthlyDate/yearly rule still survives the same round
+    trip": regression guard that the four previously-working kinds didn't
+    break while adding the two new ones.
+  - "monthlyNth's weekday select expresses exactly one weekday, matching
+    repeat.js reading only weekdays[0]": a rule with three weekdays
+    collapses to the first on populate and stays collapsed to one on
+    submit -- no silent multiplication or silent loss.
+  - `load()` (1, beyond the review's ask): confirms it returns the full
+    raw task list including a freshly-added task's title, now that it has
+    a real call site.
+- Full suite: `npx vitest run` -- 229 passed (223 prior + 6 new; no
+  regressions elsewhere).
+- Build: `npm run build` succeeds; `public/app.js` 59.8kb (up from 56.1kb).
+- **Screenshot re-captured** (`docs/screenshots/tasks.png`, 1440x1300 --
+  taller than the original 1440x900 because this capture's seed data adds
+  a 7th task and, at shorter heights, the Projects section's second group
+  scrolled below the fold inside the card's internal scroll, defeating the
+  point of a screenshot meant to prove every section visible): same six
+  tasks as the original capture, plus **Cubing club meetup** (due today,
+  `{kind:"monthlyNth", n:1, nth:2, weekdays:[2], anchor:"date"}` -- "2nd
+  Tuesday of every month") -- the newly-reachable kind this re-capture
+  exists to prove, visible "REPEATS" badge alongside Pay rent's. Due today
+  now shows `(2)`. Verified two ways before saving, not just eyeballed:
+  (1) the same DOM-assertion proof as the original capture, updated --
+  `rowCount: 7`, `repeatBadges: 2`, section headings
+  `["Overdue (1)","Due today (2)","Scheduled today (1)","Scheduled (1)",
+  "Projects (2)"]`; (2) a live end-to-end check of the actual bug this
+  fix closes -- the seed script clicked "Edit" on Cubing club meetup in
+  the real running app and read the opened editor's own DOM back:
+  `repeatKindValue: "monthlyNth"` (pre-fix this would have resolved to
+  `""`, the exact silent-drop the review found) and
+  `repeatKindVisibleOptions` listing all seven picker options including
+  `"monthlyNth"`. The rendered PNG shows both repeat badges, the enlarged
+  Edit/Delete buttons, the "WEBSITE" chip, and both Projects groups ("No
+  project" / "Home") fully visible, not scrolled off.
+- `wrangler dev`/`workerd`: same respawning-child quirk as every prior
+  round -- traced the parent chain (`Get-CimInstance Win32_Process`,
+  `npx` -> `wrangler` bin -> dev-server `node` -> `workerd`) and
+  `taskkill /F /T` on the top-level `npx` PID cleared the whole tree in one
+  pass. Confirmed empty via `Get-Process workerd` and
+  `Get-NetTCPConnection -LocalPort 8787` afterward.

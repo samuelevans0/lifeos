@@ -393,6 +393,14 @@ body {
 .tasks-add-form { display: grid; gap: 0.55rem; margin-top: 0.65rem; }
 
 .tasks-add-field { display: grid; gap: 0.25rem; }
+/* Same author-vs-UA-stylesheet specificity tie Task 14 hit for
+   .habits-add-field: `display: grid` here and the browser's own
+   `[hidden] { display: none }` are equal specificity, and author styles
+   win regardless of source order -- without this override, toggling the
+   `hidden` property on a field (as the repeat-kind picker below now does
+   per-field) would silently do nothing. */
+.tasks-add-field[hidden] { display: none; }
+.tasks-add-field-wide { grid-column: 1 / -1; }
 
 .tasks-add-label {
   font-family: var(--mono);
@@ -423,6 +431,23 @@ body {
   gap: 0.55rem;
 }
 .tasks-add-repeat-detail[hidden] { display: none; }
+
+.tasks-add-weekdays { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+.tasks-add-weekday-option {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  padding: 0.4rem 0.55rem;
+  cursor: pointer;
+}
+.tasks-add-weekday-option input { accent-color: var(--accent); }
 
 .tasks-add-actions { display: flex; gap: 0.5rem; margin-top: 0.15rem; }
 
@@ -534,10 +559,12 @@ body {
   color: var(--dim);
   border-radius: 0.3rem;
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  padding: 0.2rem 0.45rem;
+  padding: 0.5rem 0.7rem;
+  min-height: 2.25rem;
+  min-width: 3.5rem;
   cursor: pointer;
 }
 .task-action:hover { border-color: var(--accent); color: var(--ink); }

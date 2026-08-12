@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createTasksModel } from "../../client/ui/tasks.js";
+import { createTasksModel, repeatFormValues, repeatFromFormValues, REPEAT_KINDS } from "../../client/ui/tasks.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {
@@ -153,5 +153,69 @@ describe("projects as labels", () => {
 
     const projects = await model.projects();
     expect(projects.find((p) => p.id === projectId)).toBeUndefined(); // the project itself is gone
+  });
+});
+
+// Beyond the brief's ten -- review round 1 findings. (1) Only four of the
+// six spec-§3.3 repeat kinds were reachable from the editor's picker; two
+// fix rounds' worth of monthlyNth work in repeat.js was unreachable from
+// the product. (2) A sharper consequence the reviewer found: because the
+// picker had no <option> for "weekdays"/"monthlyNth", opening the editor
+// on a task of either kind and hitting Save with no changes silently wrote
+// `repeat: null` -- `select.value = <value with no matching option>`
+// resolves to "", and the submit handler treated empty as "no repeat".
+// These tests pin the fix at the same pure-function boundary buildTaskForm
+// itself now uses for both initializing and serializing the repeat
+// controls (repeatFormValues/repeatFromFormValues, client/ui/tasks.js),
+// so the round trip is provable without a live DOM (this codebase
+// deliberately has no jsdom -- Task 13's documented decision).
+describe("repeat form round-trip (review fix: editing must not silently drop weekdays/monthlyNth rules)", () => {
+  it("every repeat kind spec §3.3 names is reachable from the picker", () => {
+    // The exact regression class the review found: a kind implemented by
+    // repeat.js but missing from REPEAT_KINDS is unreachable from the
+    // product with nothing in the suite catching it.
+    const specKinds = ["days", "weekdays", "weeks", "monthlyDate", "monthlyNth", "yearly"];
+    const pickerKinds = REPEAT_KINDS.map((k) => k.value).filter(Boolean);
+    expect(pickerKinds.sort()).toEqual([...specKinds].sort());
+  });
+
+  it("a monthlyNth rule survives populate-then-submit with no changes", () => {
+    const rule = { kind: "monthlyNth", n: 1, nth: 2, weekdays: [2], anchor: "date" }; // "2nd Tuesday"
+    const values = repeatFormValues(rule); // what buildTaskForm would set the controls to
+    expect(repeatFromFormValues(values)).toEqual(rule); // what submitting unchanged would write back
+  });
+
+  it("a weekdays rule survives populate-then-submit with no changes", () => {
+    const rule = { kind: "weekdays", weekdays: [1, 3, 5], anchor: "completion" };
+    const values = repeatFormValues(rule);
+    expect(repeatFromFormValues(values)).toEqual(rule);
+  });
+
+  it("a days/weeks/monthlyDate/yearly rule still survives the same round trip", () => {
+    const rule = { kind: "monthlyDate", n: 1, anchor: "date" };
+    const values = repeatFormValues(rule);
+    expect(repeatFromFormValues(values)).toEqual(rule);
+  });
+
+  it("monthlyNth's weekday select expresses exactly one weekday, matching repeat.js reading only weekdays[0]", () => {
+    // If a task somehow arrived with more than one weekday (shouldn't
+    // happen via this editor, but a malformed/legacy row could), populating
+    // the form must not silently multiply or lose data -- it collapses to
+    // the one repeat.js will actually read.
+    const rule = { kind: "monthlyNth", n: 1, nth: 1, weekdays: [4, 0, 2], anchor: "date" };
+    const values = repeatFormValues(rule);
+    expect(values.weekday).toBe(4);
+    expect(repeatFromFormValues(values).weekdays).toEqual([4]);
+  });
+});
+
+describe("load()", () => {
+  it("returns the full raw task list -- the editor's source for a task's current fields when opening it for edit", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ title: "Draft the newsletter", due: "2026-08-15" });
+
+    const tasks = await model.load();
+
+    expect(tasks.find((t) => t.id === id)?.title).toBe("Draft the newsletter");
   });
 });

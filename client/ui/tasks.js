@@ -157,13 +157,66 @@ function currentToday(now = new Date()) {
   return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
 }
 
-const REPEAT_KINDS = [
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const NTH_LABELS = ["1st", "2nd", "3rd", "4th", "5th"];
+
+// Order matches spec §3.3's vocabulary list verbatim: "every N days,
+// specific weekdays, every N weeks, monthly on a date, monthly on the nth
+// weekday, yearly." All six must be reachable from this picker --
+// repeat.js (Task 3) implements all six, including the two-fix-round
+// monthlyNth search, and none of that may be silently unreachable from the
+// product. (Review finding: this list previously had only four -- weekdays
+// and monthlyNth were missing, which also meant editing an existing task
+// of either kind silently dropped its repeat rule on save, since the
+// picker had no matching <option> to select. See repeatFormValues/
+// repeatFromFormValues below.)
+export const REPEAT_KINDS = [
   { value: "", label: "Does not repeat" },
   { value: "days", label: "Every N days" },
+  { value: "weekdays", label: "Specific weekdays" },
   { value: "weeks", label: "Every N weeks" },
   { value: "monthlyDate", label: "Monthly (same date)" },
+  { value: "monthlyNth", label: "Monthly (nth weekday)" },
   { value: "yearly", label: "Yearly" },
 ];
+
+// Pure, exported so the "populate an existing repeat rule into the editor,
+// then submit with no changes, and get the identical rule back" invariant
+// is pinned directly by tests/client/tasks-model.test.js without needing a
+// live DOM (this codebase deliberately has no jsdom -- Task 13). Both
+// buildTaskForm's field initialization and its submit handler call these
+// two functions and nothing else, so the DOM code and the tested code can
+// never drift apart the way they did before this fix.
+export function repeatFormValues(repeat) {
+  const weekdays = Array.isArray(repeat?.weekdays) ? repeat.weekdays.map(Number) : [];
+  return {
+    kind: repeat?.kind || "",
+    n: repeat?.n || 1,
+    anchor: repeat?.anchor === "completion" ? "completion" : "date",
+    weekdays,
+    nth: repeat?.nth || 1,
+    // repeat.js's monthlyNth only ever reads weekdays[0] (client/core/
+    // repeat.js:59) -- the UI expresses "one weekday" with a single
+    // select rather than letting a user pick several and have the rest
+    // silently ignored.
+    weekday: weekdays.length > 0 ? weekdays[0] : 0,
+  };
+}
+
+export function repeatFromFormValues(values) {
+  if (!values.kind) return null;
+  const n = Math.max(1, Math.trunc(Number(values.n)) || 1);
+  const anchor = values.anchor === "completion" ? "completion" : "date";
+  if (values.kind === "weekdays") {
+    const weekdays = [...new Set((values.weekdays || []).map(Number))].sort((a, b) => a - b);
+    return { kind: "weekdays", weekdays, anchor };
+  }
+  if (values.kind === "monthlyNth") {
+    const nth = Math.max(1, Math.trunc(Number(values.nth)) || 1);
+    return { kind: "monthlyNth", n, nth, weekdays: [Number(values.weekday) || 0], anchor };
+  }
+  return { kind: values.kind, n, anchor };
+}
 
 function fieldWrap(labelText) {
   const wrap = document.createElement("div");
@@ -214,12 +267,10 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
     option.textContent = opt.label;
     repeatSelect.append(option);
   }
-  repeatSelect.value = initial.repeat?.kind || "";
   repeatField.append(repeatSelect);
 
   const repeatDetail = document.createElement("div");
   repeatDetail.className = "tasks-add-repeat-detail";
-  repeatDetail.hidden = !initial.repeat;
 
   const nField = fieldWrap("Every");
   const nInput = document.createElement("input");
@@ -227,8 +278,47 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
   nInput.className = "tasks-add-input";
   nInput.min = "1";
   nInput.step = "1";
-  nInput.value = String(initial.repeat?.n || 1);
   nField.append(nInput);
+
+  const weekdaysField = fieldWrap("Days of week");
+  weekdaysField.classList.add("tasks-add-field-wide");
+  const weekdaysWrap = document.createElement("div");
+  weekdaysWrap.className = "tasks-add-weekdays";
+  const weekdayCheckboxes = WEEKDAY_LABELS.map((label, index) => {
+    const option = document.createElement("label");
+    option.className = "tasks-add-weekday-option";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.value = String(index);
+    const text = document.createElement("span");
+    text.textContent = label;
+    option.append(checkbox, text);
+    weekdaysWrap.append(option);
+    return checkbox;
+  });
+  weekdaysField.append(weekdaysWrap);
+
+  const nthField = fieldWrap("Occurrence");
+  const nthSelect = document.createElement("select");
+  nthSelect.className = "tasks-add-select";
+  NTH_LABELS.forEach((label, index) => {
+    const option = document.createElement("option");
+    option.value = String(index + 1);
+    option.textContent = label;
+    nthSelect.append(option);
+  });
+  nthField.append(nthSelect);
+
+  const weekdayField = fieldWrap("Weekday");
+  const weekdaySelect = document.createElement("select");
+  weekdaySelect.className = "tasks-add-select";
+  WEEKDAY_LABELS.forEach((label, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = label;
+    weekdaySelect.append(option);
+  });
+  weekdayField.append(weekdaySelect);
 
   const anchorField = fieldWrap("Anchor");
   const anchorSelect = document.createElement("select");
@@ -240,14 +330,35 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
   completionOpt.value = "completion";
   completionOpt.textContent = "From completion day";
   anchorSelect.append(dateOpt, completionOpt);
-  anchorSelect.value = initial.repeat?.anchor === "completion" ? "completion" : "date";
   anchorField.append(anchorSelect);
 
-  repeatDetail.append(nField, anchorField);
+  repeatDetail.append(nField, weekdaysField, nthField, weekdayField, anchorField);
 
-  repeatSelect.addEventListener("change", () => {
-    repeatDetail.hidden = !repeatSelect.value;
-  });
+  // Both initialization (here) and serialization (the submit handler
+  // below) go through repeatFormValues()/repeatFromFormValues() -- the
+  // same pure functions the round-trip regression test calls directly.
+  function applyRepeatValues(values) {
+    repeatSelect.value = values.kind;
+    nInput.value = String(values.n);
+    anchorSelect.value = values.anchor;
+    nthSelect.value = String(values.nth);
+    weekdaySelect.value = String(values.weekday);
+    for (const checkbox of weekdayCheckboxes) {
+      checkbox.checked = values.weekdays.includes(Number(checkbox.value));
+    }
+  }
+  applyRepeatValues(repeatFormValues(initial.repeat));
+
+  function updateRepeatVisibility() {
+    const kind = repeatSelect.value;
+    repeatDetail.hidden = !kind;
+    nField.hidden = !kind || kind === "weekdays";
+    weekdaysField.hidden = kind !== "weekdays";
+    nthField.hidden = kind !== "monthlyNth";
+    weekdayField.hidden = kind !== "monthlyNth";
+  }
+  updateRepeatVisibility();
+  repeatSelect.addEventListener("change", updateRepeatVisibility);
 
   const projectField = fieldWrap("Project");
   const projectSelect = document.createElement("select");
@@ -320,13 +431,14 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
       const newProjectName = newProjectInput.value.trim();
       if (newProjectName) projectId = await model.addProject(newProjectName);
 
-      const repeat = repeatSelect.value
-        ? {
-            kind: repeatSelect.value,
-            n: Math.max(1, Math.trunc(Number(nInput.value)) || 1),
-            anchor: anchorSelect.value === "completion" ? "completion" : "date",
-          }
-        : null;
+      const repeat = repeatFromFormValues({
+        kind: repeatSelect.value,
+        n: nInput.value,
+        anchor: anchorSelect.value,
+        weekdays: weekdayCheckboxes.filter((cb) => cb.checked).map((cb) => cb.value),
+        nth: nthSelect.value,
+        weekday: weekdaySelect.value,
+      });
 
       await onDone({
         title,
@@ -457,11 +569,17 @@ function buildRow(task, ctx) {
     editButton.className = "task-action";
     editButton.textContent = "Edit";
     editButton.addEventListener("click", async () => {
-      const projects = await model.projects();
+      // Re-read the task's current fields via load() rather than reusing
+      // the closed-over `task` from the last refresh() -- the row's own
+      // in-memory copy could be one edit stale if another change landed
+      // between paints (e.g. a sync pull). This is load()'s one call site;
+      // see its comment on the model.
+      const [tasks, projects] = await Promise.all([model.load(), model.projects()]);
+      const current = tasks.find((t) => t.id === task.id) || task;
       row.textContent = "";
       const { form, titleInput } = buildTaskForm({
         model,
-        initial: task,
+        initial: current,
         projects,
         submitLabel: "Save",
         onCancel: () => renderContent(),
