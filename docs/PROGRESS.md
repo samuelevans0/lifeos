@@ -1326,3 +1326,5 @@
   two rounds of `taskkill /F /T` (same respawning-child quirk as the
   original task and as Task 13) -- confirmed clear via `netstat -ano`
   afterward, no `workerd.exe` remaining.
+- Commit: `782d71a` (grid classifies isComplete before isPaused so a pause
+  never masks a completed day)
