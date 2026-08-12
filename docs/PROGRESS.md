@@ -1249,3 +1249,5 @@
   parent still listening on `8787`; second pass against those specific PIDs
   cleared it. Confirmed empty via `netstat -ano` afterward, no
   `workerd.exe` process remaining.
+- Commit: `b97dea1` (habits card with streaks, quantities, pauses and
+  reordering)
