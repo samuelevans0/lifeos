@@ -1511,3 +1511,5 @@
   `taskkill /F /T` on the top-level `npx` PID took the whole tree down in
   one pass. Confirmed clear via `Get-Process workerd` and
   `Get-NetTCPConnection -LocalPort 8787`, both empty afterward.
+- Commit: `cf66932` (tasks card with five sections, repeats and project
+  labels)
