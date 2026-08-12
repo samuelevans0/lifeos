@@ -1780,3 +1780,5 @@ saving it with **zero** days checked.
   screenshot capture already committed under round 1, once for this
   round's live verification). Confirmed empty via `Get-Process workerd`
   and `Get-NetTCPConnection -LocalPort 8787` after each.
+- Commit: `03901cc` (block saving a weekdays repeat rule with no day
+  selected)
