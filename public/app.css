@@ -449,6 +449,14 @@ body {
 }
 .tasks-add-weekday-option input { accent-color: var(--accent); }
 
+.tasks-add-error {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--bad);
+  margin-top: 0.35rem;
+}
+.tasks-add-error[hidden] { display: none; }
+
 .tasks-add-actions { display: flex; gap: 0.5rem; margin-top: 0.15rem; }
 
 .tasks-add-submit {

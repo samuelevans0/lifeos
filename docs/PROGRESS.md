@@ -1656,3 +1656,127 @@ decision, the other a sharper consequence of it the reviewer found.
   `Get-NetTCPConnection -LocalPort 8787` afterward.
 - Commit: `3c375ff` (make all six repeat kinds reachable and stop editing
   from dropping them)
+
+### Review fix (round 2)
+
+Round 1 fixed the reachability/silent-drop bugs but introduced one new
+Important gap in the same failure family: the "Specific weekdays" picker
+now existed and worked for a *populated* selection, but nothing stopped
+saving it with **zero** days checked.
+
+- **Finding**: `repeatFromFormValues` built `weekdays` from whatever
+  checkboxes happened to be checked, with no minimum-selection guard, and
+  nothing in `buildTaskForm` validated the group before submit. Picking
+  "Specific weekdays," checking nothing, and saving produced
+  `{ kind: "weekdays", weekdays: [] }`. `repeat.js:47` returns `null` for
+  an empty `weekdays` array, and `completeTask` treats a `null` next
+  occurrence as "complete it, do not reschedule" -- so the *next* time that
+  task was checked off, it would silently stop being a repeating task
+  forever, with no error or warning at either the save or the completion
+  step. Verified this was real, not hypothetical, before fixing: traced
+  the exact call chain (`repeatFromFormValues` → stored `repeat` →
+  `nextOccurrence` → `completeTask`'s `if (!next)` branch) rather than
+  taking the report at face value.
+- **Fix, two layers, matching the instruction's explicit "block, don't
+  default" requirement**:
+  1. `repeatFromFormValues` now throws a new exported `RepeatValidationError`
+     when `kind === "weekdays"` and the resulting array is empty, instead
+     of returning the empty-array shape. A default (e.g. "today's weekday")
+     was explicitly ruled out by the instruction -- it would hand the owner
+     a repeat rule he never specified, a different kind of surprise than
+     the one being fixed.
+  2. `buildTaskForm`'s submit handler now calls `repeatFromFormValues`
+     first, synchronously, **before** any side-effecting work (creating a
+     new project via the "New project" field, or calling `onDone`/
+     `model.add`/`model.update`). Catching `RepeatValidationError` there
+     writes its message into a new `.tasks-add-error` `<p>` next to the
+     weekday checkbox group (`weekdaysError`, hidden by default) and
+     `return`s -- nothing else in the form is touched, cleared, or reset.
+     The error clears itself the moment any checkbox changes or the repeat
+     kind changes away from `weekdays` (`weekdaysWrap`'s own `change`
+     listener; `updateRepeatVisibility`). **Deliberately not a native
+     `required` on any one checkbox** -- a checkbox group's `required` only
+     demands that *that specific* box be checked, which isn't the
+     constraint (any one of the seven satisfies it); the instruction called
+     this out explicitly and it was verified against how HTML's `required`
+     actually behaves on a checkbox before choosing the message-based
+     approach instead.
+  3. **Structural backstop**, independent of the view: `client/ui/tasks.js`
+     adds `assertValidRepeat(repeat)`, called from both `createTasksModel`'s
+     `add(fields)` and `update(id, fields)` (only when `"repeat" in
+     fields`, so a partial update that doesn't touch `repeat` is
+     untouched). It throws the same `RepeatValidationError` for the same
+     empty-`weekdays` shape, so no caller -- the editor, a direct test, a
+     future backup-import or sync-apply path -- can persist it, not just
+     the one the form happens to block. Scoped narrowly to this one shape,
+     not repeat rules generally: it is the one shape that turns into the
+     silent-forever failure via `nextOccurrence` returning `null`; every
+     other kind's `n`/`nth` is already normalized to a safe value at the
+     `repeat.js` engine layer itself.
+- **Checked the same failure class across the other five kinds, as
+  instructed, and found no equivalent gap**: `nth`/`weekday` for
+  `monthlyNth` are native `<select>` elements, which always carry a
+  selected value (the re-reviewer independently confirmed this in round
+  1). For `n` (`days`/`weeks`/`monthlyDate`/`yearly`/`monthlyNth`):
+  `repeatFromFormValues`'s existing `Math.max(1, Math.trunc(Number(values.n))
+  || 1)` already clamps the *persisted* value to `>= 1` for every input
+  tried (`"0"` → `1`, `"-3"` → `1`, `""` → `1`, `"abc"` → `1`, `"3.7"` →
+  `3`) -- verified by hand-tracing each case through the expression, not
+  assumed. `repeat.js:36` normalizes again independently at read time
+  (`Number(rule.n) > 0 ? Number(rule.n) : 1`), so even a value that
+  bypassed the form's own clamp (e.g. a direct `model.add()` call, same
+  hypothetical class as the `weekdays` backstop above) could never crash
+  or silently strand a task the way an empty `weekdays` array does --
+  `nextOccurrence` always returns a real date for these five kinds
+  regardless of what `n` was. There is also no display anywhere in the
+  card that renders a live "every N days" string derived from the input's
+  in-progress value -- the row shows only a static "Repeats" badge, no
+  interval wording -- so there is no place for a mid-typing "0" to appear
+  as a claim about what will actually happen. **No code change made for
+  `n`** across any of the five kinds; this was a check, not a fix, per the
+  instruction's own framing ("say what you found and whether you changed
+  anything").
+- Tests: `npx vitest run --project client tasks-model` -- 18 passed (16
+  prior + 2 new), both requested explicitly by the instruction. Verified
+  load-bearing the same revert-and-confirm way as every fix round in this
+  task: reverted the empty-array throw in `repeatFromFormValues` and
+  emptied out `assertValidRepeat`'s body, reran, confirmed both new tests
+  failed for the right reason (`expected function to throw an error, but
+  it didn't`; `promise resolved "<uuid>" instead of rejecting`), the other
+  16 stayed green, then restored both.
+  - `"repeatFromFormValues throws rather than producing a rule with an
+    empty weekdays array"` -- the reviewer's first requested case, direct
+    against the pure function.
+  - `"no code path through the model can persist { kind: 'weekdays',
+    weekdays: [] }"` -- the reviewer's second requested case, against the
+    model boundary: `model.add()` with the invalid shape rejects and
+    writes nothing (`store.list("task")` stays empty); `model.update()`
+    on an existing, validly-repeating task rejects the same way **and
+    leaves the task's original rule untouched**, not partially applied.
+- Full suite: `npx vitest run` -- 231 passed (229 prior + 2 new; no
+  regressions elsewhere).
+- Build: `npm run build` succeeds; `public/app.js` 60.8kb.
+- **Live verification beyond the unit tests** (scratch Puppeteer script,
+  `scripts/_verify-weekdays-block-tmp.mjs`, deleted after use), against
+  `npx wrangler dev --port 8787`, the real DOM, a real IndexedDB: opened
+  the add-task form, typed "Take out recycling," picked "Specific
+  weekdays," left all seven checkboxes unchecked, submitted. Result:
+  `errorVisible: true`, `errorText: "Pick at least one day of the week."`,
+  `titleValuePreserved: "Take out recycling"`, `formStillOpen: true`, and
+  **zero** task rows in IndexedDB. Then checked one box and resubmitted
+  without retyping anything: the task saved successfully (title appears in
+  the rendered list) and the form closed normally -- confirming the block
+  is not a dead end, just a gate. This is the strongest evidence in this
+  fix round: not a unit test against pure functions, the actual form, in a
+  real browser, against a real store.
+- No screenshot re-capture -- not requested; the committed
+  `docs/screenshots/tasks.png` from round 1 already shows the closed
+  reachability gap and this round changed no rendered task-card content,
+  only the add/edit form's validation behavior.
+- `wrangler dev`/`workerd`: same respawning-child quirk, same fix -- traced
+  the parent chain (`Get-CimInstance Win32_Process`) and `taskkill /F /T`
+  on the top-level `npx` PID cleared the whole tree in one pass each of the
+  two times `wrangler dev` was started this round (once for the earlier
+  screenshot capture already committed under round 1, once for this
+  round's live verification). Confirmed empty via `Get-Process workerd`
+  and `Get-NetTCPConnection -LocalPort 8787` after each.

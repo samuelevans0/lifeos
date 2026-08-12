@@ -29,6 +29,31 @@ function toRecord(row) {
   return { id: row.id, ...row.body };
 }
 
+// Thrown for repeat input that is well-formed enough to reach validation
+// but must never be persisted -- a distinct class from a plain Error so
+// callers (the form's submit handler, tests) can tell "this is a
+// validation failure to show the user" apart from anything unexpected.
+// Defined once, used by both assertValidRepeat (the model's own guard,
+// below) and repeatFromFormValues (the view's guard, further down).
+export class RepeatValidationError extends Error {}
+
+// Structural backstop, independent of the view's own guard
+// (repeatFromFormValues throwing before the form ever calls model.add/
+// update): the model itself refuses to persist a "weekdays" rule with no
+// days selected, so no caller -- the editor, a direct test, a future
+// import/sync path -- can write the one shape that makes a repeating task
+// silently stop repeating forever (see repeatFromFormValues's comment on
+// the same check for the full mechanism). Scoped to exactly this shape,
+// not repeat rules generally: it is the one rule shape that turns into a
+// silent, unrecoverable failure via nextOccurrence returning null: every
+// other kind is normalized to a safe default at the repeat.js engine
+// layer itself (`Number(rule.n) > 0 ? Number(rule.n) : 1`).
+function assertValidRepeat(repeat) {
+  if (repeat && repeat.kind === "weekdays" && (!Array.isArray(repeat.weekdays) || repeat.weekdays.length === 0)) {
+    throw new RepeatValidationError("A weekdays repeat rule needs at least one day selected.");
+  }
+}
+
 // completeTask(store, task, today) -- the one piece of real logic this card
 // has. `task` is a store row ({id, body, ...}), the shape store.get(id)
 // returns, not a flattened record -- kept as a standalone export (not
@@ -78,6 +103,7 @@ export function createTasksModel(store) {
     },
 
     async add(fields) {
+      assertValidRepeat(fields.repeat);
       const id = crypto.randomUUID();
       await store.put("task", id, {
         title: String(fields.title || "").trim(),
@@ -93,6 +119,7 @@ export function createTasksModel(store) {
     },
 
     async update(id, fields) {
+      if ("repeat" in fields) assertValidRepeat(fields.repeat);
       const row = await store.get(id);
       if (!row) return;
       await store.put("task", id, { ...row.body, ...fields });
@@ -209,6 +236,20 @@ export function repeatFromFormValues(values) {
   const anchor = values.anchor === "completion" ? "completion" : "date";
   if (values.kind === "weekdays") {
     const weekdays = [...new Set((values.weekdays || []).map(Number))].sort((a, b) => a - b);
+    // Review round 2 finding: an empty selection is not "no repeat" (that
+    // is kind: "") and must never be silently saved as one either.
+    // repeat.js's nextOccurrence returns null for an empty weekdays array
+    // (client/core/repeat.js:47), and completeTask treats a null next
+    // occurrence as "complete the task, do not reschedule" -- so saving
+    // this shape would make the task silently stop repeating forever the
+    // very next time it's checked off, with no error at either step. The
+    // same failure family as the round-1 fix, one layer deeper. Throwing
+    // here -- rather than defaulting to some day, or to kind: "" -- is
+    // deliberate: a default would hand the owner a repeat rule he never
+    // specified, which is its own kind of surprise.
+    if (weekdays.length === 0) {
+      throw new RepeatValidationError("Pick at least one day of the week.");
+    }
     return { kind: "weekdays", weekdays, anchor };
   }
   if (values.kind === "monthlyNth") {
@@ -296,7 +337,18 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
     weekdaysWrap.append(option);
     return checkbox;
   });
-  weekdaysField.append(weekdaysWrap);
+  // Visible next to the checkbox group, not a native `required` on any one
+  // box -- a checkbox group's `required` only demands that *that specific*
+  // box be checked, which isn't the constraint here (any one of the seven
+  // satisfies it). Hidden by default; shown only when a blocked submit
+  // needs to explain why nothing happened.
+  const weekdaysError = document.createElement("p");
+  weekdaysError.className = "tasks-add-error";
+  weekdaysError.hidden = true;
+  weekdaysWrap.addEventListener("change", () => {
+    weekdaysError.hidden = true;
+  });
+  weekdaysField.append(weekdaysWrap, weekdaysError);
 
   const nthField = fieldWrap("Occurrence");
   const nthSelect = document.createElement("select");
@@ -356,6 +408,7 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
     weekdaysField.hidden = kind !== "weekdays";
     nthField.hidden = kind !== "monthlyNth";
     weekdayField.hidden = kind !== "monthlyNth";
+    weekdaysError.hidden = true; // a stale error from a different kind is never relevant
   }
   updateRepeatVisibility();
   repeatSelect.addEventListener("change", updateRepeatVisibility);
@@ -425,13 +478,15 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
     event.preventDefault();
     const title = titleInput.value.trim();
     if (!title) return;
-    submit.disabled = true;
-    try {
-      let projectId = projectSelect.value || null;
-      const newProjectName = newProjectInput.value.trim();
-      if (newProjectName) projectId = await model.addProject(newProjectName);
 
-      const repeat = repeatFromFormValues({
+    // Validated first, synchronously, before any side-effecting work
+    // (project creation, the actual save) -- a blocked repeat rule must
+    // not still create a new project or touch anything else the user
+    // entered. Nothing in the form is cleared or reset on a block; only
+    // the error message next to the weekday checkboxes changes.
+    let repeat;
+    try {
+      repeat = repeatFromFormValues({
         kind: repeatSelect.value,
         n: nInput.value,
         anchor: anchorSelect.value,
@@ -439,6 +494,18 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
         nth: nthSelect.value,
         weekday: weekdaySelect.value,
       });
+    } catch (err) {
+      if (!(err instanceof RepeatValidationError)) throw err;
+      weekdaysError.textContent = err.message;
+      weekdaysError.hidden = false;
+      return;
+    }
+
+    submit.disabled = true;
+    try {
+      let projectId = projectSelect.value || null;
+      const newProjectName = newProjectInput.value.trim();
+      if (newProjectName) projectId = await model.addProject(newProjectName);
 
       await onDone({
         title,

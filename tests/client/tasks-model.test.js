@@ -8,7 +8,9 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createTasksModel, repeatFormValues, repeatFromFormValues, REPEAT_KINDS } from "../../client/ui/tasks.js";
+import {
+  createTasksModel, repeatFormValues, repeatFromFormValues, REPEAT_KINDS, RepeatValidationError,
+} from "../../client/ui/tasks.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {
@@ -217,5 +219,48 @@ describe("load()", () => {
     const tasks = await model.load();
 
     expect(tasks.find((t) => t.id === id)?.title).toBe("Draft the newsletter");
+  });
+});
+
+// Review round 2 finding: the round-1 fix let a "weekdays" repeat rule with
+// NO day checked reach repeatFromFormValues, which returned
+// {kind:"weekdays", weekdays:[]}. repeat.js's nextOccurrence returns null
+// for an empty weekdays array, and completeTask treats a null next
+// occurrence as "complete the task, don't reschedule" -- so a task saved
+// this way would silently stop repeating forever the first time it's
+// checked off, with nothing telling the owner it happened. Same failure
+// family as round 1's finding 2 (editing silently drops a repeat rule),
+// one layer deeper: this time the picker HAS the right option, but an
+// empty selection within it is just as destructive as no option existing.
+describe("weekdays repeat validation (review fix round 2: an empty selection must never persist)", () => {
+  it("repeatFromFormValues throws rather than producing a rule with an empty weekdays array", () => {
+    expect(() =>
+      repeatFromFormValues({ kind: "weekdays", n: 1, anchor: "date", weekdays: [], nth: 1, weekday: 0 }),
+    ).toThrow(RepeatValidationError);
+  });
+
+  it("no code path through the model can persist { kind: 'weekdays', weekdays: [] }", async () => {
+    const { model, store } = await freshModel();
+
+    // Creating a task with the invalid shape directly (bypassing the
+    // editor entirely, as a future import/sync path or a test might):
+    // rejected, and nothing is written.
+    await expect(
+      model.add({ title: "Take out recycling", repeat: { kind: "weekdays", weekdays: [] } }),
+    ).rejects.toThrow(RepeatValidationError);
+    expect(await store.list("task")).toHaveLength(0);
+
+    // Editing an existing, validly-repeating task INTO the invalid shape
+    // is rejected the same way -- and the task's original rule is left
+    // untouched, not partially overwritten.
+    const id = await model.add({
+      title: "Take out recycling",
+      repeat: { kind: "days", n: 1, anchor: "date" },
+    });
+    await expect(
+      model.update(id, { repeat: { kind: "weekdays", weekdays: [] } }),
+    ).rejects.toThrow(RepeatValidationError);
+    const row = await store.get(id);
+    expect(row.body.repeat).toEqual({ kind: "days", n: 1, anchor: "date" });
   });
 });
