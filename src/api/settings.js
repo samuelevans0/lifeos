@@ -11,8 +11,7 @@
 // reintroduce the per-handler belief that produced the /api/setup hole
 // Task 15B's own review found.
 import { json, readJson, HttpError } from "../lib/http.js";
-
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+import { isValidTime } from "../../shared/time.js";
 
 // Mirrors schema.sql's own column defaults exactly -- GET must answer with
 // these before any POST has ever landed, the same way handleKdf answers
@@ -49,7 +48,7 @@ export async function handleDebriefSettingsGet(request, env) {
 export async function handleDebriefSettingsPost(request, env) {
   const body = await readJson(request);
 
-  if (typeof body.debriefTime !== "string" || !TIME_RE.test(body.debriefTime)) {
+  if (!isValidTime(body.debriefTime)) {
     throw new HttpError(400, "invalid debriefTime");
   }
   if (typeof body.timezone !== "string" || !body.timezone || !isValidTimezone(body.timezone)) {

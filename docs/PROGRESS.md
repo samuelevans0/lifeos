@@ -2197,3 +2197,54 @@ gates for free.
   `Get-Process workerd,wrangler`.
 - Commit: `0f587e0` (settings with password change, debrief schedule and
   sessions)
+
+### Review fixes
+
+- **The Escape listener leaked on every open/close cycle** (Important) --
+  `mountSettings` registered `document.addEventListener("keydown", ...)`
+  fresh on every call but only ever removed it if Escape itself fired.
+  `closeSettings()` in `client/main.js` disposed the overlay by clearing
+  `settingsMount.textContent`, which tears down every listener scoped to a
+  node inside that subtree -- but a `document`-level listener isn't in that
+  subtree and survives. The primary flow (open via the ST tile, close via
+  the Close button or the scrim) accumulated one live handler per cycle for
+  the whole session. Fixed by returning an `unmount()` function from
+  `mountSettings` -- `client/main.js` now stores it (`settingsUnmount`) and
+  calls it before every `settingsMount.textContent = ""`, the same
+  "give the caller something explicit to call" shape the `settingsWired`
+  guard already used for the hashchange listener one function up.
+  `mountSettings` also stopped being an `async function`: every listener
+  (the Escape one included) is now attached SYNCHRONOUSLY before it
+  returns, and network/IndexedDB-backed section content loads afterward
+  through a detached `async` IIFE the caller never awaits -- chosen over
+  keeping it `async` and returning the unmount function as the resolved
+  value, specifically to close the race window where a rapid
+  open-then-close could fire before a still-pending listener registration
+  landed.
+  - Verified live (Claude Browser against `wrangler dev`): monkey-patched
+    `document.addEventListener`/`removeEventListener` to track a running
+    net count of `"keydown"` registrations, then ran 5 open/close cycles
+    via the dock tile and the Close button. Before the fix this would have
+    climbed 1, 2, 3, 4, 5; after the fix every cycle showed `afterOpen: 1,
+    afterClose: 0` -- net count returns to zero every time, no
+    accumulation. Escape itself still closes correctly
+    (`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`
+    confirmed hash clears and the panel unmounts).
+- **`TIME_RE` duplicated between client and server** (minor) -- moved to a
+  new `shared/time.js` (`isValidTime(value)`), the same "one copy, imported
+  by both bundles" pattern `shared/merge.js` already established for
+  `incomingWins`. `src/api/settings.js` and `client/ui/settings.js` both
+  import it now; neither keeps its own copy of the pattern.
+- **Deferred, not changed, per explicit instruction**: the coarse failure
+  boundary where a `debrief-settings` fetch failure blanks the whole
+  overlay including unrelated sections. Logged for the final review, not
+  touched here.
+- Tests: no new test cases -- both fixes are structural/DOM-lifecycle
+  changes to code with no existing automated coverage (this codebase's
+  established pattern for DOM-heavy view files is screenshot/manual
+  verification, not jsdom; see the original Task 16 entry above). Verified
+  by the live listener-count instrumentation described above instead.
+- Full suite: `npx vitest run` -- 265 passed, unchanged from before the
+  fix (no regressions; the fixes touch no code path any existing test
+  exercises).
+- Build: `npm run build` succeeds.

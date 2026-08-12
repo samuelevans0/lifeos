@@ -167,6 +167,15 @@ const DOCK = [
 // dashboard underneath it.
 let settingsMount = null;
 let settingsWired = false;
+// mountSettings() (client/ui/settings.js) returns an unmount() function that
+// releases the one listener a plain `settingsMount.textContent = ""` can't
+// reach -- a document-level Escape handler, not scoped to any node inside
+// settingsMount. Review finding: closeSettings() used to only clear the
+// DOM, so that listener piled up one-per-open/close-cycle for the whole
+// session. Tracked here and invoked before every clear, the same
+// "give the caller something explicit to call" shape settingsWired already
+// uses for the hashchange listener below.
+let settingsUnmount = null;
 
 function ensureSettingsMount() {
   if (!settingsMount) {
@@ -179,12 +188,15 @@ function ensureSettingsMount() {
 function openSettings() {
   const mountEl = ensureSettingsMount();
   getStore()
-    .then((store) => mountSettings(mountEl, { store, fetchImpl: fetch }))
+    .then((store) => {
+      settingsUnmount = mountSettings(mountEl, { store, fetchImpl: fetch });
+    })
     .catch((err) => {
       // Same rejection-handling shape as habitsCard()/tasksCard() above:
       // a failure here must not be a silent no-op with a permanently
       // blank overlay.
       console.error("settings failed to mount:", err);
+      settingsUnmount = null;
       mountEl.textContent = "";
       const message = document.createElement("p");
       message.className = "settings-error";
@@ -194,6 +206,10 @@ function openSettings() {
 }
 
 function closeSettings() {
+  if (settingsUnmount) {
+    settingsUnmount();
+    settingsUnmount = null;
+  }
   if (settingsMount) settingsMount.textContent = "";
 }
 

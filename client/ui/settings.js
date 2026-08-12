@@ -29,13 +29,13 @@
 import { createHabitsModel } from "./habits.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
+import { isValidTime } from "../../shared/time.js";
 
 // Singleton record id, mirroring debrief_state's own `id = 1` singleton
 // shape (schema.sql) -- there is exactly one settings record, so a fixed id
 // beats generating and remembering a UUID for it.
 const SETTINGS_ID = "settings";
 const DAY_BOUNDARY = "00:00";
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function currentToday() {
   return todayCivil(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
@@ -273,7 +273,7 @@ function buildDebriefSection(fetchImpl, store, initial) {
       debriefEnabled: enabledInput.checked,
       timezone: tzInput.value,
     };
-    if (!TIME_RE.test(payload.debriefTime)) {
+    if (!isValidTime(payload.debriefTime)) {
       status.textContent = "Enter a time as HH:MM.";
       return;
     }
@@ -342,7 +342,7 @@ function buildDayBoundarySection(store, initial) {
     event.preventDefault();
     status.className = "settings-error";
     status.textContent = "";
-    if (!TIME_RE.test(boundaryInput.value)) {
+    if (!isValidTime(boundaryInput.value)) {
       status.textContent = "Enter a time as HH:MM.";
       return;
     }
@@ -554,9 +554,26 @@ function buildSessionsSection(fetchImpl) {
 // nowhere else for that chrome to come from. Closing sets location.hash =
 // "" and lets client/main.js's hashchange listener unmount this screen --
 // see that file's syncSettingsWithHash for the other half of the contract.
+//
+// Returns an unmount() function. Every listener attached to a node inside
+// `el` is cleaned up automatically when client/main.js's closeSettings()
+// clears el's content -- but the Escape handler below is registered on
+// `document`, which is never inside that subtree, so it survives a plain
+// `el.textContent = ""` and a fresh one gets added on the next open. Left
+// alone, one accumulates per open/close cycle for the whole session.
+// unmount() is the caller's way to remove exactly that listener; nothing
+// else needs it, since everything else dies with the DOM it's attached to.
+//
+// Deliberately NOT an async function, even though it loads network- and
+// IndexedDB-backed section content: every listener (including the Escape
+// one unmount() releases) is attached SYNCHRONOUSLY before this returns, so
+// the caller has a working unmount() the instant the call returns -- no
+// window where a rapid open-then-close could race a still-pending listener
+// registration. Section content loads afterward through a detached async
+// IIFE the caller never awaits or holds a reference to.
 // ---------------------------------------------------------------------------
 
-export async function mountSettings(el, { store, fetchImpl = fetch }) {
+export function mountSettings(el, { store, fetchImpl = fetch }) {
   el.textContent = "";
 
   const overlay = document.createElement("div");
@@ -591,37 +608,42 @@ export async function mountSettings(el, { store, fetchImpl = fetch }) {
   overlay.addEventListener("click", (event) => {
     if (event.target === overlay) window.location.hash = "";
   });
-  document.addEventListener("keydown", function onKeydown(event) {
+
+  function onKeydown(event) {
     if (event.key !== "Escape") return;
-    document.removeEventListener("keydown", onKeydown);
     window.location.hash = "";
-  });
+  }
+  document.addEventListener("keydown", onKeydown);
 
   el.append(overlay);
 
-  let debriefInitial;
-  let localSettings;
-  try {
-    [debriefInitial, localSettings] = await Promise.all([
-      getDebriefSettings(fetchImpl),
-      readLocalSettings(store),
-    ]);
-  } catch (err) {
-    body.textContent = "";
-    const error = document.createElement("p");
-    error.className = "settings-error";
-    error.textContent = "Couldn't load settings. Reload to try again.";
-    body.append(error);
-    console.error("settings failed to load:", err);
-    return;
-  }
+  (async () => {
+    let debriefInitial;
+    let localSettings;
+    try {
+      [debriefInitial, localSettings] = await Promise.all([
+        getDebriefSettings(fetchImpl),
+        readLocalSettings(store),
+      ]);
+    } catch (err) {
+      body.textContent = "";
+      const error = document.createElement("p");
+      error.className = "settings-error";
+      error.textContent = "Couldn't load settings. Reload to try again.";
+      body.append(error);
+      console.error("settings failed to load:", err);
+      return;
+    }
 
-  body.append(
-    buildPasswordSection(fetchImpl),
-    buildDebriefSection(fetchImpl, store, debriefInitial),
-    buildDayBoundarySection(store, localSettings),
-    buildHabitPausesSection(store),
-    buildBackupSection(),
-    buildSessionsSection(fetchImpl),
-  );
+    body.append(
+      buildPasswordSection(fetchImpl),
+      buildDebriefSection(fetchImpl, store, debriefInitial),
+      buildDayBoundarySection(store, localSettings),
+      buildHabitPausesSection(store),
+      buildBackupSection(),
+      buildSessionsSection(fetchImpl),
+    );
+  })();
+
+  return () => document.removeEventListener("keydown", onKeydown);
 }
