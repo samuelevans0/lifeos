@@ -2399,3 +2399,4 @@ gates for free.
   multi-record write in this codebase already has (`applyRemote`'s own loop,
   `clearOutbox`'s own loop); Task 17 does not attempt to add cross-call
   atomicity nothing else in the app has either.
+- Commit: `373907a` (backup export and replace/merge import)
