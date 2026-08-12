@@ -1927,3 +1927,4 @@ tombstones, the D1 parameter chunking, the rejected-row contract.
   `tests/client/boot-sync.test.js` (new), `scripts/verify-sync.mjs` (new).
   `public/app.css` needed no change (`.offline-banner` reused verbatim, per
   the brief).
+- Commit: `85f0b38` (wire the sync engine into boot with a status indicator)
