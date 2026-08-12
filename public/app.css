@@ -303,6 +303,14 @@ body {
   padding: 1rem 0;
 }
 
+.habits-error {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--bad);
+  text-align: center;
+  padding: 1rem 0;
+}
+
 .habits-add { margin-top: 0.15rem; }
 
 .habits-add-toggle {

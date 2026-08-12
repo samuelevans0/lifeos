@@ -36,8 +36,22 @@ function habitsCard() {
     mount(el) {
       // shell.js calls mount() synchronously and does not await it (same
       // pattern as mountLogin's async mountLoginScreen call below) -- the
-      // card paints itself in as soon as the store/model are ready.
-      getStore().then((store) => mountHabits(el, createHabitsModel(store)));
+      // card paints itself in as soon as the store/model are ready. A
+      // rejection anywhere in this chain (openDb()/deviceId() failing, or
+      // mountHabits itself throwing) would otherwise be a silent unhandled
+      // promise rejection -- the card simply never paints, with nothing
+      // visible to the owner and nothing in the console he'd think to look
+      // at. Caught and surfaced instead (review finding, Task 14 fix round).
+      getStore()
+        .then((store) => mountHabits(el, createHabitsModel(store)))
+        .catch((err) => {
+          console.error("habits card failed to mount:", err);
+          el.textContent = "";
+          const message = document.createElement("p");
+          message.className = "habits-error";
+          message.textContent = "Couldn't load habits. Reload to try again.";
+          el.append(message);
+        });
     },
   };
 }

@@ -11,8 +11,16 @@
 // close to "streak logic" is the 30-day history strip in load(): that calls
 // isComplete/isPaused per (habit, day), the same direct-composition pattern
 // src/debrief.js already uses for "habits left" (Task 11) -- it never
-// touches computeStreaks' walk-back/continuity/createdOn-floor machinery, so
-// it cannot disagree with the trusted streak number, only decorate it.
+// touches computeStreaks' walk-back/continuity/createdOn-floor machinery.
+// It stays unable to disagree with the trusted streak number for one
+// concrete reason, not just by intent: its per-day classification checks
+// isComplete BEFORE isPaused, in the same order streak.js's own per-habit
+// classify closure does (see computeStreaks' walkBack callback) -- a day
+// completed during a pause renders "hit", never "paused". Checking the two
+// in the opposite order was a real bug caught in review: it let a habit
+// completed during a pause show green everywhere else on the card (the
+// streak number, the checkbox) while the grid alone painted that day
+// amber, three parts of one card disagreeing about the same day.
 import { computeStreaks, isComplete, isPaused } from "../core/streak.js";
 import { addDays, compare, todayCivil } from "../core/civil.js";
 
@@ -78,9 +86,16 @@ export function createHabitsModel(store) {
           for (let i = GRID_DAYS - 1; i >= 0; i--) {
             const date = addDays(today, -i);
             let status;
+            // Order matters: isComplete is checked BEFORE isPaused, matching
+            // streak.js's own per-habit classify closure exactly. A habit
+            // completed during a pause still counts (the owner's own rule:
+            // "if the habit completed during the pause, increase the streak
+            // number") and must render "hit", not "paused" -- otherwise the
+            // grid would disagree with the streak number and the checkbox
+            // for the very same day.
             if (compare(date, habit.createdOn) < 0) status = "before";
-            else if (isPaused(pauses, habit.id, date)) status = "paused";
-            else status = isComplete(habit, findEntry(entries, habit.id, date)) ? "hit" : "miss";
+            else if (isComplete(habit, findEntry(entries, habit.id, date))) status = "hit";
+            else status = isPaused(pauses, habit.id, date) ? "paused" : "miss";
             history.push({ date, status });
           }
 

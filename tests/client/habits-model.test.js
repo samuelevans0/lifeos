@@ -164,3 +164,30 @@ describe("archive()", () => {
     expect(row.body.archived).toBe(true);
   });
 });
+
+describe("load(): 30-day history grid", () => {
+  // Review finding: the grid classified paused-before-complete, the
+  // opposite order from streak.js's own per-habit classify closure, so a
+  // habit completed during a pause rendered "paused" (amber) in the grid
+  // while the streak number and the checkbox both correctly counted it as
+  // done -- three parts of the same card disagreeing about the same day.
+  // The owner's own rule for this feature: "if the habit completed during
+  // the pause, then increase the streak number." This pins the grid to
+  // agree with that, matching streak.js's isComplete-before-isPaused order.
+  it("renders a day completed during a pause as 'hit', not 'paused'", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Read", kind: "check" }, "2026-07-01");
+    await model.pause(id, "travel", "2026-08-05");
+    // Completed on a day squarely inside the open-ended pause.
+    await model.toggle(id, "2026-08-07");
+
+    const { habits } = await model.load("2026-08-10");
+    const day = habits[0].history.find((d) => d.date === "2026-08-07");
+    expect(day.status).toBe("hit");
+
+    // A neighboring paused-but-NOT-completed day still renders "paused",
+    // so this isn't just "isPaused is never checked anymore".
+    const neighbor = habits[0].history.find((d) => d.date === "2026-08-06");
+    expect(neighbor.status).toBe("paused");
+  });
+});

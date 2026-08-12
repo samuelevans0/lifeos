@@ -1251,3 +1251,78 @@
   `workerd.exe` process remaining.
 - Commit: `b97dea1` (habits card with streaks, quantities, pauses and
   reordering)
+
+### Review fix
+
+- **The 30-day grid mis-colored a habit completed during a pause**
+  (Important) -- `load()`'s per-day classifier in `client/ui/habits.js`
+  checked `isPaused` before `isComplete`; `client/core/streak.js`'s own
+  per-habit classify closure (`computeStreaks`' `walkBack` callback) checks
+  them in the opposite order, `isComplete` first. Nothing in `buildRow`
+  disables the checkbox or stepper while a habit is paused, so the owner
+  can tick a habit during a pause -- and per his own stated rule for this
+  feature ("if the habit completed during the pause, then increase the
+  streak number"), that's supposed to be a deliberate, rewarded action.
+  With the inverted order, the streak number and the checkbox both
+  correctly counted that day while the grid alone painted it amber
+  ("paused") instead of green ("hit") -- three parts of one card
+  disagreeing about the same day.
+- **Fix**: swapped the two conditions in the history loop so `isComplete`
+  is checked before `isPaused`, matching `streak.js` exactly. Also
+  rewrote the file-header comment, which had claimed the history strip
+  "cannot disagree with the trusted streak number, only decorate it" as
+  if that were true by construction -- it wasn't; this exact bug is proof
+  it wasn't. The comment now names the actual mechanism that makes it
+  true (matching classify order), not just the intent.
+- **Test added**: `tests/client/habits-model.test.js`, `load(): 30-day
+  history grid` -- seeds a habit paused across an open-ended range with
+  one entry completing it on a day inside that range, and asserts that
+  day's `history` status is `"hit"`, plus that a neighboring
+  paused-but-not-completed day still reads `"paused"` (so the fix isn't
+  "stop checking `isPaused` at all"). Verified load-bearing, not
+  tautological: reverted the fix, confirmed the new test failed for the
+  right reason (`expected 'paused' to be 'hit'`) while the other 11 tests
+  stayed green, then restored it.
+- Tests: `npx vitest run --project client habits-model` -- 12 passed (11
+  prior + 1 new).
+- Full suite: `npx vitest run` -- 213 passed (212 prior + 1 new; no
+  regressions elsewhere).
+- **Minor fix**: `client/main.js`'s `getStore().then((store) =>
+  mountHabits(...))` had no `.catch()` -- an `openDb()`/`deviceId()`
+  rejection became a silent unhandled promise rejection: the card simply
+  never painted, nothing visible to the owner, nothing in the console he'd
+  think to check. Added a `.catch()` covering the whole chain (store
+  construction and `mountHabits` itself) that logs to console and renders
+  a visible `.habits-error` message ("Couldn't load habits. Reload to try
+  again.") in the card body. New `.habits-error` rule in `public/app.css`,
+  matching `.habits-empty`'s styling with `--bad` in place of `--dim`.
+- Build: `npm run build` succeeds; `public/app.js` ~35.5kb (negligible
+  change from the fix).
+- **Screenshot re-captured** (`docs/screenshots/habits.png`): same three
+  habits and dates as before, plus one deliberate addition -- Read (the
+  paused habit) now has a completion logged on day -3, squarely inside its
+  6-day-and-counting "travel" pause. That changes Read's own streak from
+  **7 to 8** (the mid-pause completion counts, exactly the owner's stated
+  rule), while **overall stays 8** (a paused habit is excluded from the
+  "every habit" requirement regardless of whether it's completed that day
+  -- `streak.js`'s overall closure filters paused habits out of `required`
+  entirely, so completing one doesn't change whether it filters in; only
+  the per-habit walk cares). Verified programmatically before saving:
+  `page.evaluate` read the actual CSS class of the day -3 grid cell
+  (`habit-cell-hit`) and a neighboring paused-but-not-completed day
+  (`habit-cell-paused`) directly off the DOM, confirmed both matched
+  expectations, then screenshotted. Also visually confirmed by cropping
+  and zooming Read's grid row: one green cell sits inside a cluster of
+  amber cells, the fix visibly readable in the committed PNG itself, not
+  only in the assertion.
+- **Found, not touched**: `docs/superpowers/plans/2026-08-10-samuelos-
+  phase-1-implementation.md` appeared modified in the working tree during
+  this fix round, adding a new "Task 15A: Wire the sync engine into the
+  running app" section -- not an edit made by this task. Left entirely
+  untouched and unstaged; it independently confirms the report's earlier
+  finding that sync wiring is out of Task 14's scope and belongs to a
+  separate, now-named task.
+- `wrangler dev`/`workerd` for this fix round's verification again needed
+  two rounds of `taskkill /F /T` (same respawning-child quirk as the
+  original task and as Task 13) -- confirmed clear via `netstat -ano`
+  afterward, no `workerd.exe` remaining.
