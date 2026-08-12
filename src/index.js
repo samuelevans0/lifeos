@@ -10,6 +10,7 @@ import {
   handlePassword,
 } from "./api/auth.js";
 import { handleSyncPull, handleSyncPush } from "./api/sync.js";
+import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -70,6 +71,8 @@ async function route(request, env, ctx) {
   if (path === "/api/password" && method === "POST") return handlePassword(request, env);
   if (path === "/api/sync" && method === "GET") return handleSyncPull(request, env);
   if (path === "/api/sync" && method === "POST") return handleSyncPush(request, env);
+  if (path === "/api/debrief-settings" && method === "GET") return handleDebriefSettingsGet(request, env);
+  if (path === "/api/debrief-settings" && method === "POST") return handleDebriefSettingsPost(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 

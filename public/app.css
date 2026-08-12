@@ -585,3 +585,221 @@ body {
   color: var(--accent);
   margin-top: 0.2rem;
 }
+
+/* Settings (Task 16). Rendered as an overlay above the dashboard rather than
+   a card in the grid -- see client/ui/settings.js's file comment. Same
+   panel/mono-label language as everything above; the overlay/panel pairing
+   otherwise mirrors .auth/.auth-panel's centered-card shape. */
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 6, 5, 0.72);
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  z-index: 40;
+}
+
+.settings-panel {
+  width: min(34rem, 100%);
+  max-height: min(42rem, 90vh);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.1rem 1.25rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-title {
+  font-family: "SamuelOS Display", var(--sans);
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+.settings-close {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  border-radius: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.5rem 0.7rem;
+  cursor: pointer;
+}
+.settings-close:hover { border-color: var(--accent); color: var(--ink); }
+
+.settings-body {
+  overflow-y: auto;
+  padding: 1.1rem 1.25rem 1.5rem;
+  display: grid;
+  gap: 1.4rem;
+  min-height: 0;
+}
+
+.settings-section { display: grid; gap: 0.6rem; }
+
+.settings-section-heading {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.35rem;
+}
+
+.settings-hint {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--dim);
+}
+
+.settings-form { display: grid; gap: 0.55rem; }
+
+.settings-field { display: grid; gap: 0.25rem; }
+
+.settings-label {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.settings-input, .settings-select {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.55rem;
+}
+.settings-input:focus, .settings-select:focus { outline: none; border-color: var(--accent); }
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.settings-checkbox { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); }
+
+.settings-submit {
+  justify-self: start;
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: 0.3rem;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+}
+.settings-submit:hover { opacity: 0.9; }
+.settings-submit:disabled { opacity: 0.5; cursor: default; }
+
+.settings-danger {
+  justify-self: start;
+  background: var(--bg);
+  color: var(--bad);
+  border: 1px solid var(--bad);
+  border-radius: 0.3rem;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.82rem;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+}
+.settings-danger:hover { opacity: 0.85; }
+.settings-danger:disabled { opacity: 0.5; cursor: default; }
+
+.settings-error {
+  font-size: 0.78rem;
+  color: var(--bad);
+  min-height: 1em;
+}
+
+.settings-success {
+  font-size: 0.78rem;
+  color: var(--ok);
+  min-height: 1em;
+}
+
+.settings-list { display: grid; gap: 0.55rem; }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-row-info { display: grid; gap: 0.2rem; min-width: 0; }
+
+.settings-row-name { font-size: 0.85rem; color: var(--ink); }
+
+.settings-row-meta {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--dim);
+}
+
+.settings-row-reason { flex: 1; min-width: 0; }
+
+.settings-badge {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+  width: fit-content;
+}
+
+.settings-action {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  border-radius: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.45rem 0.65rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.settings-action:hover { border-color: var(--accent); color: var(--ink); }
+
+.settings-empty {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--dim);
+  padding: 0.15rem 0;
+}
+
+@media (max-width: 860px) {
+  .settings-overlay { padding: 0; }
+  .settings-panel { width: 100%; height: 100%; max-height: 100%; border-radius: 0; }
+}

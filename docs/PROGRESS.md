@@ -2058,3 +2058,140 @@ gates for free.
 - Full suite: `npx vitest run` -- 257 passed (255 prior + 2 new, no
   regressions).
 - Commit: `1f19a50` (exact-match OPEN_PATHS and /api/tick, per review)
+
+## Task 16: Settings
+
+- **`src/api/settings.js`** (new): `handleDebriefSettingsGet`/`handleDebriefSettingsPost`,
+  wired into `src/index.js` at `GET|POST /api/debrief-settings` with no
+  per-handler `checkOrigin`/`requireSession` call -- inherits both from the
+  router's central gates (Task 15B), same discipline as every route added
+  since. GET reads `debrief_state` (id=1) and answers with schema.sql's own
+  defaults (`09:00`, enabled, `America/New_York`) when no row exists yet,
+  the same "answer with a sane default before first write" shape
+  `handleKdf` uses for `setup: false`. POST validates `debriefTime` against
+  `^([01]\d|2[0-3]):[0-5]\d$` and `timezone` by attempting
+  `new Intl.DateTimeFormat(undefined, { timeZone })` in a try/catch,
+  400ing either failure before touching the DB, then upserts via
+  `INSERT ... ON CONFLICT(id) DO UPDATE` (the same pattern
+  `src/db/records.js` already proved against this project's D1 test shim) --
+  a singleton row, so repeated identical POSTs are idempotent by
+  construction rather than by convention.
+- **`client/ui/settings.js`** (new): `mountSettings(el, { store, fetchImpl })`,
+  the sole export. Six sections per spec 3.4: change password (via Task 13's
+  `changePassword`), morning debrief (time/enabled/timezone), day boundary,
+  manage habit pauses, backup (mount point only -- see Scope below), active
+  sessions with "sign out everywhere." Renders as a fixed overlay over the
+  dashboard rather than a shell-grid card -- see the file's header comment:
+  reusing `renderShell`'s cards/dock grid would tear down and rebuild the
+  whole shell tree on every navigation, including the exact DOM node Task
+  15A's `wireSync()` closures point at for the sync-status text, silently
+  breaking that indicator after the first trip through Settings. The
+  overlay leaves the dashboard (and those closures) untouched.
+  - **The one design point that matters**: the debrief section's displayed
+    time/enabled/timezone come ONLY from `GET /api/debrief-settings` (the
+    server's authoritative copy, what the cron tick reads) -- never from
+    the local `settings` record. Saving writes the server row first (via
+    POST); only once that succeeds does it also update the local
+    encrypted-free `settings` record (spec 2.5's singleton shape,
+    `{ debriefTime, debriefEnabled, dayBoundary, timezone }`) with the same
+    values, so a rejected (400) time or zone never lands locally either.
+  - Timezone input is a `<select>` populated from `Intl.supportedValuesOf
+    ("timeZone")` (a standard built-in, so this stays a zero-dependency
+    change) when available, falling back to a plain text field otherwise --
+    either way the server is the actual gate.
+  - Day boundary is local-only: `debrief_state` has no day-boundary column,
+    and nothing outside this screen reads the persisted value back yet
+    (Habits/Tasks/the debrief composer all still use their own hardcoded
+    `"00:00"`, per their own file comments naming this task as where it'd
+    become configurable). Persisted to the `settings` record now so a
+    future task has one place to look; wiring consumers to it is
+    deliberately NOT done here.
+  - Manage habit pauses composes `createHabitsModel(store)`'s own
+    `pause()`/`resume()` directly, never reimplementing pause semantics --
+    same direct-composition discipline `habits.js` documents for
+    `streak.js`.
+  - Active sessions lists `GET /api/sessions` (Task 7, unchanged); "sign
+    out everywhere" calls `POST /api/sessions/revoke-all` (also unchanged)
+    then `window.location.reload()` -- that request also revokes the
+    session viewing Settings, so reloading is simpler and more honest than
+    faking a logged-out UI state in place, and lands on the same
+    boot()/checkSession() login path a session expiring mid-use already
+    uses.
+  - CSP discipline held throughout: no `innerHTML`, no inline
+    `style="..."` or `on*` attributes, every handler via
+    `addEventListener`, every section's own class namespace
+    (`public/app.css`'s new `.settings-*` block).
+- **`client/main.js`**: dock's `settings` tile flipped to `enabled: true`
+  (spec 3.1: "the dock is built in Phase 1 with only Settings live").
+  `onNavigate("settings")` sets `location.hash = "#/settings"`; a
+  `syncSettingsWithHash()` function (called once from `enterShell()` and on
+  every `hashchange`) opens/closes a single persistent overlay mount node
+  (created lazily, appended to `document.body`, never touching `#root`) by
+  mounting/clearing `mountSettings` into it. The `hashchange` listener is
+  registered exactly once for the page's lifetime (guarded by a module
+  flag), not once per `enterShell()` call -- `enterShell()` can run again
+  after a mid-session 401 forces a relogin, and a second listener would
+  double-fire every later hash change. This also makes the direct-link case
+  work for free: `syncSettingsWithHash()` runs once right after the shell
+  mounts, so a fresh load of `/#/settings` (what `scripts/shot.mjs` does)
+  opens the overlay immediately without any Settings-specific boot logic.
+  Closing (the panel's own Close button, clicking the scrim, or Escape --
+  all in `settings.js`) just clears `location.hash`; `main.js` never knows
+  which of the three fired.
+- **`public/app.css`**: new `.settings-*` block (overlay/panel/sections/
+  forms/rows/badges) reusing the existing panel/mono-label/accent-button
+  language verbatim -- no new visual system introduced for this screen.
+- Tests (RED then GREEN): `tests/server/settings.test.js`, 8 cases matching
+  the brief's own enumeration one-for-one -- session-gated on both verbs ·
+  POST persists all three fields (read back via the raw `debrief_state`
+  row, not round-tripped through GET, to pin what the table the cron tick
+  reads actually contains) · GET reads back what POST wrote · defaults
+  before any write · an invalid time (`"25:00"`, `"9:00"`, `"abc"`) 400s
+  and leaves the stored value untouched · an unknown IANA zone 400s ·
+  cross-origin POST 403s · POST is idempotent (repeated identical writes
+  leave exactly one row). Confirmed RED first: `npx vitest run --project
+  server settings` -- 6 of 8 failing (404, the route not yet existing);
+  the 2 that already passed did so because the router's post-Task-15B
+  central gates already 401/403 any unrouted path, which is itself the
+  behaviour the "session-gated"/"cross-origin" cases were written to pin.
+  Then GREEN after implementing `src/api/settings.js`: 8/8.
+- Full suite: `npx vitest run` -- 265 passed (257 prior + 8 new, no
+  regressions).
+- Build: `npm run build` succeeds (`public/app.js` 84.4kb, up from Task
+  15's size with `client/ui/settings.js` now bundled in).
+- Manual verification (Claude Browser, against `wrangler dev`): logged in,
+  clicked the now-enabled ST dock tile, confirmed the overlay opens with
+  all six sections populated (network trace showed `GET
+  /api/debrief-settings` 200 and `GET /api/sessions` 200), confirmed Close
+  unmounts the overlay and clicking ST again reopens it, no new console
+  errors beyond the pre-existing benign pre-login `/api/sessions` 401
+  probe and an unrelated pre-existing CSP `frame-ancestors`-in-`<meta>`
+  warning. "Sign out everywhere" was NOT exercised live (it would have
+  invalidated the session mid-verification); its handler reuses
+  `/api/sessions/revoke-all`, already covered by `auth.test.js`.
+- Screenshot: `docs/screenshots/settings.png`, captured via `MSYS_NO_PATHCONV=1
+  node scripts/shot.mjs "/#/settings" docs/screenshots/settings.png` against
+  `wrangler dev`. Shows the overlay open over the dashboard with Change
+  password, Morning debrief (defaults: enabled, 09:00, America/New_York --
+  the server's values, since no `debrief_state` row existed yet) and the
+  top of Day boundary visible; the panel scrolls internally for the
+  remaining sections (Manage habit pauses, Backup, Active sessions),
+  confirmed rendered via a live Browser pass rather than the single static
+  frame.
+- **Scope, deliberately left to later tasks**: Backup export/import is
+  Task 17 -- this task's Backup section is a labeled mount point
+  (`section.dataset.section = "backup"`) with an explanatory note and
+  nothing else, per the brief. Day-boundary consumption by Habits, Tasks,
+  or the debrief composer is not wired -- only persistence. No
+  `tests/client/*` file was added for `settings.js`: the brief's Test:
+  field names only `tests/server/settings.test.js`, and this codebase's
+  established pattern (no jsdom) verifies DOM-heavy UI by screenshot/manual
+  pass rather than a client unit-test file, the same way `login.js` and the
+  view halves of `habits.js`/`tasks.js` have none either.
+- Process hygiene: `wrangler dev` (for the screenshot and manual pass) was
+  started via the Bash tool's background mode; a plain `Stop-Process` on
+  `workerd`/`wrangler` left two respawned `workerd.exe` behind (same
+  quirk Task 15A's build log documents), so it was cleared with
+  `taskkill /F /T` on the top-level `npx` PID found via `Get-CimInstance
+  Win32_Process`'s parent-chain trace, and confirmed empty with a follow-up
+  `Get-Process workerd,wrangler`.

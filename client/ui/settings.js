@@ -1,0 +1,627 @@
+// The Settings screen (Task 16), reached from the dock's ST tile
+// (client/main.js). Rendered as an overlay on top of the dashboard rather
+// than a full shell remount -- client/main.js's wireSync() (Task 15A) holds
+// closures tied to the ONE shell DOM tree it wires the sync-status text
+// into, and tearing that tree down on every navigation would silently stop
+// the sync indicator from ever updating again after the first trip through
+// Settings. An overlay leaves the dashboard (and wireSync's element
+// references) untouched.
+//
+// Six sections, per spec 3.4: change password, debrief time/on-off, day
+// boundary, manage habit pauses, backup export/import, active sessions.
+// Backup is a MOUNT POINT ONLY here -- Task 17 builds it; this file just
+// reserves the section and says so.
+//
+// The one design point that matters (see the task brief and spec 2.4's
+// comment on debrief_state): the debrief time is written to TWO places --
+// the local, encrypted-free `settings` record (UI state, synced like any
+// other record) and the server's `debrief_state` row via
+// POST /api/debrief-settings (what the cron tick actually reads). If they
+// ever disagree, debrief_state is what fires. So the debrief section's
+// displayed time/enabled/timezone always come from a GET to the server,
+// NEVER from the local settings record -- showing a locally-cached value
+// that could silently differ from what will actually fire would be worse
+// than not showing a settings screen at all.
+//
+// Same CSP-driven discipline as habits.js/tasks.js: no innerHTML (all text
+// via textContent), no inline style="..." (CSSOM/classes only, and this
+// file uses classes exclusively), every handler wired with addEventListener.
+import { createHabitsModel } from "./habits.js";
+import { changePassword } from "../core/auth.js";
+import { todayCivil } from "../core/civil.js";
+
+// Singleton record id, mirroring debrief_state's own `id = 1` singleton
+// shape (schema.sql) -- there is exactly one settings record, so a fixed id
+// beats generating and remembering a UUID for it.
+const SETTINGS_ID = "settings";
+const DAY_BOUNDARY = "00:00";
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function currentToday() {
+  return todayCivil(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
+}
+
+async function readLocalSettings(store) {
+  const row = await store.get(SETTINGS_ID);
+  return row ? row.body : {};
+}
+
+async function getDebriefSettings(fetchImpl) {
+  const res = await fetchImpl("/api/debrief-settings");
+  if (!res.ok) throw new Error(`debrief-settings GET failed: ${res.status}`);
+  return res.json();
+}
+
+async function postDebriefSettings(fetchImpl, payload) {
+  const res = await fetchImpl("/api/debrief-settings", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `debrief-settings POST failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+async function getSessions(fetchImpl) {
+  const res = await fetchImpl("/api/sessions");
+  if (!res.ok) throw new Error(`sessions GET failed: ${res.status}`);
+  return (await res.json()).sessions;
+}
+
+async function revokeAllSessions(fetchImpl) {
+  const res = await fetchImpl("/api/sessions/revoke-all", { method: "POST" });
+  if (!res.ok) throw new Error(`revoke-all failed: ${res.status}`);
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Small DOM helpers shared by every section, matching tasks.js/habits.js's
+// own field-wrapper conventions.
+// ---------------------------------------------------------------------------
+
+function section(heading) {
+  const wrap = document.createElement("div");
+  wrap.className = "settings-section";
+  const h = document.createElement("h3");
+  h.className = "settings-section-heading";
+  h.textContent = heading;
+  wrap.append(h);
+  return wrap;
+}
+
+function field(labelText) {
+  const wrap = document.createElement("div");
+  wrap.className = "settings-field";
+  const label = document.createElement("label");
+  label.className = "settings-label";
+  label.textContent = labelText;
+  wrap.append(label);
+  return wrap;
+}
+
+function statusLine(className) {
+  const p = document.createElement("p");
+  p.className = className;
+  p.setAttribute("role", "status");
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// Change password
+// ---------------------------------------------------------------------------
+
+function buildPasswordSection(fetchImpl) {
+  const wrap = section("Change password");
+
+  const form = document.createElement("form");
+  form.className = "settings-form";
+
+  const currentField = field("Current password");
+  const currentInput = document.createElement("input");
+  currentInput.type = "password";
+  currentInput.className = "settings-input";
+  currentInput.autocomplete = "current-password";
+  currentInput.required = true;
+  currentField.append(currentInput);
+
+  const nextField = field("New password");
+  const nextInput = document.createElement("input");
+  nextInput.type = "password";
+  nextInput.className = "settings-input";
+  nextInput.autocomplete = "new-password";
+  nextInput.required = true;
+  nextField.append(nextInput);
+
+  const confirmField = field("Confirm new password");
+  const confirmInput = document.createElement("input");
+  confirmInput.type = "password";
+  confirmInput.className = "settings-input";
+  confirmInput.autocomplete = "new-password";
+  confirmInput.required = true;
+  confirmField.append(confirmInput);
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "settings-submit";
+  submit.textContent = "Change password";
+
+  const status = statusLine("settings-error");
+
+  form.append(currentField, nextField, confirmField, submit, status);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    status.className = "settings-error";
+    status.textContent = "";
+
+    if (nextInput.value !== confirmInput.value) {
+      status.textContent = "New passwords do not match.";
+      return;
+    }
+    if (nextInput.value.length < 12) {
+      status.textContent = "New password must be at least 12 characters.";
+      return;
+    }
+
+    submit.disabled = true;
+    try {
+      await changePassword(currentInput.value, nextInput.value, fetchImpl);
+      status.className = "settings-success";
+      status.textContent = "Password changed.";
+      form.reset();
+    } catch (err) {
+      status.className = "settings-error";
+      status.textContent = err.message === "wrong-password" ? "Current password is wrong." : "Could not reach the server. Try again.";
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  wrap.append(form);
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Debrief time and on/off (writes to debrief_state via the server AND the
+// local `settings` record -- see the file-level comment on why the DISPLAYED
+// values below only ever come from the server GET, never the local record).
+// ---------------------------------------------------------------------------
+
+function buildTimezoneInput(initialValue) {
+  // Intl.supportedValuesOf is a standard built-in (no dependency) that lets
+  // the owner pick from a real IANA list instead of hand-typing one --
+  // falls back to a plain text field on a runtime old enough not to have it,
+  // since the server validates whatever arrives either way.
+  if (typeof Intl.supportedValuesOf === "function") {
+    const select = document.createElement("select");
+    select.className = "settings-select";
+    let zones;
+    try {
+      zones = Intl.supportedValuesOf("timeZone");
+    } catch {
+      zones = [];
+    }
+    if (!zones.includes(initialValue)) zones = [initialValue, ...zones];
+    for (const zone of zones) {
+      const option = document.createElement("option");
+      option.value = zone;
+      option.textContent = zone;
+      select.append(option);
+    }
+    select.value = initialValue;
+    return select;
+  }
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "settings-input";
+  input.value = initialValue;
+  return input;
+}
+
+function buildDebriefSection(fetchImpl, store, initial) {
+  const wrap = section("Morning debrief");
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "This is the server's own copy of the schedule -- the one the cron tick actually reads when deciding whether to send.";
+  wrap.append(hint);
+
+  const form = document.createElement("form");
+  form.className = "settings-form";
+
+  const enabledRow = document.createElement("label");
+  enabledRow.className = "settings-toggle-row";
+  const enabledInput = document.createElement("input");
+  enabledInput.type = "checkbox";
+  enabledInput.className = "settings-checkbox";
+  enabledInput.checked = initial.debriefEnabled;
+  const enabledText = document.createElement("span");
+  enabledText.textContent = "Send the morning debrief";
+  enabledRow.append(enabledInput, enabledText);
+
+  const timeField = field("Time");
+  const timeInput = document.createElement("input");
+  timeInput.type = "time";
+  timeInput.className = "settings-input";
+  timeInput.required = true;
+  timeInput.value = initial.debriefTime;
+  timeField.append(timeInput);
+
+  const tzField = field("Timezone");
+  const tzInput = buildTimezoneInput(initial.timezone);
+  tzField.append(tzInput);
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "settings-submit";
+  submit.textContent = "Save schedule";
+
+  const status = statusLine("settings-error");
+
+  form.append(enabledRow, timeField, tzField, submit, status);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    status.className = "settings-error";
+    status.textContent = "";
+
+    const payload = {
+      debriefTime: timeInput.value,
+      debriefEnabled: enabledInput.checked,
+      timezone: tzInput.value,
+    };
+    if (!TIME_RE.test(payload.debriefTime)) {
+      status.textContent = "Enter a time as HH:MM.";
+      return;
+    }
+
+    submit.disabled = true;
+    try {
+      // The server row first -- it's the one that fires. Only once that
+      // succeeds does the local echo get written, so a rejected (400) time
+      // or zone never lands in the settings record either.
+      await postDebriefSettings(fetchImpl, payload);
+      const current = await readLocalSettings(store);
+      await store.put("settings", SETTINGS_ID, { ...current, ...payload });
+      status.className = "settings-success";
+      status.textContent = "Saved.";
+    } catch (err) {
+      status.className = "settings-error";
+      status.textContent = err.message || "Could not save the schedule.";
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  wrap.append(form);
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Day boundary -- local-only (client/ui/habits.js and tasks.js's own
+// comments name this as the field Task 16 would make configurable). There is
+// no server route for it: debrief_state has no day-boundary column, and
+// nothing outside this screen reads it back yet -- Habits/Tasks/the debrief
+// composer still use their own hardcoded "00:00" until a later task wires
+// them to this value. Persisting it here is still worth doing now: it's the
+// one place in the product a future task needs to look.
+// ---------------------------------------------------------------------------
+
+function buildDayBoundarySection(store, initial) {
+  const wrap = section("Day boundary");
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "When a new day starts, for streaks and \"due today.\" Not yet read by Habits or Tasks -- saved here for when it is.";
+  wrap.append(hint);
+
+  const form = document.createElement("form");
+  form.className = "settings-form";
+
+  const boundaryField = field("Boundary");
+  const boundaryInput = document.createElement("input");
+  boundaryInput.type = "time";
+  boundaryInput.className = "settings-input";
+  boundaryInput.required = true;
+  boundaryInput.value = initial.dayBoundary || DAY_BOUNDARY;
+  boundaryField.append(boundaryInput);
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "settings-submit";
+  submit.textContent = "Save boundary";
+
+  const status = statusLine("settings-error");
+
+  form.append(boundaryField, submit, status);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    status.className = "settings-error";
+    status.textContent = "";
+    if (!TIME_RE.test(boundaryInput.value)) {
+      status.textContent = "Enter a time as HH:MM.";
+      return;
+    }
+    submit.disabled = true;
+    try {
+      const current = await readLocalSettings(store);
+      await store.put("settings", SETTINGS_ID, { ...current, dayBoundary: boundaryInput.value });
+      status.className = "settings-success";
+      status.textContent = "Saved.";
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  wrap.append(form);
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Manage habit pauses -- composes createHabitsModel's own pause()/resume(),
+// never reimplements pause semantics (same direct-composition discipline
+// habits.js documents for streak.js).
+// ---------------------------------------------------------------------------
+
+function buildHabitRow(habit, habitsModel, today, refresh) {
+  const row = document.createElement("div");
+  row.className = "settings-row";
+
+  const info = document.createElement("div");
+  info.className = "settings-row-info";
+  const name = document.createElement("span");
+  name.className = "settings-row-name";
+  name.textContent = habit.name; // textContent only -- never innerHTML.
+  info.append(name);
+
+  if (habit.paused) {
+    const badge = document.createElement("span");
+    badge.className = "settings-badge";
+    badge.textContent = habit.pauseReason ? `Paused — ${habit.pauseReason}` : "Paused";
+    info.append(badge);
+  }
+  row.append(info);
+
+  if (habit.paused) {
+    const resumeButton = document.createElement("button");
+    resumeButton.type = "button";
+    resumeButton.className = "settings-action";
+    resumeButton.textContent = "Resume";
+    resumeButton.addEventListener("click", async () => {
+      resumeButton.disabled = true;
+      await habitsModel.resume(habit.id, today);
+      await refresh();
+    });
+    row.append(resumeButton);
+  } else {
+    const reasonInput = document.createElement("input");
+    reasonInput.type = "text";
+    reasonInput.className = "settings-input settings-row-reason";
+    reasonInput.placeholder = "Reason (optional)";
+    reasonInput.maxLength = 120;
+
+    const pauseButton = document.createElement("button");
+    pauseButton.type = "button";
+    pauseButton.className = "settings-action";
+    pauseButton.textContent = "Pause";
+    pauseButton.addEventListener("click", async () => {
+      pauseButton.disabled = true;
+      await habitsModel.pause(habit.id, reasonInput.value.trim(), today);
+      await refresh();
+    });
+
+    row.append(reasonInput, pauseButton);
+  }
+
+  return row;
+}
+
+function buildHabitPausesSection(store) {
+  const wrap = section("Manage habit pauses");
+  const habitsModel = createHabitsModel(store);
+  const list = document.createElement("div");
+  list.className = "settings-list";
+  wrap.append(list);
+
+  async function refresh() {
+    const today = currentToday();
+    const state = await habitsModel.load(today);
+    list.textContent = "";
+    if (state.habits.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "settings-empty";
+      empty.textContent = "No habits yet.";
+      list.append(empty);
+      return;
+    }
+    for (const habit of state.habits) list.append(buildHabitRow(habit, habitsModel, today, refresh));
+  }
+
+  refresh();
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Backup export/import -- MOUNT POINT ONLY. Task 17 builds exportBackup/
+// parseBackup/importBackup (client/ui/backup.js) and fills this section in;
+// this task deliberately stops at reserving the spot, per the brief's scope
+// note.
+// ---------------------------------------------------------------------------
+
+function buildBackupSection() {
+  const wrap = section("Backup");
+  wrap.dataset.section = "backup";
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "Export and import are coming in a later update. Backups are not encrypted -- where you store the file will matter.";
+  wrap.append(hint);
+
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Active sessions + sign out everywhere
+// ---------------------------------------------------------------------------
+
+function formatSessionMeta(session) {
+  const created = new Date(session.created_at).toLocaleString();
+  const expires = new Date(session.expires_at).toLocaleString();
+  return `Signed in ${created} · expires ${expires}`;
+}
+
+function buildSessionsSection(fetchImpl) {
+  const wrap = section("Active sessions");
+
+  const list = document.createElement("div");
+  list.className = "settings-list";
+  wrap.append(list);
+
+  const signOutButton = document.createElement("button");
+  signOutButton.type = "button";
+  signOutButton.className = "settings-danger";
+  signOutButton.textContent = "Sign out everywhere";
+
+  const status = statusLine("settings-error");
+
+  signOutButton.addEventListener("click", async () => {
+    status.className = "settings-error";
+    status.textContent = "";
+    signOutButton.disabled = true;
+    try {
+      await revokeAllSessions(fetchImpl);
+      // This device's own cookie was just revoked along with every other
+      // one (handleRevokeAll clears it in the response) -- reloading is
+      // simpler and more honest than trying to fake a logged-out UI state
+      // in place, and lets the normal boot()/checkSession() path put up the
+      // login screen exactly the way a session expiring mid-use already
+      // does (client/main.js's wireSync/startSyncing).
+      window.location.reload();
+    } catch {
+      status.className = "settings-error";
+      status.textContent = "Could not reach the server. Try again.";
+      signOutButton.disabled = false;
+    }
+  });
+
+  wrap.append(signOutButton, status);
+
+  getSessions(fetchImpl)
+    .then((sessions) => {
+      list.textContent = "";
+      if (sessions.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "settings-empty";
+        empty.textContent = "No active sessions.";
+        list.append(empty);
+        return;
+      }
+      for (const s of sessions) {
+        const row = document.createElement("div");
+        row.className = "settings-row";
+        const info = document.createElement("div");
+        info.className = "settings-row-info";
+        const name = document.createElement("span");
+        name.className = "settings-row-name";
+        name.textContent = s.label || s.device_id || "Unknown device";
+        const meta = document.createElement("span");
+        meta.className = "settings-row-meta";
+        meta.textContent = formatSessionMeta(s);
+        info.append(name, meta);
+        row.append(info);
+        list.append(row);
+      }
+    })
+    .catch(() => {
+      list.textContent = "";
+      const error = document.createElement("p");
+      error.className = "settings-error";
+      error.textContent = "Couldn't load sessions.";
+      list.append(error);
+    });
+
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// mountSettings -- the sole export. Builds its own overlay/panel chrome
+// (title + close control) rather than expecting a caller-supplied one: the
+// interface is deliberately just (el, { store, fetchImpl }), so there is
+// nowhere else for that chrome to come from. Closing sets location.hash =
+// "" and lets client/main.js's hashchange listener unmount this screen --
+// see that file's syncSettingsWithHash for the other half of the contract.
+// ---------------------------------------------------------------------------
+
+export async function mountSettings(el, { store, fetchImpl = fetch }) {
+  el.textContent = "";
+
+  const overlay = document.createElement("div");
+  overlay.className = "settings-overlay";
+
+  const panel = document.createElement("div");
+  panel.className = "settings-panel";
+
+  const head = document.createElement("div");
+  head.className = "settings-head";
+  const title = document.createElement("h1");
+  title.className = "settings-title";
+  title.textContent = "Settings";
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "settings-close";
+  closeButton.textContent = "Close";
+  closeButton.setAttribute("aria-label", "Close settings");
+  closeButton.addEventListener("click", () => {
+    window.location.hash = "";
+  });
+  head.append(title, closeButton);
+
+  const body = document.createElement("div");
+  body.className = "settings-body";
+
+  panel.append(head, body);
+  overlay.append(panel);
+
+  // Clicking the scrim (not the panel itself) closes, same convention as
+  // Escape -- both just clear the hash; syncSettingsWithHash does the rest.
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) window.location.hash = "";
+  });
+  document.addEventListener("keydown", function onKeydown(event) {
+    if (event.key !== "Escape") return;
+    document.removeEventListener("keydown", onKeydown);
+    window.location.hash = "";
+  });
+
+  el.append(overlay);
+
+  let debriefInitial;
+  let localSettings;
+  try {
+    [debriefInitial, localSettings] = await Promise.all([
+      getDebriefSettings(fetchImpl),
+      readLocalSettings(store),
+    ]);
+  } catch (err) {
+    body.textContent = "";
+    const error = document.createElement("p");
+    error.className = "settings-error";
+    error.textContent = "Couldn't load settings. Reload to try again.";
+    body.append(error);
+    console.error("settings failed to load:", err);
+    return;
+  }
+
+  body.append(
+    buildPasswordSection(fetchImpl),
+    buildDebriefSection(fetchImpl, store, debriefInitial),
+    buildDayBoundarySection(store, localSettings),
+    buildHabitPausesSection(store),
+    buildBackupSection(),
+    buildSessionsSection(fetchImpl),
+  );
+}

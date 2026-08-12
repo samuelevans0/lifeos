@@ -11,6 +11,7 @@ import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
 import { createHabitsModel, mountHabits } from "./ui/habits.js";
 import { createTasksModel, mountTasks } from "./ui/tasks.js";
+import { mountSettings } from "./ui/settings.js";
 
 const NAME = "Samuel";
 
@@ -145,22 +146,69 @@ const CARDS = [
 ];
 
 // Five slots per the Canva layout sketch: Notes, Calendar, Temp Mail, Timer,
-// Settings. None are wired yet -- Settings becomes real in Task 16, the
-// other four in later phases -- so every tile stays disabled here rather
-// than firing onNavigate at a screen that does not exist.
+// Settings. Settings goes live this task (16); the other four stay disabled
+// placeholders until their own phase, per spec 3.1 ("the dock is built in
+// Phase 1 with only Settings live").
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: false },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: false },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: false },
   { id: "timer", label: "Timer", icon: "TR", enabled: false },
-  { id: "settings", label: "Settings", icon: "ST", enabled: false },
+  { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
 
+// Settings is rendered as an overlay (see client/ui/settings.js's file
+// comment for why: reusing renderShell's cards/dock grid would tear down and
+// rebuild the whole shell tree, including the exact DOM node wireSync()'s
+// closures point at for the sync-status text -- Task 15A's careful
+// after-the-fact wiring would silently stop updating on the first trip
+// through Settings). One persistent mount point, created lazily and reused;
+// mounting/unmounting only ever touches this node's children, never the
+// dashboard underneath it.
+let settingsMount = null;
+let settingsWired = false;
+
+function ensureSettingsMount() {
+  if (!settingsMount) {
+    settingsMount = document.createElement("div");
+    document.body.append(settingsMount);
+  }
+  return settingsMount;
+}
+
+function openSettings() {
+  const mountEl = ensureSettingsMount();
+  getStore()
+    .then((store) => mountSettings(mountEl, { store, fetchImpl: fetch }))
+    .catch((err) => {
+      // Same rejection-handling shape as habitsCard()/tasksCard() above:
+      // a failure here must not be a silent no-op with a permanently
+      // blank overlay.
+      console.error("settings failed to mount:", err);
+      mountEl.textContent = "";
+      const message = document.createElement("p");
+      message.className = "settings-error";
+      message.textContent = "Couldn't load settings. Reload to try again.";
+      mountEl.append(message);
+    });
+}
+
+function closeSettings() {
+  if (settingsMount) settingsMount.textContent = "";
+}
+
+// The single source of truth for "is Settings open": the URL hash. Firing
+// on both a fresh load (shot.mjs navigates straight to "/#/settings", per
+// the task brief) and every later hashchange, so a direct link, the dock
+// tile, and the in-screen close button all funnel through one decision
+// instead of three independently-maintained ones.
+function syncSettingsWithHash() {
+  if (location.hash === "#/settings") openSettings();
+  else closeSettings();
+}
+
 function onNavigate(id) {
-  // No dock destination exists yet -- every tile above is disabled, so
-  // shell.js never attaches a click listener that could call this. Kept as
-  // the shape onNavigate grows into starting Task 16.
-  console.log(`navigate: ${id}`);
+  if (id === "settings") location.hash = "#/settings";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's
@@ -254,6 +302,21 @@ function wireSync(store, shellHandle) {
 // here true, and that path has no server to sync against anyway.
 function enterShell(offline) {
   const shellHandle = mountShell(offline);
+
+  // Registered once for the page's whole lifetime, not once per enterShell()
+  // call -- enterShell can run again after a mid-session 401 forces a
+  // relogin (wireSync's onSessionLost -> mountLoginScreen -> a fresh
+  // onAuthenticated -> enterShell), and a second listener would double-fire
+  // every later hash change.
+  if (!settingsWired) {
+    settingsWired = true;
+    window.addEventListener("hashchange", syncSettingsWithHash);
+  }
+  // Covers the direct-link case (shot.mjs navigating straight to
+  // "/#/settings", per the task brief) as well as a relogin landing back on
+  // a hash that was already "#/settings" when the session dropped.
+  syncSettingsWithHash();
+
   if (!offline) {
     getStore()
       .then((store) => wireSync(store, shellHandle))
