@@ -2195,3 +2195,5 @@ gates for free.
   `taskkill /F /T` on the top-level `npx` PID found via `Get-CimInstance
   Win32_Process`'s parent-chain trace, and confirmed empty with a follow-up
   `Get-Process workerd,wrangler`.
+- Commit: `0f587e0` (settings with password change, debrief schedule and
+  sessions)
