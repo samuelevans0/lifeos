@@ -3025,6 +3025,187 @@ git commit -m "feat: tasks card with five sections, repeats and project labels"
 
 ---
 
+### Task 15A: Wire the sync engine into the running app
+
+**Added 2026-08-11, mid-build.** Task 10 built `client/core/sync.js` and tested it thoroughly, but **no task ever called it from application code.** `grep -rn "createSync" client/ --include=*.js` returns only its own definition. The app is currently local-only: records are written to IndexedDB and queued in the outbox, and nothing ever reaches the server after login.
+
+That makes inert every property the build has spent tasks defending — the LWW tiebreak, `shared/merge.js` having exactly one implementation, tombstones, the D1 chunking, the rejected-row contract. This task connects them.
+
+**Files:**
+- Modify: `client/main.js`, `client/ui/shell.js`, `public/app.css`
+- Test: `tests/client/boot-sync.test.js`
+
+**Interfaces:**
+- Consumes: `createSync` from `client/core/sync.js`; `createStore`; `screenFor` and `checkSession` from `client/core/auth.js`.
+- Produces: `syncStatusLabel(status): string` — a pure exported function mapping `"syncing" | "idle" | "offline" | "error"` to the text shown in the shell.
+
+- [ ] **Step 1: Write the failing test**
+
+`tests/client/boot-sync.test.js`. Keep it pure — no DOM, no jsdom. Test the wiring decisions, not the mounting:
+
+```js
+import { describe, it, expect } from "vitest";
+import { syncStatusLabel } from "../../client/main.js";
+
+describe("syncStatusLabel", () => {
+  it("names each status", () => {
+    expect(syncStatusLabel("syncing")).toBe("Syncing…");
+    expect(syncStatusLabel("idle")).toBe("Synced");
+    expect(syncStatusLabel("offline")).toBe("Offline");
+    expect(syncStatusLabel("error")).toBe("Sync failed");
+  });
+
+  it("does not claim success for an unrecognised status", () => {
+    // A default of "Synced" would tell the owner his data is safe when the
+    // engine is in a state nobody anticipated. Anything but that.
+    expect(syncStatusLabel("wat")).not.toBe("Synced");
+    expect(syncStatusLabel(undefined)).not.toBe("Synced");
+  });
+});
+```
+
+Then, in the same file, tests for the sync lifecycle using a fake sync object (`{ start, stop, runOnce }` as `vi.fn()`s) and the real `startSyncing` helper you are about to write:
+
+- **sync starts when the session is authenticated** — `start()` called once
+- **sync does NOT start when unauthenticated** — the owner is looking at a login form; pushing an outbox he has not authenticated for would 401 in a loop
+- **sync does NOT start when offline at boot** — but the store is still readable, so the app is usable
+- **a 401 from a sync run returns the app to login** and calls `stop()`, so it does not keep retrying against a dead session
+- **a 401 does NOT clear IndexedDB** — assert the store's `list()` still returns its rows afterwards
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `npx vitest run --project client boot-sync`
+Expected: FAIL — `syncStatusLabel` and `startSyncing` do not exist.
+
+- [ ] **Step 3: Implement**
+
+In `client/main.js`:
+
+```js
+import { createSync } from "./core/sync.js";
+
+const SYNC_LABELS = {
+  syncing: "Syncing…",
+  idle: "Synced",
+  offline: "Offline",
+  error: "Sync failed",
+};
+
+// Never defaults to "Synced": telling the owner his data is safe when the
+// engine is in an unanticipated state is the one wrong answer here.
+export function syncStatusLabel(status) {
+  return SYNC_LABELS[status] || "Sync unknown";
+}
+
+// Extracted so the lifecycle is testable without a DOM. `deps` supplies the
+// sync object and the callbacks so tests can drive it with fakes.
+export function startSyncing({ sync, screen, onStatus, onSessionLost }) {
+  if (screen !== "shell") return null;   // not authenticated, or offline at boot
+
+  sync.start(5 * 60 * 1000);
+
+  // A 401 mid-session means the cookie expired. Stop retrying and send the
+  // owner back to login -- but never touch IndexedDB. His data is still his.
+  return sync;
+}
+```
+
+Wire it into `boot()`: after `screenFor` returns `"shell"`, create the sync engine over the same store the cards use, pass `onStatus` through to a shell indicator, and register a `visibilitychange`/`focus` listener that calls `runOnce()` when the tab regains focus.
+
+**Handle the mid-session 401.** `createSync`'s `onStatus` reports `"error"` for a non-ok response but does not distinguish a 401. Give `createSync` an `onUnauthorized` callback, or inspect the status where the fetch happens — either is fine, but the behaviour must be: stop the timer, mount the login screen, **leave IndexedDB untouched.** Say in your report which you chose.
+
+In `client/ui/shell.js`, render the status as a small muted line near the greeting, reusing the `.offline-banner` treatment rather than inventing a second style.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `npx vitest run --project client boot-sync`, then the full `npx vitest run`.
+
+- [ ] **Step 5: Verify two devices actually converge**
+
+This is the point of the whole task, so prove it rather than assuming.
+
+With `wrangler dev` running, write a script under `scripts/` that opens **two separate IndexedDB databases** (simulating two devices with different `deviceId`s) over the same dev server, writes a habit on one, syncs both, and asserts the record appears on the other. Commit the script; it is the only end-to-end proof the sync path works.
+
+Report what it printed.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -A
+git commit -m "feat: wire the sync engine into boot with a status indicator"
+```
+
+---
+
+### Task 15B: Adopt the global origin and session gate
+
+**Added 2026-08-11, mid-build, after a security finding.** Task 7's review caught that `/api/setup` had no `checkOrigin`, allowing a cross-origin page to permanently claim an unclaimed vault. It was fixed — but only that one handler.
+
+SamuelOS checks origin **per handler**, which is why a handler could be missed. Its three sibling projects in this repo family ([[My Email]], Tempmail, [[Undercut]]) all apply the check **globally in the router**, making the omission structurally impossible. Undercut has the most evolved shape and is the model here:
+
+```js
+// Machine endpoints: own auth, no origin check, no session.
+if (path.startsWith("/api/poll/")) { ... return early ... }
+
+const method = request.method;
+if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
+  return json({ error: "origin check failed" }, 403);
+}
+
+if (!OPEN_PREFIXES.some((p) => path.startsWith(p))) {
+  await requireSession(request, env);
+}
+```
+
+Do this **now**, before Tasks 16, 18 and 20 add more routes. Every route added after this inherits both gates for free; every route added before it needs remembering.
+
+**Files:**
+- Modify: `src/index.js`, `src/api/auth.js`, `src/api/setup.js`, `src/api/sync.js`
+- Test: `tests/server/gates.test.js`
+
+- [ ] **Step 1: Write the failing test**
+
+`tests/server/gates.test.js` — tests the *router*, not individual handlers, because the whole point is that the guarantee is structural:
+
+- **every non-GET route rejects a cross-origin request with 403** — enumerate the routes explicitly rather than sampling: `/api/setup`, `/api/login`, `/api/logout`, `/api/password`, `/api/sessions/revoke-all`, `/api/sync`
+- **GET routes are not origin-gated** — `/api/kdf` and `/api/sync` (GET) still work without an `Origin` header, since a browser navigation and a same-origin `fetch` differ here and blocking GETs would break the app
+- **every route except the open set requires a session** — enumerate: `/api/sync` (both verbs), `/api/sessions`, `/api/password` all 401 without a cookie
+- **the open set is exactly `/api/health`, `/api/kdf`, `/api/setup`, `/api/login`, `/api/logout`** — assert each is reachable without a cookie. A route silently joining this list later is the regression to catch.
+- **a machine-endpoint prefix is exempt from BOTH gates** — Task 18 adds `/api/tick`, called by a Worker with no `Origin` header and no session. Add the prefix branch now with a stub that 404s, and assert the stub is reached (not 403'd, not 401'd) with no origin and no cookie. **Without this, Task 18's pinger would be silently 403'd and the morning push would stop working with nothing visibly broken** — the exact failure Undercut's build hit.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `npx vitest run --project server gates`
+Expected: FAIL — the machine-endpoint branch does not exist, and several routes are gated per-handler rather than centrally.
+
+- [ ] **Step 3: Implement**
+
+Restructure `route()` in `src/index.js` in exactly this order:
+
+1. `/api/health` — open, returns immediately
+2. **machine endpoints** (`/api/tick` prefix) — own auth, both gates skipped, returns immediately
+3. **origin gate** — all non-GET/HEAD requests
+4. **session gate** — everything not in `OPEN_PREFIXES`
+5. route dispatch
+6. static asset fallthrough
+
+Then **delete the now-redundant per-handler `checkOrigin` calls** from `handleLogin`, `handleSetup`, `handlePassword` and `handleRevokeAll`, and the per-handler `requireSession` calls that the central gate now covers. Leaving both would not be wrong, but it would re-establish the belief that each handler is responsible for its own gating — which is the belief that produced the original hole.
+
+Declare `OPEN_PREFIXES` as a single exported const so the test can assert against the same list the router uses, rather than a copy that can drift.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `npx vitest run --project server` — the existing auth and sync suites must stay green. If a per-handler test now fails because the central gate returns a different status than the handler did, **fix the test to expect the central behaviour** and say so in your report; that is a genuine behaviour change, not a regression.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "refactor: central origin and session gates in the router"
+```
+
+---
+
 ### Task 16: Settings
 
 **Files:**
