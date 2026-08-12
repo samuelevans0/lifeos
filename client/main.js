@@ -9,6 +9,7 @@ import { createStore } from "./core/store.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
 import { createHabitsModel, mountHabits } from "./ui/habits.js";
+import { createTasksModel, mountTasks } from "./ui/tasks.js";
 
 const NAME = "Samuel";
 
@@ -56,45 +57,32 @@ function habitsCard() {
   };
 }
 
-// Card ids match the future `client/ui/tasks.js` mount so Task 15 can swap
-// its mount() function in place without touching the card id or title.
-function placeholderCard(id, title, note) {
+function tasksCard() {
   return {
-    id,
-    title,
+    id: "tasks",
+    title: "Tasks",
     mount(el) {
-      const status = document.createElement("p");
-      status.textContent = note;
-      status.style.fontFamily = "var(--mono)";
-      status.style.fontSize = "0.75rem";
-      status.style.color = "var(--dim)";
-      status.style.marginBottom = "0.75rem";
-      el.append(status);
-
-      // Enough rows to overflow the card's fixed height, so the internal
-      // scroll (`.card-body { overflow-y: auto }`) is actually visible in a
-      // screenshot rather than asserted from the CSS alone.
-      const list = document.createElement("ul");
-      list.style.listStyle = "none";
-      list.style.display = "grid";
-      list.style.gap = "0.6rem";
-      for (let i = 1; i <= 24; i++) {
-        const row = document.createElement("li");
-        row.style.borderBottom = "1px solid var(--line)";
-        row.style.paddingBottom = "0.6rem";
-        row.style.color = "var(--ink)";
-        row.style.fontSize = "0.9rem";
-        row.textContent = `row ${i}`;
-        list.append(row);
-      }
-      el.append(list);
+      // Same rejection-handling shape as habitsCard() above (Task 14 review
+      // fix): a failure anywhere in getStore()/mountTasks would otherwise be
+      // a silent unhandled promise rejection -- the card simply never
+      // paints, with nothing visible to the owner.
+      getStore()
+        .then((store) => mountTasks(el, createTasksModel(store)))
+        .catch((err) => {
+          console.error("tasks card failed to mount:", err);
+          el.textContent = "";
+          const message = document.createElement("p");
+          message.className = "tasks-error";
+          message.textContent = "Couldn't load tasks. Reload to try again.";
+          el.append(message);
+        });
     },
   };
 }
 
 const CARDS = [
   habitsCard(),
-  placeholderCard("tasks", "Tasks", "Wired in Task 15."),
+  tasksCard(),
 ];
 
 // Five slots per the Canva layout sketch: Notes, Calendar, Temp Mail, Timer,

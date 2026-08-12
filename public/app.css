@@ -366,3 +366,187 @@ body {
 }
 .habits-add-submit:hover { opacity: 0.9; }
 .habits-add-submit:disabled { opacity: 0.5; cursor: default; }
+
+/* Tasks card (Task 15). Same panel/mono-label language as Habits -- no
+   emoji, no pill shapes, same small consistent border-radius -- but the
+   add control is pinned to the TOP of the card rather than the bottom,
+   per the brief, since this is the list the owner edits most. */
+.tasks { display: grid; gap: 0.9rem; }
+
+.tasks-add { margin-bottom: 0.15rem; }
+
+.tasks-add-toggle {
+  width: 100%;
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  color: var(--dim);
+  border-radius: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 0.55rem;
+  cursor: pointer;
+}
+.tasks-add-toggle:hover { border-color: var(--accent); color: var(--ink); }
+
+.tasks-add-form { display: grid; gap: 0.55rem; margin-top: 0.65rem; }
+
+.tasks-add-field { display: grid; gap: 0.25rem; }
+
+.tasks-add-label {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.tasks-add-input, .tasks-add-select, .tasks-add-textarea {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.55rem;
+  resize: vertical;
+}
+.tasks-add-input:focus, .tasks-add-select:focus, .tasks-add-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tasks-add-repeat-detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+.tasks-add-repeat-detail[hidden] { display: none; }
+
+.tasks-add-actions { display: flex; gap: 0.5rem; margin-top: 0.15rem; }
+
+.tasks-add-submit {
+  flex: 1;
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: 0.3rem;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0.6rem;
+  cursor: pointer;
+}
+.tasks-add-submit:hover { opacity: 0.9; }
+.tasks-add-submit:disabled { opacity: 0.5; cursor: default; }
+
+.tasks-add-cancel {
+  background: var(--bg);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  padding: 0.6rem 0.9rem;
+  cursor: pointer;
+}
+.tasks-add-cancel:hover { border-color: var(--accent); color: var(--ink); }
+
+.tasks-sections { display: grid; gap: 1.1rem; }
+
+.tasks-section { display: grid; gap: 0.5rem; }
+
+.tasks-section-heading {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.3rem;
+}
+
+.tasks-list { list-style: none; display: grid; gap: 0.6rem; }
+
+.tasks-empty {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--dim);
+  padding: 0.15rem 0;
+}
+
+.tasks-error {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--bad);
+  text-align: center;
+  padding: 1rem 0;
+}
+
+.task-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.6rem;
+  align-items: start;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.task-checkbox {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.15rem;
+  accent-color: var(--accent);
+}
+
+.task-info { display: grid; gap: 0.25rem; min-width: 0; }
+
+.task-title { font-size: 0.9rem; color: var(--ink); }
+
+.task-meta {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dim);
+}
+
+.task-due-overdue { color: var(--bad); }
+
+.task-chip, .task-repeat-badge {
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.35rem;
+}
+
+.task-repeat-badge { color: var(--accent); border-color: var(--accent); }
+
+.task-actions { display: flex; flex-direction: column; gap: 0.3rem; }
+
+.task-action {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  border-radius: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.2rem 0.45rem;
+  cursor: pointer;
+}
+.task-action:hover { border-color: var(--accent); color: var(--ink); }
+
+.projects-group-name {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin-top: 0.2rem;
+}

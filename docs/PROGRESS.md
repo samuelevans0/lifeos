@@ -1328,3 +1328,186 @@
   afterward, no `workerd.exe` remaining.
 - Commit: `782d71a` (grid classifies isComplete before isPaused so a pause
   never masks a completed day)
+
+## Task 15: The Tasks card
+
+- The second card on the dashboard, below Habits -- the most-looked-at list
+  in the app. Same split as Task 14's `habits.js`: `createTasksModel(store)`
+  is store-backed but DOM-free (what `tests/client/tasks-model.test.js`
+  exercises); `mountTasks(el, model)` is the view and holds no business
+  logic of its own.
+- **Sectioning is never re-derived.** `sectionTasks` (`client/core/
+  sort-tasks.js`, Task 5) is the only place that decides which of the five
+  buckets a task belongs in; the model's `sections(today)` composes it
+  directly against the flattened task list, the same direct-composition
+  pattern `habits.js` uses for `streak.js`. `nextOccurrence`
+  (`client/core/repeat.js`, Task 3) is likewise only ever called, never
+  reimplemented.
+- **`completeTask(store, task, today)`**, the one piece of real logic this
+  card has, copied verbatim from the brief and exported standalone (not
+  folded into the model closure) so the two stay line-for-line checkable:
+  a one-time task (`body.repeat` falsy) is completed by stamping
+  `completedAt: Date.now()`. A repeating task is **rescheduled, not
+  completed away** -- `completedAt` is written back as `null` and `due`/
+  `scheduled` advance via `nextOccurrence`, each only if it was already set
+  on the task (`due: body.due ? next : null`). **Anchoring is a genuine
+  fork**: `anchor: "completion"` computes `nextOccurrence` from `today`
+  (the plants get watered three days after you actually did it, not three
+  days after whenever they were last nominally due); anything else
+  (`anchor: "date"`, or no anchor at all) computes from
+  `body.due || body.scheduled || today` (rent stays on the 1st even if
+  paid late). **An unrecognised repeat rule** -- `nextOccurrence` returns
+  `null` -- **completes the task** exactly like a one-time task, rather
+  than looping forever or leaving it permanently un-completable and
+  invisible to every section.
+- `createTasksModel(store)`'s other methods, all against the `task` and
+  `project` record shapes from spec §2.5:
+  - `load()`: the full raw task list, unsectioned, unfiltered by
+    completion. Not exercised by the ten pinned tests -- exists so the
+    view can look up a task's current fields when opening the editor on an
+    existing row, since the interface has no separate `get(id)` and
+    `sections()`/`projects()` alone don't cover "give me task X as-is".
+  - `add(fields)` / `update(id, fields)`: `add` stamps `completedAt: null`
+    and `createdAt: Date.now()` and normalizes every optional field to
+    `null` rather than `undefined`, matching the wire shape `sort-tasks.js`
+    expects (`task.due`, not `task.due ?? undefined`). `update` merges
+    fields onto the existing stored body via `store.get` + spread, so a
+    partial edit (e.g. just `notes`) never clobbers the rest of the record.
+  - `remove(id)`: `store.remove` -- a tombstone, per Task 9's contract, not
+    a hard delete.
+  - `addProject(name)` / `removeProject(id)`: `addProject` appends with
+    `order = max(existing) + 1`, same pattern as `habits.js`'s habit
+    ordering. **`removeProject` tombstones the project record only** --
+    it never touches any task's `project` field. A task that pointed at a
+    since-deleted project keeps carrying that (now stale) id: projects are
+    labels, not containers (spec §2.5), so a task's existence and identity
+    never depend on the label still existing. The view resolves an
+    unresolvable project id the same as "no project" when displaying, and
+    the editor keeps a stale id selectable (as "Unknown project") so
+    re-saving an orphaned task without touching the project field doesn't
+    silently clear it.
+- `mountTasks(el, model)`: an "+ Add task" toggle **pinned to the top of the
+  card** (the brief's explicit instruction -- this reverses Habits, where
+  the add control sits at the bottom, because this is the list the owner
+  edits most), then the five sections in order, each with a heading
+  showing its live count. One form builder (`buildTaskForm`) is shared by
+  add and inline edit: title, due, scheduled, a repeat kind select (days /
+  weeks / monthly-on-date / yearly -- `weekdays` and `monthlyNth` need
+  extra parameters, weekday list and nth-occurrence, that the brief's
+  editor field list ("repeat kind + interval + anchor") doesn't call for,
+  so they're left off the picker; `repeat.js` itself is untouched and
+  still supports both) with interval (`n`) and anchor shown once a kind is
+  picked, a project select (plus a "New project (optional)" text field
+  that creates one inline via `model.addProject` on submit), and notes.
+  Editing swaps a row's own `<li>` content for the same form in place;
+  cancel or submit both resolve through the shared `refresh()`, which
+  re-fetches `sections()`/`projects()` and repaints the whole card --
+  simpler than tracking per-row state, and safe because nothing here holds
+  DOM references across a refresh.
+  - **Ordering within a section** (deferred from Task 5): `scheduledToday`
+    is sorted by title in the view before rendering. `projects` is
+    grouped by project name (unlabeled tasks first, under "No project"),
+    then title within each group -- `sectionTasks` itself is untouched;
+    both sorts happen in `mountTasks`, never in `sort-tasks.js`.
+  - Dated tasks show their project as a chip (`.task-chip`) resolved
+    against a fresh `id -> name` map built from `model.projects()` each
+    refresh; undated project tasks don't repeat the chip since the
+    Projects section already groups them under the project's name.
+  - Completing a task is a checkbox (`.task-checkbox`, unchecked by
+    default since a section only ever holds incomplete tasks) rather than
+    a toggle -- there is no "uncomplete" affordance in this UI, matching
+    `complete()`'s own one-directional semantics.
+  - **All user text reaches the DOM through `textContent`** -- verified by
+    grep, zero `innerHTML` in the file. No inline `style="..."` attributes
+    or `on*=""` handlers -- verified by grep, zero `.style.` property
+    writes and zero `setAttribute("style"`; every visual rule lives in
+    `public/app.css`, every handler is `addEventListener`.
+  - **`currentToday()`** is a second copy of `habits.js`'s function of the
+    same name (browser IANA zone, `"00:00"` boundary, same as `civil.js`'s
+    own default) rather than an import from it -- this file stays as
+    self-contained as `habits.js` is from it. Both will move to a shared
+    helper once Task 16 (Settings) makes the day boundary configurable and
+    there's a real reason to centralize it, same reasoning `habits.js`
+    already documented for itself.
+- `client/main.js`: `tasksCard()` replaces the `placeholderCard("tasks", ...)`
+  stub, same shape as `habitsCard()` including its Task-14-review-fix
+  rejection handling (`getStore().then(...).catch(...)`, rendering a
+  `.tasks-error` message rather than leaving a silent unhandled rejection
+  and a card that simply never paints). The now-unused generic
+  `placeholderCard` helper was deleted entirely -- Tasks was its last
+  caller.
+- `public/app.css`: new `.tasks*`/`.task-*`/`.projects-group-name` rules
+  extending the existing panel/mono-label language -- no new visual
+  system, no emoji, no pill shapes, same small border-radii as `.habit-*`.
+  `--bad` for the overdue due-date meta line, `--accent` for the repeat
+  badge, otherwise `--dim`/`--line`/`--ink` throughout.
+- Tests: `npx vitest run --project client tasks-model` -- 10 passed,
+  matching the brief's ten enumerated behaviours one-for-one (RED first:
+  `Cannot find module '../../client/ui/tasks.js'`; GREEN after
+  implementing):
+  - `complete()` (5): a one-time task disappears from every section
+    (asserted against all five, not just the one it started in); a
+    repeating task reschedules (`completedAt` stays `null`, `due` advances
+    from `2026-08-10` to `2026-08-11` for `{kind:"days",n:1,anchor:"date"}`);
+    a completion-anchored repeat anchors to `today` -- completed `08-10`
+    with `{kind:"days",n:3}` on a task due `08-01` lands on `2026-08-13`,
+    not the date-anchored `2026-08-04`, the brief's own named regression
+    case; a scheduled-only task (no due) advances `scheduled` and leaves
+    `due` `null`; an unrecognised rule (`{kind:"orbital-decay"}`) completes
+    the task (`completedAt` a real number, not stuck at `null`).
+  - `sections()` (1): one task per bucket (overdue/dueToday/scheduledToday/
+    scheduled/projects), each landing in exactly the expected section.
+  - Projects as labels (4): a project exists via `projects()` immediately
+    after `addProject`, no task required; an undated project task stays in
+    `projects`; a dated project task (`due: today`) is lifted into
+    `dueToday` and is absent from `projects`; deleting a project leaves the
+    task's row intact with its stale `project` id still attached, while the
+    project itself no longer appears in `projects()`.
+- Full suite: `npx vitest run` -- 223 passed (213 prior + 10 new; no
+  regressions elsewhere).
+- Build: `npm run build` succeeds; `public/app.js` 56.1kb (up from ~35.5kb,
+  bundling `tasks.js` and its `sort-tasks.js`/`repeat.js` imports into the
+  app bundle for the first time).
+- **Screenshot** (`docs/screenshots/tasks.png`, 1440x900): seeded six tasks
+  and two projects directly into the page's own IndexedDB (`scripts/
+  _seed-tasks-tmp.mjs`, scratch, deleted after use -- same convention as
+  Task 14's habits seed script), one per section plus the two
+  project/repeat requirements folded into existing sections rather than
+  added as extras: **File taxes** (due 5 days ago) -- Overdue (1);
+  **Pay rent** (due today, `{kind:"monthlyDate",n:1,anchor:"date"}`) --
+  Due today (1), doubling as the repeating-task proof, visible "REPEATS"
+  badge; **Water plants** (scheduled today) -- Scheduled today (1);
+  **Renew website hosting** (due in 10 days, project "Website") --
+  Scheduled (1), doubling as the dated-project-task proof, visible
+  "WEBSITE" chip next to the due date; **Fix the fence** (project "Home",
+  undated) and **Clean the garage** (no project, undated) -- Projects (2),
+  grouped under "Home" and "No project" respectively. Verified
+  programmatically before saving, not just eyeballed: `page.evaluate`
+  extracted each section heading's text and count
+  (`["Overdue (1)","Due today (1)","Scheduled today (1)","Scheduled (1)",
+  "Projects (2)"]`), a `.task-row` count of `6`, exactly one
+  `.task-repeat-badge`, one `.task-chip` reading `"Website"`, and both
+  group labels (`"No project"`, `"Home"`) -- all matching the seed data
+  exactly. The rendered PNG shows all five section headings with non-zero
+  counts, the red "OVERDUE ·" meta line on File taxes, the teal "REPEATS"
+  badge on Pay rent, the "WEBSITE" chip on Renew website hosting, and the
+  Projects section's two named groups -- not three empty sections, per the
+  brief's explicit bar for what the screenshot has to prove.
+- **Not covered / not verified**: live interaction in a real browser beyond
+  the seed script's read-only proof (add/edit/delete/complete were not
+  clicked through Puppeteer this round -- the ten model tests are the
+  behavioral proof for `complete()`'s logic, and the view has no business
+  logic of its own to verify beyond "does it render what the model
+  returns," which the screenshot's DOM assertions cover). Drag-to-reorder
+  does not apply to this card (not in the brief). Mobile layout
+  specifically for Tasks (Task 12's mobile screenshot already covers the
+  shared `.card`/`.card-body` shell at 390px; nothing here changes that
+  behavior).
+- `wrangler dev`/`workerd`: the respawning-child quirk noted in every prior
+  task hit again -- a plain `Stop-Process -Force` on the `workerd`
+  processes left two freshly respawned ones within two seconds. Traced the
+  actual parent chain with `Get-CimInstance Win32_Process` (`npx` ->
+  `wrangler` bin -> the real dev-server `node` process -> `workerd`) and
+  `taskkill /F /T` on the top-level `npx` PID took the whole tree down in
+  one pass. Confirmed clear via `Get-Process workerd` and
+  `Get-NetTCPConnection -LocalPort 8787`, both empty afterward.

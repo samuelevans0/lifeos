@@ -1,0 +1,604 @@
+// The Tasks card -- the second card on the dashboard, below Habits
+// (client/main.js), and the most-looked-at list in the app. Same
+// deliberate split as Task 14's habits.js: createTasksModel(store) is
+// store-backed but DOM-free, so tests/client/tasks-model.test.js can
+// exercise it directly; mountTasks(el, model) is the view and holds no
+// business logic of its own.
+//
+// Sectioning is never re-derived here -- sectionTasks (client/core/
+// sort-tasks.js, Task 5) is the one place that decides which of the five
+// buckets a task belongs in. This file only composes it, the same
+// direct-composition discipline habits.js uses for streak.js.
+//
+// Two semantics the owner drew a hard line on:
+//   - A due date is a hard deadline that can go overdue. A scheduled date
+//     never goes overdue -- a past one rolls forward to "scheduled today".
+//     (Both live entirely inside sort-tasks.js; nothing here re-checks a
+//     date against `today`.)
+//   - Repeat anchoring is a genuine fork in complete(), not a detail:
+//     `anchor: "date"` reschedules from the task's own due/scheduled date
+//     (rent stays on the 1st even if paid late); `anchor: "completion"`
+//     reschedules from the moment it was actually done (water the plants
+//     three days after you last did). Swapping them produces a task that
+//     either drifts forward every late completion, or one that never moves.
+import { sectionTasks } from "../core/sort-tasks.js";
+import { nextOccurrence } from "../core/repeat.js";
+import { todayCivil } from "../core/civil.js";
+
+function toRecord(row) {
+  return { id: row.id, ...row.body };
+}
+
+// completeTask(store, task, today) -- the one piece of real logic this card
+// has. `task` is a store row ({id, body, ...}), the shape store.get(id)
+// returns, not a flattened record -- kept as a standalone export (not
+// folded into the model closure) so the brief's reference implementation
+// and this file's actual implementation are checkable against each other
+// line for line.
+export async function completeTask(store, task, today) {
+  const body = task.body;
+  if (!body.repeat) {
+    return store.put("task", task.id, { ...body, completedAt: Date.now() });
+  }
+
+  const anchorDate = body.repeat.anchor === "completion" ? today : (body.due || body.scheduled || today);
+  const next = nextOccurrence(body.repeat, anchorDate);
+
+  // An unrecognised repeat rule must complete the task, not loop or strand
+  // it -- nextOccurrence returns null here, never throws.
+  if (!next) return store.put("task", task.id, { ...body, completedAt: Date.now() });
+
+  return store.put("task", task.id, {
+    ...body,
+    completedAt: null,
+    due: body.due ? next : null,
+    scheduled: body.scheduled ? next : null,
+  });
+}
+
+export function createTasksModel(store) {
+  async function readTasks() {
+    const rows = await store.list("task");
+    return rows.map(toRecord);
+  }
+
+  async function readProjects() {
+    const rows = await store.list("project");
+    return rows.map(toRecord).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }
+
+  return {
+    // The full raw task list -- not sectioned, not filtered by completion.
+    // The view uses this to look up a task's current fields when opening
+    // the editor on an existing row (the interface has no separate
+    // get(id), and sections()/projects() alone don't cover "give me task X
+    // as-is").
+    async load() {
+      return readTasks();
+    },
+
+    async add(fields) {
+      const id = crypto.randomUUID();
+      await store.put("task", id, {
+        title: String(fields.title || "").trim(),
+        notes: fields.notes || "",
+        due: fields.due || null,
+        scheduled: fields.scheduled || null,
+        project: fields.project || null,
+        repeat: fields.repeat || null,
+        completedAt: null,
+        createdAt: Date.now(),
+      });
+      return id;
+    },
+
+    async update(id, fields) {
+      const row = await store.get(id);
+      if (!row) return;
+      await store.put("task", id, { ...row.body, ...fields });
+    },
+
+    async complete(id, today) {
+      const row = await store.get(id);
+      if (!row) return;
+      return completeTask(store, row, today);
+    },
+
+    async remove(id) {
+      await store.remove(id);
+    },
+
+    async sections(today) {
+      const tasks = await readTasks();
+      return sectionTasks(tasks, today);
+    },
+
+    async projects() {
+      return readProjects();
+    },
+
+    async addProject(name) {
+      const projects = await readProjects();
+      const order = projects.reduce((max, p) => Math.max(max, p.order ?? -1), -1) + 1;
+      const id = crypto.randomUUID();
+      await store.put("project", id, { name: String(name || "").trim(), order });
+      return id;
+    },
+
+    // Tombstones the project record only. A task's `project` field is
+    // never touched, never cleared -- it keeps carrying the (now stale) id.
+    // Projects are labels, not containers (spec §2.5): a task's existence
+    // never depends on the label existing. The view treats an id that no
+    // longer resolves to any project the same as "no project."
+    async removeProject(id) {
+      await store.remove(id);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// View. No business logic: every decision here reads a field the model
+// handed it and turns it into DOM. Styling is entirely via classes in
+// public/app.css and individual CSSOM property assignment -- the CSP
+// (`style-src 'self'`, no `unsafe-inline`) rules out `style="..."`
+// attributes, and every handler is wired with addEventListener, never an
+// inline `on*` attribute. Task titles, notes and project names reach the
+// DOM through `textContent` only, never `innerHTML`.
+// ---------------------------------------------------------------------------
+
+const DAY_BOUNDARY = "00:00";
+
+// The current civil date in the browser's own timezone. Deliberately a
+// second copy of habits.js's currentToday() rather than an import from it --
+// this file stays self-contained the same way habits.js does not reach into
+// this one. Both will move to a shared helper once Task 16 (Settings) makes
+// the day boundary configurable and there's a real reason to centralize it.
+function currentToday(now = new Date()) {
+  return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
+}
+
+const REPEAT_KINDS = [
+  { value: "", label: "Does not repeat" },
+  { value: "days", label: "Every N days" },
+  { value: "weeks", label: "Every N weeks" },
+  { value: "monthlyDate", label: "Monthly (same date)" },
+  { value: "yearly", label: "Yearly" },
+];
+
+function fieldWrap(labelText) {
+  const wrap = document.createElement("div");
+  wrap.className = "tasks-add-field";
+  const label = document.createElement("label");
+  label.className = "tasks-add-label";
+  label.textContent = labelText;
+  wrap.append(label);
+  return wrap;
+}
+
+// One form builder shared by "add" and "edit" -- the editor takes title,
+// due, scheduled, repeat kind + interval + anchor, project and notes, per
+// the brief, in both places rather than two slightly-different forms.
+function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel }) {
+  const form = document.createElement("form");
+  form.className = "tasks-add-form";
+
+  const titleField = fieldWrap("Title");
+  const titleInput = document.createElement("input");
+  titleInput.type = "text";
+  titleInput.className = "tasks-add-input";
+  titleInput.required = true;
+  titleInput.maxLength = 200;
+  titleInput.value = initial.title || "";
+  titleField.append(titleInput);
+
+  const dueField = fieldWrap("Due");
+  const dueInput = document.createElement("input");
+  dueInput.type = "date";
+  dueInput.className = "tasks-add-input";
+  dueInput.value = initial.due || "";
+  dueField.append(dueInput);
+
+  const scheduledField = fieldWrap("Scheduled");
+  const scheduledInput = document.createElement("input");
+  scheduledInput.type = "date";
+  scheduledInput.className = "tasks-add-input";
+  scheduledInput.value = initial.scheduled || "";
+  scheduledField.append(scheduledInput);
+
+  const repeatField = fieldWrap("Repeat");
+  const repeatSelect = document.createElement("select");
+  repeatSelect.className = "tasks-add-select";
+  for (const opt of REPEAT_KINDS) {
+    const option = document.createElement("option");
+    option.value = opt.value;
+    option.textContent = opt.label;
+    repeatSelect.append(option);
+  }
+  repeatSelect.value = initial.repeat?.kind || "";
+  repeatField.append(repeatSelect);
+
+  const repeatDetail = document.createElement("div");
+  repeatDetail.className = "tasks-add-repeat-detail";
+  repeatDetail.hidden = !initial.repeat;
+
+  const nField = fieldWrap("Every");
+  const nInput = document.createElement("input");
+  nInput.type = "number";
+  nInput.className = "tasks-add-input";
+  nInput.min = "1";
+  nInput.step = "1";
+  nInput.value = String(initial.repeat?.n || 1);
+  nField.append(nInput);
+
+  const anchorField = fieldWrap("Anchor");
+  const anchorSelect = document.createElement("select");
+  anchorSelect.className = "tasks-add-select";
+  const dateOpt = document.createElement("option");
+  dateOpt.value = "date";
+  dateOpt.textContent = "From due/scheduled date";
+  const completionOpt = document.createElement("option");
+  completionOpt.value = "completion";
+  completionOpt.textContent = "From completion day";
+  anchorSelect.append(dateOpt, completionOpt);
+  anchorSelect.value = initial.repeat?.anchor === "completion" ? "completion" : "date";
+  anchorField.append(anchorSelect);
+
+  repeatDetail.append(nField, anchorField);
+
+  repeatSelect.addEventListener("change", () => {
+    repeatDetail.hidden = !repeatSelect.value;
+  });
+
+  const projectField = fieldWrap("Project");
+  const projectSelect = document.createElement("select");
+  projectSelect.className = "tasks-add-select";
+  const noneOption = document.createElement("option");
+  noneOption.value = "";
+  noneOption.textContent = "No project";
+  projectSelect.append(noneOption);
+  for (const project of projects) {
+    const option = document.createElement("option");
+    option.value = project.id;
+    option.textContent = project.name;
+    projectSelect.append(option);
+  }
+  // Editing a task whose project was since deleted (orphaned): keep the
+  // stale id selectable so saving without touching this field doesn't
+  // silently clear it.
+  if (initial.project && !projects.some((p) => p.id === initial.project)) {
+    const orphanOption = document.createElement("option");
+    orphanOption.value = initial.project;
+    orphanOption.textContent = "Unknown project";
+    projectSelect.append(orphanOption);
+  }
+  projectSelect.value = initial.project || "";
+  projectField.append(projectSelect);
+
+  const newProjectField = fieldWrap("New project (optional)");
+  const newProjectInput = document.createElement("input");
+  newProjectInput.type = "text";
+  newProjectInput.className = "tasks-add-input";
+  newProjectInput.maxLength = 60;
+  newProjectField.append(newProjectInput);
+
+  const notesField = fieldWrap("Notes");
+  const notesInput = document.createElement("textarea");
+  notesInput.className = "tasks-add-textarea";
+  notesInput.rows = 2;
+  notesInput.maxLength = 2000;
+  notesInput.value = initial.notes || "";
+  notesField.append(notesInput);
+
+  const actions = document.createElement("div");
+  actions.className = "tasks-add-actions";
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "tasks-add-submit";
+  submit.textContent = submitLabel;
+
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "tasks-add-cancel";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => onCancel());
+
+  actions.append(submit, cancel);
+
+  form.append(
+    titleField, dueField, scheduledField, repeatField, repeatDetail,
+    projectField, newProjectField, notesField, actions,
+  );
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const title = titleInput.value.trim();
+    if (!title) return;
+    submit.disabled = true;
+    try {
+      let projectId = projectSelect.value || null;
+      const newProjectName = newProjectInput.value.trim();
+      if (newProjectName) projectId = await model.addProject(newProjectName);
+
+      const repeat = repeatSelect.value
+        ? {
+            kind: repeatSelect.value,
+            n: Math.max(1, Math.trunc(Number(nInput.value)) || 1),
+            anchor: anchorSelect.value === "completion" ? "completion" : "date",
+          }
+        : null;
+
+      await onDone({
+        title,
+        due: dueInput.value || null,
+        scheduled: scheduledInput.value || null,
+        project: projectId,
+        repeat,
+        notes: notesInput.value.trim(),
+      });
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  return { form, titleInput };
+}
+
+function buildAddSection(model, refresh) {
+  const wrap = document.createElement("div");
+  wrap.className = "tasks-add";
+
+  const toggleButton = document.createElement("button");
+  toggleButton.type = "button";
+  toggleButton.className = "tasks-add-toggle";
+  toggleButton.textContent = "+ Add task";
+
+  let formEl = null;
+
+  toggleButton.addEventListener("click", async () => {
+    if (formEl) {
+      formEl.remove();
+      formEl = null;
+      return;
+    }
+    const projects = await model.projects();
+    const { form, titleInput } = buildTaskForm({
+      model,
+      initial: {},
+      projects,
+      submitLabel: "Add",
+      onCancel: () => {
+        formEl?.remove();
+        formEl = null;
+      },
+      onDone: async (fields) => {
+        await model.add(fields);
+        formEl?.remove();
+        formEl = null;
+        await refresh();
+      },
+    });
+    formEl = form;
+    wrap.append(form);
+    titleInput.focus();
+  });
+
+  wrap.append(toggleButton);
+  return wrap;
+}
+
+function buildRow(task, ctx) {
+  const { model, today, projectsById, refresh, sectionKey } = ctx;
+
+  const row = document.createElement("li");
+  row.className = "task-row";
+  row.dataset.id = task.id;
+
+  function renderContent() {
+    row.textContent = "";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "task-checkbox";
+    checkbox.setAttribute("aria-label", `Complete ${task.title}`);
+    checkbox.addEventListener("change", async () => {
+      checkbox.disabled = true;
+      await model.complete(task.id, today);
+      await refresh();
+    });
+
+    const info = document.createElement("div");
+    info.className = "task-info";
+
+    const title = document.createElement("div");
+    title.className = "task-title";
+    title.textContent = task.title; // textContent only -- never innerHTML.
+    info.append(title);
+
+    const meta = document.createElement("div");
+    meta.className = "task-meta";
+
+    if (task.due) {
+      const dueSpan = document.createElement("span");
+      dueSpan.className = sectionKey === "overdue" ? "task-due task-due-overdue" : "task-due";
+      dueSpan.textContent = sectionKey === "overdue" ? `Overdue · ${task.due}` : `Due ${task.due}`;
+      meta.append(dueSpan);
+    }
+    if (task.scheduled) {
+      const schedSpan = document.createElement("span");
+      schedSpan.textContent = `Scheduled ${task.scheduled}`;
+      meta.append(schedSpan);
+    }
+    if (task.repeat) {
+      const repeatSpan = document.createElement("span");
+      repeatSpan.className = "task-repeat-badge";
+      repeatSpan.textContent = "Repeats";
+      meta.append(repeatSpan);
+    }
+    // Dated tasks show their project as a chip; undated project tasks are
+    // already grouped by project name in the Projects section itself, so a
+    // chip there would be redundant.
+    if (task.project && sectionKey !== "projects") {
+      const projectName = projectsById.get(task.project);
+      if (projectName) {
+        const chip = document.createElement("span");
+        chip.className = "task-chip";
+        chip.textContent = projectName; // textContent only.
+        meta.append(chip);
+      }
+    }
+    if (meta.childNodes.length > 0) info.append(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "task-actions";
+
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "task-action";
+    editButton.textContent = "Edit";
+    editButton.addEventListener("click", async () => {
+      const projects = await model.projects();
+      row.textContent = "";
+      const { form, titleInput } = buildTaskForm({
+        model,
+        initial: task,
+        projects,
+        submitLabel: "Save",
+        onCancel: () => renderContent(),
+        onDone: async (fields) => {
+          await model.update(task.id, fields);
+          await refresh();
+        },
+      });
+      row.append(form);
+      titleInput.focus();
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "task-action";
+    deleteButton.textContent = "Delete";
+    deleteButton.addEventListener("click", async () => {
+      await model.remove(task.id);
+      await refresh();
+    });
+
+    actions.append(editButton, deleteButton);
+
+    row.append(checkbox, info, actions);
+  }
+
+  renderContent();
+  return row;
+}
+
+function buildSection(heading, tasks, ctx) {
+  const section = document.createElement("div");
+  section.className = "tasks-section";
+
+  const h = document.createElement("h3");
+  h.className = "tasks-section-heading";
+  h.textContent = tasks.length ? `${heading} (${tasks.length})` : heading;
+  section.append(h);
+
+  if (tasks.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "tasks-empty";
+    empty.textContent = "Nothing here.";
+    section.append(empty);
+    return section;
+  }
+
+  const list = document.createElement("ul");
+  list.className = "tasks-list";
+  for (const task of tasks) list.append(buildRow(task, ctx));
+  section.append(list);
+  return section;
+}
+
+// Deferred from sort-tasks.js (Task 5): `projects` arrives unsorted -- the
+// module's contract is sectioning, not presentation. Grouped here by
+// project name (unlabeled tasks first, under "No project"), then title
+// within each group, so the block reads as a stable list rather than
+// whatever order the store happened to return.
+function buildProjectsSection(tasks, projectsById, ctx) {
+  const section = document.createElement("div");
+  section.className = "tasks-section";
+
+  const h = document.createElement("h3");
+  h.className = "tasks-section-heading";
+  h.textContent = tasks.length ? `Projects (${tasks.length})` : "Projects";
+  section.append(h);
+
+  if (tasks.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "tasks-empty";
+    empty.textContent = "Nothing here.";
+    section.append(empty);
+    return section;
+  }
+
+  const groupName = (task) => (task.project && projectsById.get(task.project)) || "";
+  const sorted = [...tasks].sort((a, b) => {
+    const byGroup = groupName(a).localeCompare(groupName(b));
+    return byGroup !== 0 ? byGroup : a.title.localeCompare(b.title);
+  });
+
+  let currentGroup;
+  let list = null;
+  for (const task of sorted) {
+    const group = groupName(task);
+    if (group !== currentGroup) {
+      currentGroup = group;
+      const groupLabel = document.createElement("div");
+      groupLabel.className = "projects-group-name";
+      groupLabel.textContent = group || "No project";
+      section.append(groupLabel);
+      list = document.createElement("ul");
+      list.className = "tasks-list";
+      section.append(list);
+    }
+    list.append(buildRow(task, ctx));
+  }
+
+  return section;
+}
+
+export async function mountTasks(el, model) {
+  el.textContent = "";
+
+  const wrap = document.createElement("div");
+  wrap.className = "tasks";
+
+  const body = document.createElement("div");
+  body.className = "tasks-sections";
+
+  async function refresh() {
+    const today = currentToday();
+    const [sections, projects] = await Promise.all([model.sections(today), model.projects()]);
+    const projectsById = new Map(projects.map((p) => [p.id, p.name]));
+
+    body.textContent = "";
+
+    const baseCtx = { model, today, projectsById, refresh };
+
+    body.append(buildSection("Overdue", sections.overdue, { ...baseCtx, sectionKey: "overdue" }));
+    body.append(buildSection("Due today", sections.dueToday, { ...baseCtx, sectionKey: "dueToday" }));
+
+    // scheduledToday: sorted by title in the view (deferred here from
+    // Task 5, per the brief -- sectionTasks's contract is sectioning only).
+    const scheduledTodaySorted = [...sections.scheduledToday].sort((a, b) => a.title.localeCompare(b.title));
+    body.append(buildSection("Scheduled today", scheduledTodaySorted, { ...baseCtx, sectionKey: "scheduledToday" }));
+
+    body.append(buildSection("Scheduled", sections.scheduled, { ...baseCtx, sectionKey: "scheduled" }));
+
+    body.append(buildProjectsSection(sections.projects, projectsById, { ...baseCtx, sectionKey: "projects" }));
+  }
+
+  const addSection = buildAddSection(model, refresh);
+
+  wrap.append(addSection, body);
+  el.append(wrap);
+
+  await refresh();
+}
