@@ -1,0 +1,27 @@
+# Reference copy only -- this file does NOT deploy anything. The pinger is
+# pasted into the Cloudflare dashboard by hand (Workers & Pages -> Create
+# Worker -> paste src/index.js's contents), because the Pages-scoped deploy
+# token used for the rest of this repo cannot deploy Workers. See
+# docs/DEPLOY.md for the exact steps.
+#
+# Kept here so the intended settings are version-controlled even though the
+# dashboard is the actual source of truth for what's live -- the same
+# pattern Soda City Cubing's cron-pinger/wrangler.toml already uses.
+name = "samuelos-tick-pinger"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+# Set on the Worker itself, in the dashboard (Settings -> Variables and
+# Secrets) -- NOT here, and NOT via this file:
+#   APP_ORIGIN   Plaintext variable, e.g. "https://os.374585.xyz" -- NO
+#                trailing slash (docs/DEPLOY.md explains why that matters).
+#   TICK_SECRET  Secret (not Plaintext) -- must match the Pages project's
+#                own TICK_SECRET exactly, including no trailing newline.
+#
+# A Worker with only a cron trigger and no route correctly shows "No URLs
+# enabled" in the dashboard's Workers list -- that label describes inbound
+# routes, which this Worker has none of; it only ever makes an outbound
+# fetch. Don't mistake it for a sign the Worker is misconfigured.

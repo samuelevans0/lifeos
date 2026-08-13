@@ -1,0 +1,284 @@
+# Deploying SamuelOS
+
+This is a one-sitting runbook, in order. SamuelOS has never been live —
+nothing here has been run against production, so read the whole thing before
+starting rather than discovering a step out of order.
+
+Three things in this list are **dashboard-only**, not CLI, for reasons that
+won't change: pasting the pinger Worker (the Pages-scoped deploy token
+cannot deploy Workers at all), attaching the custom domain (the token has no
+DNS scope), and creating the D1 binding on the Pages project (Pages reads
+its production bindings from the dashboard, not from `wrangler.toml`, which
+only governs local `wrangler dev`). Everything else can go through the CLI.
+
+## 0. Before you start
+
+- `npx vitest run` — confirm the full suite is green locally.
+- `npm run build` — confirms `public/_worker.js`, `public/app.js`,
+  `public/sw.js` build clean.
+- Have ready: a real password for the app (this is `/api/setup`'s
+  `authToken`, not stored in this repo anywhere), and the values you'll use
+  for `SESSION_SECRET` and `TICK_SECRET` (any long random string — generate
+  with `node -e "console.log(crypto.randomUUID()+crypto.randomUUID())"` if
+  you don't already have one you prefer).
+
+## 1. Create the D1 database
+
+```
+npx wrangler d1 create samuelos-db
+```
+
+This prints a `database_id`. You don't need to edit `wrangler.toml` with
+it — that file's `database_id = "local"` is only ever read by local
+`wrangler dev`. The **production** binding is a dashboard step (§4).
+
+Apply the schema to the real, remote database — note `--remote`, without it
+this silently targets a local sqlite file instead:
+
+```
+npx wrangler d1 execute samuelos-db --remote --file=schema.sql
+```
+
+## 2. Deploy the Pages project
+
+```
+npm run build
+npx wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true
+```
+
+If this is truly the first deployment and wrangler complains the project
+doesn't exist yet, create it first, then re-run the deploy command above:
+
+```
+npx wrangler pages project create samuelos --production-branch main
+```
+
+`wrangler pages deploy` only uploads the `public/` directory you point it
+at — not the whole repo — so `schema.sql`, `.dev.vars`, and everything else
+outside `public/` stays off the public internet. Don't widen that directory
+argument.
+
+## 3. Claim the vault — do this immediately, before anything else
+
+**This is the single most time-sensitive step in this whole runbook.**
+Until `/api/setup` completes, the deployed app is an *unclaimed* vault: the
+first `POST /api/setup` request wins, permanently, and there is no way to
+undo a wrong claim short of clearing the `vault` table and starting over
+(possible, see §9, but not something you want to need on day one). The
+origin check (`checkOrigin`, `src/lib/http.js`) makes a claim from another
+website impossible, but it does nothing to stop a human who simply has the
+URL and loads it in a browser — and once this is deployed, the URL is
+reachable by anyone who finds it, guesses it, or catches it in a Certificate
+Transparency log.
+
+So: the moment step 2's deploy finishes, open the site yourself and
+complete first-run setup before doing anything else — before attaching the
+custom domain, before configuring the pinger, before walking away from the
+keyboard.
+
+## 4. Bind D1 to the Pages project (dashboard)
+
+Cloudflare Pages dashboard → your `samuelos` project → **Settings → Functions
+→ D1 database bindings** → add a binding named exactly `DB` (matches
+`env.DB` throughout `src/`) pointing at `samuelos-db`. Save, and trigger a
+new deployment if the dashboard asks for one — a binding added after a
+deploy doesn't retroactively apply to it.
+
+## 5. Set the Pages project's secrets
+
+```
+npx wrangler pages secret put SESSION_SECRET --project-name samuelos
+npx wrangler pages secret put TICK_SECRET --project-name samuelos
+npx wrangler pages secret put VAPID_PUBLIC_KEY --project-name samuelos
+npx wrangler pages secret put VAPID_PRIVATE_KEY --project-name samuelos
+npx wrangler pages secret put VAPID_SUBJECT --project-name samuelos
+```
+
+Generate the VAPID keypair locally first if you haven't: `npm run vapid`
+(uses `scripts/generate-vapid.mjs`, zero dependencies) — it prints the
+public key, the private JWK to paste in as `VAPID_PRIVATE_KEY`, and reminds
+you `VAPID_SUBJECT` wants a `mailto:` address.
+
+**`TICK_SECRET` must be a Secret, not a Plaintext variable.** They behave
+identically at runtime, which is exactly the trap: Soda City Cubing's
+equivalent value was left as Plaintext, and the full value sat readable on
+the dashboard's Variables page — later confirmed partially visible in an
+unrelated screenshot. `wrangler pages secret put` always creates a Secret,
+so using it (rather than typing the value into a Plaintext field in the
+dashboard UI) sidesteps the mistake entirely. If you ever add or edit these
+through the dashboard UI directly, double-check the type column says
+"Secret," not "Plaintext," before moving on.
+
+**Watch for a trailing newline.** Piping a value into `wrangler ... secret
+put` from a file, `echo`, or a PowerShell pipeline can silently append a
+`\r` or `\n` to the stored value, and an exact-match comparison (which is
+exactly what `TICK_SECRET` gets, in `src/lib/hmac.js`'s `timingSafeEqualStr`)
+then fails against an otherwise-correct value with no indication why. From
+Git Bash, `printf` — not `echo` — keeps the value exact:
+
+```
+printf '%s' 'your-actual-secret-value' | npx wrangler pages secret put TICK_SECRET --project-name samuelos
+```
+
+If a tick ever starts 403ing with a signature you're sure is right, a
+trailing newline on one side or the other is the first thing to suspect —
+re-`printf`-pipe the secret on both the Pages project and the pinger Worker
+(§6) and retest before looking anywhere else.
+
+## 6. Paste the pinger Worker (dashboard, not CLI)
+
+The Pages-scoped deploy token used above cannot deploy Workers — this step
+genuinely cannot be scripted with the credentials this repo's automation
+has. Cloudflare dashboard → Workers & Pages → **Create → Create Worker** →
+name it (e.g. `samuelos-tick-pinger`) → in the editor, replace the
+generated code with the full contents of `cron-pinger/src/index.js` in this
+repo → **Deploy**.
+
+Then, on that Worker's own page:
+
+- **Settings → Variables and Secrets**:
+  - `APP_ORIGIN` — Plaintext, e.g. `https://os.374585.xyz`. **No trailing
+    slash.** See the callout below — this exact mistake cost real debugging
+    time on a sibling project's relay.
+  - `TICK_SECRET` — **Secret**, the identical value you set on the Pages
+    project in step 5. Same trailing-newline caution applies here, doubly,
+    because now there are two copies that both have to be exactly right.
+- **Triggers → Cron Triggers → Add Cron Trigger**: `* * * * *` (every
+  minute — matches `cron-pinger/wrangler.toml`'s reference copy, and
+  matches `src/api/tick.js`'s assumption of roughly 1,440 ticks/day).
+
+**If the Worker's summary page shows "No URLs enabled," that's normal, not
+a problem.** URLs/routes govern *inbound* HTTP requests to a Worker; this
+Worker never receives any — it only ever makes an *outbound* `fetch` to
+`/api/tick` on a timer. Don't go looking for a missing route. What actually
+matters is **Triggers → Cron Triggers** showing `* * * * *` — a Worker with
+the code pasted in but no cron trigger attached looks completely healthy
+and simply never runs, silently, forever. That specific failure mode is
+exactly what took down Soda City Cubing's announcer for most of a day.
+
+**Why `APP_ORIGIN` must have no trailing slash:** the pinger builds its
+request URL as `${APP_ORIGIN}/api/tick`. A trailing slash on `APP_ORIGIN`
+turns that into `.../xyz//api/tick` — a double slash, which does not equal
+`/api/tick` under `src/index.js`'s exact-string route match. My Email lost
+real hours to this exact class of bug on a different endpoint (`/ingest/`
+instead of `/ingest`): the request still arrived, but missed the router's
+exact match and fell through to the static-asset handler, which answered a
+POST with a plain 405 that gave no hint the endpoint even existed. Set it
+once, correctly, and it never comes up again — but it is worth typing
+carefully the first time.
+
+## 7. Attach the custom domain (dashboard, not CLI)
+
+Cloudflare Pages dashboard → `samuelos` project → **Custom domains → Set up
+a custom domain** → `os.374585.xyz`. The deploy token has no DNS scope, so
+this cannot be automated from this repo either — same category of
+limitation as step 6.
+
+**Propagation is not instant.** For roughly the 15 minutes after a Pages
+deploy (this one, and every one after it), the edge can still serve stale
+content — expect on the order of 1 request in 20 to a brand-new route to
+hit the previous build instead of the one you just shipped. If something
+looks broken immediately after a deploy, wait rather than debug: reload a
+few times a few minutes apart before concluding anything is actually wrong.
+This applies to the custom domain going live, too — don't panic if
+`os.374585.xyz` 404s or serves an old asset for the first few minutes.
+
+## 8. Install the PWA and enable notifications
+
+**iOS web push does not work in Safari's regular browser tab — at all.**
+It requires the PWA be installed to the Home Screen first (Share → Add to
+Home Screen), then opened from that home screen icon, then Settings →
+Notifications → "Enable notifications" clicked from inside that installed
+context. Skipping the install step doesn't produce an error; the
+notification just silently never arrives, with nothing in the UI to say
+why. This is an iOS platform requirement, not a SamuelOS bug — surfacing it
+here so it isn't rediscovered by staring at a phone that never buzzes.
+
+## 9. Password recovery
+
+**There is no recovery code, and none is needed** — this is the direct,
+intentional dividend of SamuelOS *not* being end-to-end encrypted (spec
+§8: `docs/superpowers/specs/2026-08-10-samuelos-phase-1-design.md`). You own
+the D1 database, so a forgotten password is fixed by clearing the vault row
+and re-running first-run setup — the exact same claim flow as step 3, just
+a second time:
+
+```
+npx wrangler d1 execute samuelos-db --remote --command "DELETE FROM vault WHERE id = 1"
+```
+
+Reload the site: it will show the first-run setup screen again (`GET
+/api/kdf` reports `{setup: false}` once the vault row is gone), because
+nothing else — not `records`, not `sessions`, not `debrief_state` — is
+touched by this. Every task, habit, and setting you've ever saved is still
+there once you set a new password.
+
+**Do not later "harden" this away by adding a real recovery-code flow or by
+encrypting the vault row.** It exists specifically *because* records are
+stored as plaintext JSON rather than end-to-end encrypted (§2.3 /
+§2.3a of the spec) — closing this escape hatch without understanding that
+trade would just turn an ordinary forgotten-password afternoon back into a
+real incident, for no security gain (see §10 below on why E2E wouldn't
+have protected the password anyway).
+
+Once you're back in, you may also want `POST /api/sessions/revoke-all`
+(Settings → sign out everywhere) if you suspect anyone else had a live
+session on another device.
+
+## 10. The security posture, stated plainly
+
+**Do not describe this app as more private than it is.** Records are
+stored as plaintext JSON in D1 — the design deliberately dropped end-to-end
+encryption (`docs/superpowers/specs/2026-08-10-samuelos-phase-1-design.md`
+§8) because a mail inbox that can never be searched server-side was a
+bigger permanent cost than the security this bought back, given that
+whoever controls the Cloudflare account already controls the JavaScript
+that would do any client-side encryption anyway.
+
+Concretely:
+
+- **The server can read everything.** Every task, habit, note, and (once
+  Phase 5 lands) email is plaintext in D1, not a ciphertext blob.
+- **Anyone with the app password can read everything**, from any device,
+  same as any password-gated site.
+- **Anyone with access to the Cloudflare account can read everything**,
+  password or not — they can read the D1 tables directly.
+- **A D1 leak is a real, complete data leak.** This is not a "worst case,
+  low probability" caveat; it is the direct, accepted consequence of the
+  §8 decision, and there is no second layer of encryption standing behind
+  the password to soften it.
+
+What this *does* protect against: a stranger who merely finds or guesses
+the URL. Three-layer noindex (`<meta>`, `robots.txt`, and `X-Robots-Tag` set
+**in the Worker** — see the readiness test in §11) plus TLS plus the
+password gate covers that case well. It does not, and was never meant to,
+cover a compromised Cloudflare account or a D1 export.
+
+## 11. Verification checklist
+
+Run every item below against the **live** origin, not `wrangler dev` — this
+runbook (and everything before it) has only ever been checked against
+local tests and a local dev server, never a real deployment.
+
+- [ ] First-run setup completes and signs you in.
+- [ ] Logging in from a second device (or a private window) with the same
+      password works.
+- [ ] A task or habit entry written on one device appears on the other
+      after a sync pull (on load, on focus, or within the 5-minute timer).
+- [ ] `curl -sI https://os.374585.xyz/ | grep -i x-robots-tag` shows
+      `noindex, nofollow, noarchive` — confirms the header the readiness
+      test (`tests/server/deploy-readiness.test.js`) only pins locally is
+      actually present in production, not silently dropped by whatever
+      served the response.
+- [ ] `curl -s -o /dev/null -w '%{http_code}\n' -X POST
+      https://os.374585.xyz/api/tick` returns `403` — an unsigned request
+      must be rejected, exactly like it is in
+      `tests/server/tick.test.js`.
+- [ ] After installing the PWA to the home screen (§8) and enabling
+      notifications: a real 9 AM push arrives on the phone, and its counts
+      ("N overdue · N due today · N habits left") match what the app itself
+      shows for that day — not a placeholder, the actual composed numbers.
+
+Nothing above can be verified from this repo's automated test suite or from
+a local dev server — they exercise the same code paths, but "the same code,
+run somewhere else" is exactly the gap a runbook exists to close.
