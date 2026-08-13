@@ -212,8 +212,10 @@ const DAY_BOUNDARY = "00:00";
 // The current civil date in the browser's own timezone. Deliberately a
 // second copy of habits.js's currentToday() rather than an import from it --
 // this file stays self-contained the same way habits.js does not reach into
-// this one. Both will move to a shared helper once Task 16 (Settings) makes
-// the day boundary configurable and there's a real reason to centralize it.
+// this one. A configurable day boundary was considered and removed in the
+// final whole-branch review (see habits.js's DAY_BOUNDARY comment and
+// client/ui/settings.js's file-level comment) -- deferred to Phase 2, so
+// there's still no shared value worth centralizing this around yet.
 function currentToday(now = new Date()) {
   return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
 }

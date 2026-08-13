@@ -25,9 +25,12 @@ import { computeStreaks, isComplete, isPaused } from "../core/streak.js";
 import { addDays, compare, todayCivil } from "../core/civil.js";
 
 const GRID_DAYS = 30;
-// Settings (Task 16) will make the day boundary configurable and persist it
-// in the `settings` record; until then every "today" in this card uses the
-// same default civil.js itself uses (todayCivil's own default parameter).
+// A configurable day boundary was considered (Settings had a control for
+// it briefly) and removed in the final whole-branch review: it saved a
+// value nothing read, across this file, tasks.js, and src/debrief.js, with
+// no single contained change able to wire all three without rushing it.
+// Deferred to Phase 2 (see client/ui/settings.js's file-level comment).
+// Every "today" in this card uses civil.js's own default boundary.
 const DAY_BOUNDARY = "00:00";
 
 function entryId(habitId, date) {

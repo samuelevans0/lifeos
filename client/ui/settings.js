@@ -7,10 +7,24 @@
 // Settings. An overlay leaves the dashboard (and wireSync's element
 // references) untouched.
 //
-// Seven sections: the six from spec 3.4 (change password, debrief time/
-// on-off, day boundary, manage habit pauses, backup export/import, active
-// sessions) plus Notifications (Task 19). Backup's actual section body
-// lives in client/ui/backup.js (Task 17) and is only composed in here.
+// Six sections: five of the six from spec 3.4 (change password, debrief
+// time/on-off, manage habit pauses, backup export/import, active sessions)
+// plus Notifications (Task 19). Backup's actual section body lives in
+// client/ui/backup.js (Task 17) and is only composed in here.
+//
+// Day boundary (spec 3.4's sixth section) was removed in the final
+// whole-branch review (item 6): it persisted a `dayBoundary` value that
+// nothing read back -- three independent hardcoded "00:00" literals
+// (habits.js, tasks.js, this file's own currentToday(), plus
+// src/debrief.js's default parameter) computed "today" regardless of what
+// the control saved. A control that visibly saves and silently does
+// nothing is worse than no control. Threading the value through instead
+// was the other option on the table, but it is a genuinely cross-cutting
+// change (every todayCivil call site on both the client and the server,
+// including a new way for the server to learn the value at all, since
+// debrief_state has no column for it) -- exactly the kind of change that
+// must not be half-done under time pressure. Deferred to Phase 2 rather
+// than rushed.
 //
 // The one design point that matters (see the task brief and spec 2.4's
 // comment on debrief_state): the debrief time is written to TWO places --
@@ -465,67 +479,6 @@ function buildNotificationsSection(fetchImpl) {
 }
 
 // ---------------------------------------------------------------------------
-// Day boundary -- local-only (client/ui/habits.js and tasks.js's own
-// comments name this as the field Task 16 would make configurable). There is
-// no server route for it: debrief_state has no day-boundary column, and
-// nothing outside this screen reads it back yet -- Habits/Tasks/the debrief
-// composer still use their own hardcoded "00:00" until a later task wires
-// them to this value. Persisting it here is still worth doing now: it's the
-// one place in the product a future task needs to look.
-// ---------------------------------------------------------------------------
-
-function buildDayBoundarySection(store, initial) {
-  const wrap = section("Day boundary");
-
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = "When a new day starts, for streaks and \"due today.\" Not yet read by Habits or Tasks -- saved here for when it is.";
-  wrap.append(hint);
-
-  const form = document.createElement("form");
-  form.className = "settings-form";
-
-  const boundaryField = field("Boundary");
-  const boundaryInput = document.createElement("input");
-  boundaryInput.type = "time";
-  boundaryInput.className = "settings-input";
-  boundaryInput.required = true;
-  boundaryInput.value = initial.dayBoundary || DAY_BOUNDARY;
-  boundaryField.append(boundaryInput);
-
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "settings-submit";
-  submit.textContent = "Save boundary";
-
-  const status = statusLine("settings-error");
-
-  form.append(boundaryField, submit, status);
-
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    status.className = "settings-error";
-    status.textContent = "";
-    if (!isValidTime(boundaryInput.value)) {
-      status.textContent = "Enter a time as HH:MM.";
-      return;
-    }
-    submit.disabled = true;
-    try {
-      const current = await readLocalSettings(store);
-      await store.put("settings", SETTINGS_ID, { ...current, dayBoundary: boundaryInput.value });
-      status.className = "settings-success";
-      status.textContent = "Saved.";
-    } finally {
-      submit.disabled = false;
-    }
-  });
-
-  wrap.append(form);
-  return wrap;
-}
-
-// ---------------------------------------------------------------------------
 // Manage habit pauses -- composes createHabitsModel's own pause()/resume(),
 // never reimplements pause semantics (same direct-composition discipline
 // habits.js documents for streak.js).
@@ -770,12 +723,8 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
 
   (async () => {
     let debriefInitial;
-    let localSettings;
     try {
-      [debriefInitial, localSettings] = await Promise.all([
-        getDebriefSettings(fetchImpl),
-        readLocalSettings(store),
-      ]);
+      debriefInitial = await getDebriefSettings(fetchImpl);
     } catch (err) {
       body.textContent = "";
       const error = document.createElement("p");
@@ -790,7 +739,6 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
       buildPasswordSection(fetchImpl),
       buildDebriefSection(fetchImpl, store, debriefInitial),
       buildNotificationsSection(fetchImpl),
-      buildDayBoundarySection(store, localSettings),
       buildHabitPausesSection(store),
       buildBackupSection(store),
       buildSessionsSection(fetchImpl),

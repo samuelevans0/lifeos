@@ -26,6 +26,12 @@ async function loadByType(db, type) {
   return out;
 }
 
+// dayBoundary defaults to "00:00" and every current caller (src/api/tick.js)
+// leaves it at that default -- a configurable day boundary was considered
+// and removed from Settings in the final whole-branch review rather than
+// wired all the way through here too (see client/ui/settings.js's
+// file-level comment). The parameter stays as the seam a Phase 2 pass
+// would use.
 export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" }) {
   const today = todayCivil(now, timezone, dayBoundary);
 
