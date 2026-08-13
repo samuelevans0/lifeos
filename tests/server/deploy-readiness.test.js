@@ -71,6 +71,19 @@ describe("deploy readiness", () => {
     expect(res.status).not.toBe(401);
   });
 
+  // Design doc §2.1 commits to noindexing in three layers: <meta>,
+  // robots.txt, and X-Robots-Tag. public/robots.txt did not exist until
+  // Task 20 -- found missing while writing this suite's own "three-layer
+  // noindex" claim in README.md/docs/DEPLOY.md, and added (public/robots.txt)
+  // since asserting a guarantee this file doesn't actually check would be
+  // exactly the kind of silently-false claim this suite exists to prevent.
+  it("serves a disallow-all robots.txt, unauthenticated", async () => {
+    const res = await call("/robots.txt");
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("Disallow: /");
+  });
+
   // health.test.js already proves an unknown /api path 401s/404s as JSON.
   // Pinned again here, explicitly against "200 with the HTML shell" -- the
   // actual failure mode a misrouted client-side fetch would hit in
