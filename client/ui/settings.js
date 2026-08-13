@@ -7,10 +7,10 @@
 // Settings. An overlay leaves the dashboard (and wireSync's element
 // references) untouched.
 //
-// Six sections, per spec 3.4: change password, debrief time/on-off, day
-// boundary, manage habit pauses, backup export/import, active sessions.
-// Backup is a MOUNT POINT ONLY here -- Task 17 builds it; this file just
-// reserves the section and says so.
+// Seven sections: the six from spec 3.4 (change password, debrief time/
+// on-off, day boundary, manage habit pauses, backup export/import, active
+// sessions) plus Notifications (Task 19). Backup's actual section body
+// lives in client/ui/backup.js (Task 17) and is only composed in here.
 //
 // The one design point that matters (see the task brief and spec 2.4's
 // comment on debrief_state): the debrief time is written to TWO places --
@@ -298,6 +298,112 @@ function buildDebriefSection(fetchImpl, store, initial) {
   });
 
   wrap.append(form);
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Notifications -- the one control this task (19) adds. client/sw.js (once
+// registered by client/main.js) already knows how to DISPLAY a push; this
+// section is what actually creates the subscription and hands it to
+// POST /api/push/subscribe (Task 18). The VAPID PUBLIC key (never the
+// private one) comes from GET /api/push/vapid-key (added in this task,
+// src/api/push.js) -- pushManager.subscribe() cannot construct a
+// subscription without it.
+// ---------------------------------------------------------------------------
+
+// pushManager.subscribe()'s applicationServerKey wants raw bytes, and the
+// server hands back the VAPID public key as base64url (the same encoding
+// src/lib/webpush.js uses everywhere else in this codebase) -- this is the
+// standard decode for that shape, no dependency needed.
+function urlBase64ToUint8Array(base64url) {
+  const padded = base64url + "=".repeat((4 - (base64url.length % 4)) % 4);
+  const base64 = padded.replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+async function getVapidPublicKey(fetchImpl) {
+  const res = await fetchImpl("/api/push/vapid-key");
+  if (!res.ok) throw new Error(`vapid-key GET failed: ${res.status}`);
+  return (await res.json()).vapidPublicKey;
+}
+
+async function postSubscription(fetchImpl, subscription) {
+  const res = await fetchImpl("/api/push/subscribe", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(subscription.toJSON ? subscription.toJSON() : subscription),
+  });
+  if (!res.ok) throw new Error(`push/subscribe failed: ${res.status}`);
+}
+
+// Reuses an existing subscription if the browser already has one (e.g. the
+// owner clicks the button again after a reload) rather than asking the push
+// service for a second one -- getSubscription() is the standard way to
+// check. Still POSTs it either way: addPushSubscription (src/db/push.js)
+// upserts on the unique endpoint, so re-sending an unchanged subscription is
+// a no-op, and this is the only path that confirms the *server* actually
+// has a copy, not just the browser.
+async function enableNotifications(fetchImpl) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    throw new Error("not-supported");
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") throw new Error("permission-denied");
+
+  const registration = await navigator.serviceWorker.ready;
+  let subscription = await registration.pushManager.getSubscription();
+  if (!subscription) {
+    const vapidPublicKey = await getVapidPublicKey(fetchImpl);
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    });
+  }
+  await postSubscription(fetchImpl, subscription);
+}
+
+function buildNotificationsSection(fetchImpl) {
+  const wrap = section("Notifications");
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "Turns the morning debrief above into a push notification on this device.";
+  wrap.append(hint);
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "settings-submit";
+  button.textContent = "Enable notifications";
+
+  const status = statusLine("settings-error");
+
+  // Rule (this task's brief): addEventListener only, NEVER a bare
+  // `button.onclick = enablePush` assignment -- an imported/bound handler
+  // assigned that way throws at RENDER time, not click time, and blanks
+  // this whole overlay. That's the exact bug Undercut shipped and caught in
+  // review; addEventListener has no such failure mode.
+  button.addEventListener("click", async () => {
+    status.className = "settings-error";
+    status.textContent = "";
+    button.disabled = true;
+    try {
+      await enableNotifications(fetchImpl);
+      status.className = "settings-success";
+      status.textContent = "Notifications enabled.";
+    } catch (err) {
+      status.className = "settings-error";
+      if (err.message === "not-supported") status.textContent = "This browser doesn't support push notifications.";
+      else if (err.message === "permission-denied") status.textContent = "Notification permission was denied.";
+      else status.textContent = "Could not enable notifications. Try again.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  wrap.append(button, status);
   return wrap;
 }
 
@@ -626,6 +732,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
     body.append(
       buildPasswordSection(fetchImpl),
       buildDebriefSection(fetchImpl, store, debriefInitial),
+      buildNotificationsSection(fetchImpl),
       buildDayBoundarySection(store, localSettings),
       buildHabitPausesSection(store),
       buildBackupSection(store),

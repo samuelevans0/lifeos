@@ -387,3 +387,20 @@ async function boot() {
 if (typeof document !== "undefined") {
   boot();
 }
+
+// Registers client/sw.js (built to /sw.js by build:sw) so the PWA has a
+// controlling worker at all -- without this call nothing in Task 19 ever
+// runs: no shell cache, no push handler, no installability. Guarded the
+// same way as boot() above (this module is also imported by
+// tests/client/boot-sync.test.js under plain node, where `navigator`
+// doesn't exist either) and additionally by feature-checking
+// "serviceWorker" in navigator, since this codebase adds no polyfills. A
+// registration failure is logged, not surfaced to the owner -- the app is
+// fully usable without a service worker; it just loses offline caching and
+// push until the next successful registration attempt (e.g. a later
+// reload).
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch((err) => {
+    console.error("service worker registration failed:", err);
+  });
+}

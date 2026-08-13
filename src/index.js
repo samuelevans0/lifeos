@@ -11,7 +11,7 @@ import {
 } from "./api/auth.js";
 import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
-import { handlePushSubscribe } from "./api/push.js";
+import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
@@ -76,6 +76,7 @@ async function route(request, env, ctx) {
   if (path === "/api/debrief-settings" && method === "GET") return handleDebriefSettingsGet(request, env);
   if (path === "/api/debrief-settings" && method === "POST") return handleDebriefSettingsPost(request, env);
   if (path === "/api/push/subscribe" && method === "POST") return handlePushSubscribe(request, env);
+  if (path === "/api/push/vapid-key" && method === "GET") return handleVapidPublicKey(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 

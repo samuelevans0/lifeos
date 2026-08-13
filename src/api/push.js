@@ -22,3 +22,15 @@ export async function handlePushSubscribe(request, env) {
   await addPushSubscription(env.DB, { endpoint, p256dh, auth });
   return json({ ok: true });
 }
+
+// GET /api/push/vapid-key -- Task 19 needs this, not Task 18: the client
+// can't call pushManager.subscribe() without an applicationServerKey (the
+// VAPID PUBLIC key, RFC 8292), and nothing before this exposed
+// env.VAPID_PUBLIC_KEY to the browser. Not secret by design -- it's handed
+// to every push service and every subscriber -- but still routed through
+// the same session gate as every other route here (src/index.js) rather
+// than special-cased, since there's no reason for it to be reachable
+// pre-auth either.
+export async function handleVapidPublicKey(request, env) {
+  return json({ vapidPublicKey: env.VAPID_PUBLIC_KEY });
+}

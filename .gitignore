@@ -4,6 +4,7 @@ node_modules/
 .wrangler/
 *.png
 !docs/screenshots/*.png
+!public/icons/*.png
 public/_worker.js
 public/app.js
 public/sw.js

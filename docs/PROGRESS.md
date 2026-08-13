@@ -2864,3 +2864,240 @@ indefinitely, on day one.
   after committing.
 - Commit: `0e6fbfa` (zero registered subscriptions marks the day handled,
   not a retry)
+
+## Task 19: Service worker and the PWA layer
+
+- The last task before deploy: makes SamuelOS installable and gives it a
+  worker that can display the push Task 18 already composes server-side.
+  **The service worker does no computation and holds no state** -- it wires
+  a pure, exported `handlePush(event, deps)` into `self.addEventListener
+  ("push", ...)` and otherwise just caches the shell.
+- `client/sw.js` (replacing Task 12's one-line stub) -- `handlePush` parses
+  `event.data.text()` as JSON, shows `{title, body}` verbatim via
+  `deps.showNotification`, and falls back to fixed `"SamuelOS"` /
+  `"You have an update."` strings on a missing payload, invalid JSON, or a
+  `showNotification` rejection -- two separate `try/catch` blocks (parse,
+  then notify) so neither failure mode can propagate out of the function.
+  Everything else in the file (`install`/`activate`/`fetch`/`push`/
+  `notificationclick` listeners) is guarded by `if (typeof self !==
+  "undefined")`, the same pattern `client/main.js` already uses for
+  `document` -- `self` does not exist under the client test project's plain-
+  node environment, and importing the file for `handlePush` alone would
+  otherwise throw before a single test ran (confirmed: this is exactly what
+  the RED run showed against the Task 12 stub).
+  - Shell cache (`samuelos-shell-v1`): `install` pre-caches `/`, `/app.css`,
+    `/app.js`, `/manifest.webmanifest`, `/fonts/display.woff2` via
+    `caches.addAll`, wrapped in a `.catch(() => {})` so one unreachable
+    asset (or a first install with no network yet) can't fail the install
+    outright -- the fetch handler still populates the cache opportunistically
+    on every later successful same-origin GET. `activate` deletes any cache
+    not named `samuelos-shell-v1` and calls `self.clients.claim()`.
+  - `fetch`: rule 2 first, unconditionally -- `if (url.origin !==
+    self.location.origin) return;` before any other check, so a cross-origin
+    request is never touched (blocked by CSP `connect-src` regardless, and
+    proxying one is exactly what silently broke CubingClubs from the second
+    visit onward, per the task brief). Then `method !== "GET"` returns, then
+    `pathname.startsWith("/api/")` returns -- API responses are session-
+    scoped and must never be served from Cache Storage, stale or otherwise.
+    Everything left is **network-first, cache only as the offline
+    fallback** -- rule 1: nothing here is cache-first, the HTML shell
+    included, so a deploy always reaches an already-installed PWA on its
+    next successful fetch instead of stranding it on install-time bytes
+    with no update path. A successful response updates the cache; a failed
+    one (offline) falls back to `caches.match`, and a total miss (never-
+    visited resource while offline) resolves to `Response.error()`.
+  - `push`: wraps `handlePush` in `event.waitUntil`, and supplies
+    `showNotification` as a thin closure over
+    `self.registration.showNotification` that merges in fixed `icon`/
+    `badge` paths (`/icons/icon-192.png`) -- static strings, not derived
+    from the payload, so this still isn't computation. `notificationclick`
+    closes the notification and opens `/` -- also a fixed target, added
+    beyond the brief's named interfaces as a small, obviously-safe UX
+    completion (tapping a debrief notification should open the dashboard);
+    not unit-tested, same class as `install`/`activate`/`fetch` (needs a
+    real `clients`/`self` global).
+  - esbuild's `build:sw` step bundles this file's `import`/`export` syntax
+    into a classic IIFE at `public/sw.js`, the same pipeline `client/main.js`
+    already goes through via `build:app` -- "module service workers need
+    import" refers to registering the worker itself as `{ type: "module" }`
+    (iOS 16.4+ only), not to whether the *source* uses ES import syntax
+    before bundling; nothing here registers as a module worker.
+- `client/main.js`: registers `/sw.js` via `navigator.serviceWorker.
+  register(...)`, guarded by `typeof navigator !== "undefined" &&
+  "serviceWorker" in navigator` (this module is imported by
+  `tests/client/boot-sync.test.js` under plain node, where `navigator`
+  doesn't exist either -- same guard shape as the existing `document` and
+  `boot()` guards). A registration failure is logged, not surfaced --
+  the app stays fully usable without a controlling worker; it only loses
+  offline caching and push until a later successful registration.
+- `public/manifest.webmanifest` (new): `name`/`short_name` "SamuelOS",
+  `start_url: "/"`, `display: "standalone"`, `background_color` and
+  `theme_color` both `#101312`, icons at 192 and 512. `public/index.html`
+  already linked it (scaffolded ahead of this task); added `<link
+  rel="apple-touch-icon" href="/icons/icon-192.png">` alongside it -- iOS
+  home-screen installs read this tag, not the manifest's own icon list.
+- `scripts/make-icons.mjs` (new): hand-rolled PNG encoder (CRC32 + `node:
+  zlib`'s `deflateSync`, zero libraries, zero network) adapted from the
+  proven `../Undercut/scripts/make-icons.mjs` pattern -- same chunk/CRC
+  scaffolding, retargeted to SamuelOS's own Console tokens (`#101312`
+  background, `#7fd4c1` accent) and a different mark: two accent-teal bars
+  side by side, echoing the dashboard's actual two-card grid
+  (`client/ui/shell.js`'s `--cards` layout, Task 12) rather than an
+  arbitrary shape. Neither icon corner is hand-rounded -- iOS and Android
+  both apply their own mask on top of whatever's drawn, so there's nothing
+  to gain by rounding it here. Run once (`node scripts/make-icons.mjs`);
+  output verified by magic bytes (`89 50 4e 47 0d 0a 1a 0a`, both files) and
+  committed as real assets, not build output -- **`.gitignore`'s blanket
+  `*.png` rule would have silently dropped `public/icons/*.png`**, the exact
+  trap Task 12 already hit once for `docs/screenshots/*.png`; added a
+  matching `!public/icons/*.png` exception line rather than rediscovering
+  the same gotcha at deploy time.
+- `client/ui/settings.js`: new "Notifications" section (seventh, after
+  Morning debrief) -- one button, "Enable notifications". Click handler
+  requests `Notification.requestPermission()`, awaits
+  `navigator.serviceWorker.ready`, reuses an existing subscription via
+  `getSubscription()` if present, otherwise fetches the VAPID public key
+  and calls `pushManager.subscribe({ userVisibleOnly: true,
+  applicationServerKey })`, then POSTs the subscription to
+  `/api/push/subscribe` (Task 18) either way -- confirming the *server*
+  actually has a copy, not just the browser. **Attached with
+  `button.addEventListener("click", ...)`, never a bare `onclick =`
+  assignment** -- the task brief's rule 4, named after the exact bug
+  Undercut shipped (a bare assignment of an imported/bound handler throws
+  at render time, not click time, and blanks the whole screen). Errors are
+  caught and shown inline (`"not-supported"`, `"permission-denied"`, or a
+  generic message) rather than propagating.
+- **Judgment call, flagged rather than guessed past: added `GET
+  /api/push/vapid-key`, outside this task's stated file list.**
+  `pushManager.subscribe()` cannot construct a subscription without an
+  `applicationServerKey` -- the VAPID PUBLIC key (RFC 8292) -- and nothing
+  built before this task (including Task 18, which only ever *sent* pushes
+  using `env.VAPID_PUBLIC_KEY` server-side) exposed that key to the browser
+  at all. Without this route the "Enable notifications" control is
+  structurally unable to work, not just untested, so this wasn't optional
+  scope. Closed the gap with the smallest possible addition:
+  `handleVapidPublicKey` (`src/api/push.js`) returns
+  `{ vapidPublicKey: env.VAPID_PUBLIC_KEY }`; wired into `src/index.js` as
+  an ordinary session-gated GET route, no special-casing -- the key is not
+  secret by design (every push service and every subscriber already has it),
+  but there's equally no reason for it to be reachable pre-auth, so it just
+  inherits the same central gate as every other route. Two new tests in
+  `tests/server/push.test.js` (`describe("vapid public key", ...)`):
+  session-gated (401 without a cookie), and returns exactly
+  `{ vapidPublicKey: env.VAPID_PUBLIC_KEY }` when authenticated. Confirmed
+  RED first (`npx vitest run --project server push`: the session-gate case
+  passed for the same "central gate reached before the handler exists"
+  reason Task 18 documented; the 200 case correctly 404'd), then GREEN after
+  implementing.
+- Tests (RED then GREEN): `tests/client/sw-logic.test.js`, the brief's five
+  cases verbatim.
+  - RED confirmed honestly, not assumed: ran the new test file against the
+    unmodified Task 12 stub before writing any implementation --
+    `ReferenceError: self is not defined` at `client/sw.js:2` (the stub's
+    own `self.addEventListener` line), 0 tests collected. This is what
+    proved the `typeof self !== "undefined"` guard was structurally
+    required, not a stylistic choice.
+  - Shows title/body from a JSON payload; falls back to the fixed
+    `"SamuelOS"` / `"You have an update."` pair when `event.data` is absent
+    entirely (a distinct code path from the next case: `if (event &&
+    event.data)` short-circuits before any parsing is attempted); falls back
+    the same way when `event.data.text()` resolves to invalid JSON (the
+    `JSON.parse` throw inside the same try/catch); never throws even when
+    `showNotification` itself throws synchronously (`expect(...).resolves.
+    toBeUndefined()`); does not call `fetch` at all (`vi.stubGlobal`,
+    asserted `not.toHaveBeenCalled()` -- pins the brief's own stated
+    invariant that the payload is self-contained, without needing to force
+    a real E2E seam to exist first).
+  - GREEN: `npx vitest run --project client sw-logic` -- 5/5.
+- Full suite: `npx vitest run` -- 316 passed (309 prior + 5 sw-logic + 2
+  vapid-key). No regressions.
+- Build: `npm run build` succeeds -- `public/sw.js` 2.6kb (up from the
+  stub's 95 bytes), `public/app.js` 99.4kb (up from Task 17's size with the
+  Notifications section and SW-registration call bundled in),
+  `public/_worker.js` 29.9kb (the new `/api/push/vapid-key` route).
+- **`boot()`'s offline path (rule 3) was verified, not re-implemented.**
+  `client/core/auth.js`'s `checkSession` already catches a thrown `fetch`
+  (network down) and returns `"offline"`; `screenFor("offline")` already
+  maps to `"shell-offline"`; `client/main.js`'s `boot()` already calls
+  `enterShell(screen === "shell-offline")` on that path, which renders the
+  shell from local IndexedDB with no sync started -- all built in Task 13,
+  unchanged here. This task's actual contribution to "no blank page
+  offline" is the shell cache above: without it, an offline *reload* never
+  reaches `boot()` at all, because the browser has nothing to serve for
+  `/`, `/app.js`, `/app.css` in the first place. The two halves (cached
+  shell + `boot()`'s existing offline branch) are what together satisfy the
+  rule; neither alone would.
+- **Local dev environment gotchas hit and fixed while verifying, both
+  pre-existing, neither caused by this task's code:**
+  - The local `wrangler dev` D1 file predated Task 18's `last_tick_at`
+    column (added in that task's review-fix round) -- `GET
+    /api/debrief-settings` 500'd with `no such column: last_tick_at`,
+    which blanked the whole Settings overlay (`"Couldn't load settings.
+    Reload to try again."`) and would have produced a misleading
+    screenshot. Same "Local D1 gotcha" Task 12's build log already
+    documents; fixed the same documented way -- `rm -rf .wrangler/state`
+    (gitignored, safe) then `npx wrangler d1 execute samuelos-db --local
+    --file=schema.sql` against the fresh file.
+  - No local `.dev.vars` exists in this environment at all, so
+    `env.VAPID_PUBLIC_KEY` is `undefined` locally -- expected (Task 18's own
+    "Not verified" note already flagged that real VAPID secrets don't exist
+    until Task 20's deploy), but it meant the live click-through of "Enable
+    notifications" failed at the `applicationServerKey` step with nothing
+    to show for it. To verify the client code itself (not the missing
+    config) was correct, generated a **throwaway** local keypair via the
+    existing `npm run vapid` script, wrote it to a temporary `.dev.vars`
+    (gitignored, never committed), and re-ran the click end-to-end: full
+    success through every step -- permission granted, `navigator.
+    serviceWorker.ready` resolved, the key round-tripped from `GET
+    /api/push/vapid-key`, `pushManager.subscribe()` returned a real
+    `fcm.googleapis.com` endpoint (Chrome's actual push service), and the
+    resulting subscription round-tripped into the local `push_subscriptions`
+    table via `POST /api/push/subscribe` with correctly-sized `p256dh`/
+    `auth` values. The throwaway `.dev.vars` and every scratch verification
+    script used for this (`scripts/_settings-scroll-tmp.mjs`, `scripts/
+    _settings-click-tmp.mjs`, a temporary Puppeteer probe for the service-
+    worker-registration question below) were deleted afterward, same
+    "written, used, deleted, never committed" convention as Task 12's
+    `_verify-tmp*.mjs` files. This confirms the subscribe flow is correct
+    end to end in a real Chromium push stack -- it does **not** confirm
+    delivery to a real push endpoint reaches a real device inbox; that
+    needs Task 20's cron pinger, real deployed VAPID secrets, and the
+    owner's actual iPhone.
+  - Service worker registration failed with a generic "An unknown error
+    occurred when fetching the script." **inside the Claude Browser tool's
+    own CDP-mediated session specifically** -- a plain `fetch('/sw.js')` in
+    that same session succeeded with a normal 200, and no CSP violation was
+    logged, which pointed at the browser-automation session itself rather
+    than the code. Confirmed by isolating the same registration call in a
+    standalone headless Puppeteer instance (the same engine
+    `scripts/shot.mjs` already uses successfully elsewhere in this
+    project): `navigator.serviceWorker.register("/sw.js")` succeeded
+    cleanly (`{ ok: true, scope: "http://localhost:8787/" }`). Documented
+    here rather than silently ignored, since "the tool used to verify this
+    disagreed with a second, independent tool" is exactly the kind of
+    discrepancy worth writing down instead of picking whichever answer was
+    more convenient.
+- **Screenshot**: `docs/screenshots/settings.png`, recaptured via
+  `MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/#/settings"
+  docs/screenshots/settings.png` against `wrangler dev` with a freshly
+  re-applied schema. Shows the Settings overlay rendering fully -- Change
+  password, Morning debrief (server defaults: enabled, 09:00 AM,
+  America/New_York), and the "NOTIFICATIONS" section heading visible at the
+  panel's scroll boundary -- **not the blank-panel failure rule 4 exists to
+  prevent**. A separate, non-committed scroll-verification screenshot
+  (`docs/screenshots/_settings-notifications-tmp.png`, deleted after use)
+  confirmed the full Notifications section renders below the fold: hint
+  text, and the "Enable notifications" button styled identically to every
+  other primary action in the panel (`Save schedule`, `Export backup`).
+- **Not verified, per the task brief's own instruction to say so plainly**:
+  an actual push delivered to the owner's real iPhone. That requires an
+  installed (Add to Home Screen) PWA on real iOS 16.4+, Task 20's cron
+  pinger, and real deployed VAPID secrets -- none of which exist yet.
+  Everything in this task is verified against `wrangler dev`, the Vitest
+  Workers-pool test harness, and (for the subscribe flow specifically) a
+  throwaway local VAPID keypair, never a real device.
+- Process hygiene: `wrangler dev` was stopped via the same `Get-CimInstance
+  Win32_Process` parent-chain trace Task 16 documents (a plain
+  `Stop-Process` on `workerd`/`wrangler` again left `workerd.exe` children
+  behind) -- `taskkill /PID <top-level cmd.exe PID> /T /F`, confirmed empty
+  afterward with `Get-Process workerd,wrangler,esbuild`.

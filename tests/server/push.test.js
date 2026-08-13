@@ -77,3 +77,34 @@ describe("push subscribe", () => {
     expect(res.status).toBe(400);
   });
 });
+
+// Not in Task 18's own brief -- added in Task 19, which is the first task
+// that needs the client to actually call pushManager.subscribe(). That call
+// requires an applicationServerKey (the VAPID PUBLIC key, RFC 8292 -- never
+// the private one), and nothing before this task exposed
+// env.VAPID_PUBLIC_KEY to the browser at all. The key is not secret by
+// design (it's handed to every push service and every subscriber), so
+// there's no reason it couldn't be open -- but it's still routed through
+// the same session gate as every other route here rather than special-
+// cased, since there's equally no reason for it to be reachable pre-auth.
+describe("vapid public key", () => {
+  let cookie;
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM vault").run();
+    await env.DB.prepare("DELETE FROM sessions").run();
+    cookie = cookieFrom(await setup());
+  });
+
+  it("is session-gated", async () => {
+    const res = await call("/api/push/vapid-key");
+    expect(res.status).toBe(401);
+  });
+
+  it("returns the server's configured VAPID public key", async () => {
+    const res = await call("/api/push/vapid-key", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ vapidPublicKey: env.VAPID_PUBLIC_KEY });
+  });
+});
