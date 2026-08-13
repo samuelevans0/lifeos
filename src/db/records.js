@@ -19,14 +19,43 @@ export function validateRow(row) {
   return true;
 }
 
-export async function since(db, sinceMs, limit) {
-  const { results } = await db
-    .prepare(
-      `SELECT id, type, updated_at, device_id, deleted, body
-         FROM records WHERE updated_at > ? ORDER BY updated_at ASC, id ASC LIMIT ?`,
-    )
-    .bind(sinceMs, limit + 1)
-    .all();
+// The cursor is compound: (sinceMs, sinceId). A plain `updated_at > ?`
+// cursor (the pre-fix shape) silently drops rows: if more rows share the
+// LAST page's updated_at than fit under `limit`, advancing the cursor to
+// that bare timestamp excludes every one of them on the next page forever
+// -- no error, no symptom, just gone on that device. Reachable any time
+// enough rows share a millisecond: a backup restore (client/ui/backup.js
+// stamps every restored row with the same Date.now() via store.put) or any
+// first full sync past 100 records.
+//
+// `sinceId` is optional so a first call (or an old cached cursor with no id
+// yet) still behaves exactly like the old "since=0" / "since=<ts>" shape --
+// omitting it does NOT widen what's returned, it just skips the tie-break
+// clause. Once a caller has a sinceId, `(updated_at > ?) OR (updated_at = ?
+// AND id > ?)` is what actually closes the gap: it walks forward through every
+// row at a tied timestamp, in id order, rather than jumping past all of them
+// at once. This matches the ORDER BY below exactly -- id is always the
+// second sort key, never just a tiebreaker applied after the fact.
+export async function since(db, sinceMs, sinceId, limit) {
+  const hasId = typeof sinceId === "string" && sinceId !== "";
+
+  const stmt = hasId
+    ? db
+        .prepare(
+          `SELECT id, type, updated_at, device_id, deleted, body
+             FROM records
+            WHERE updated_at > ? OR (updated_at = ? AND id > ?)
+            ORDER BY updated_at ASC, id ASC LIMIT ?`,
+        )
+        .bind(sinceMs, sinceMs, sinceId, limit + 1)
+    : db
+        .prepare(
+          `SELECT id, type, updated_at, device_id, deleted, body
+             FROM records WHERE updated_at > ? ORDER BY updated_at ASC, id ASC LIMIT ?`,
+        )
+        .bind(sinceMs, limit + 1);
+
+  const { results } = await stmt.all();
 
   const more = results.length > limit;
   return { rows: more ? results.slice(0, limit) : results, more };

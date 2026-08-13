@@ -171,6 +171,49 @@ describe("sync: pull", () => {
     expect(await store.get("p3")).toBeDefined();
   });
 
+  // Review finding (final whole-branch review, item 2 -- CRITICAL): the
+  // pre-fix cursor was the bare updated_at of the last row on a page. If
+  // MORE rows share that exact timestamp than fit on one page (a backup
+  // restore stamps every restored row with the same Date.now() via
+  // store.put, or any first full sync past 100 records does this in the
+  // ordinary course of using the app), advancing the cursor to that bare
+  // timestamp excludes every one of them on the next request -- forever,
+  // silently, with no symptom. This constructs exactly that shape: three
+  // rows tied at updated_at: 1000, with only two fitting per page
+  // (batchSize: 2). Confirmed RED before the fix: the pre-fix client's
+  // second request carried no id tie-break at all (just since=1000), which
+  // matches neither route registered below, so fakeFetch throws "no route
+  // registered" and the test fails outright -- the fixed client must send
+  // since=1000&sinceId=b to reach row "c".
+  it("does not drop rows sharing the page-boundary updated_at (compound cursor)", async () => {
+    const store = await freshStore();
+    const fetchImpl = fakeFetch({
+      "GET /api/sync": (url) => {
+        const params = new URL(url, "http://local").searchParams;
+        const since = params.get("since");
+        const sinceId = params.get("sinceId");
+        if (since === "0" && !sinceId) {
+          // Two of the three rows tied at updated_at: 1000 -- exactly a
+          // full page, with a third row of the same timestamp still to come.
+          return ok({ rows: [wireRow("a", 1000), wireRow("b", 1000)], more: true });
+        }
+        if (since === "1000" && sinceId === "b") {
+          return ok({ rows: [wireRow("c", 1000)], more: false });
+        }
+        throw new Error(`unexpected query: since=${since} sinceId=${sinceId}`);
+      },
+    });
+    const sync = createSync({ store, fetchImpl, batchSize: 2 });
+
+    await sync.pull();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await store.get("a")).toBeDefined();
+    expect(await store.get("b")).toBeDefined();
+    // The row the bare-timestamp cursor used to lose permanently.
+    expect(await store.get("c")).toBeDefined();
+  });
+
   it("starts from cursor 0 on a first run", async () => {
     const store = await freshStore();
     const fetchImpl = fakeFetch({

@@ -163,6 +163,41 @@ describe("sync", () => {
     expect(page2.more).toBe(false);
   });
 
+  // Review finding (final whole-branch review, item 2 -- CRITICAL): the
+  // pre-fix cursor was the bare updated_at of the last row on a page.
+  // Whenever more rows share that exact timestamp than fit under `limit`,
+  // advancing to that bare timestamp silently drops every one of them --
+  // permanently, since a page 2 request of "since=<tie>" excludes anything
+  // AT that timestamp too, tied row or not. This pins the real SQL fix
+  // (since(), src/db/records.js) against actual D1, not just the client's
+  // mock: 150 rows all sharing one updated_at, paginated at limit=100 using
+  // the compound (since, sinceId) cursor, must still deliver all 150 with
+  // no gaps and no duplicates.
+  it("a compound (since, sinceId) cursor does not drop rows tied at one updated_at across a page boundary", async () => {
+    const TIE = 5000;
+    const rows = Array.from({ length: 150 }, (_, i) => row(`t${String(i).padStart(3, "0")}`, TIE));
+    await push(cookie, rows);
+
+    const page1 = await (await pull(cookie, `since=0&limit=100`)).json();
+    expect(page1.rows).toHaveLength(100);
+    expect(page1.more).toBe(true);
+    expect(page1.rows.every((r) => r.updated_at === TIE)).toBe(true);
+
+    const lastId = page1.rows[page1.rows.length - 1].id;
+    const page2 = await (await pull(cookie, `since=${TIE}&sinceId=${lastId}&limit=100`)).json();
+    expect(page2.rows).toHaveLength(50);
+    expect(page2.more).toBe(false);
+
+    const allIds = new Set([...page1.rows, ...page2.rows].map((r) => r.id));
+    expect(allIds.size).toBe(150); // every row arrived exactly once, none skipped
+
+    // The old bare-timestamp cursor, for contrast: "since=5000" with no
+    // sinceId excludes every tied row, including the 50 the compound
+    // cursor above correctly returns.
+    const staleShape = await (await pull(cookie, `since=${TIE}&limit=100`)).json();
+    expect(staleShape.rows).toHaveLength(0);
+  });
+
   it("400s a row missing a required field, and applies none of the batch", async () => {
     const bad = row("r1", 1000);
     delete bad.type;
