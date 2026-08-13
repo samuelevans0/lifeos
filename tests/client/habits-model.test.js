@@ -163,6 +163,63 @@ describe("archive()", () => {
     expect(row).toBeDefined(); // still retrievable -- archive() never deletes
     expect(row.body.archived).toBe(true);
   });
+
+  // Review finding (final whole-branch review, item 3 -- CRITICAL): archive()
+  // had no call site anywhere in the app, so a mistyped or unwanted habit
+  // held the overall streak hostage forever with no in-app remedy. This
+  // pins the OTHER half of what "archiving from the view" must do beyond
+  // the overall-requirement test above: the habit must also disappear from
+  // load()'s active list, which is what mountHabits (client/ui/habits.js)
+  // actually renders as the card's rows.
+  it("removes the habit from load()'s active list -- what the card renders", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
+
+    await model.archive(b);
+
+    const { habits } = await model.load("2026-08-10");
+    expect(habits.map((h) => h.id)).toEqual([a]);
+  });
+});
+
+describe("rename()", () => {
+  it("changes the name while preserving id, createdOn, and entry history", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Raed" /* typo */, kind: "check" }, "2026-01-01");
+    await model.toggle(id, "2026-08-09");
+    await model.toggle(id, "2026-08-10");
+    const streaksBefore = await model.streaks("2026-08-10");
+
+    await model.rename(id, "Read");
+
+    const row = await store.get(id);
+    expect(row.id).toBe(id); // same record, not a delete-and-recreate
+    expect(row.body.name).toBe("Read");
+    expect(row.body.createdOn).toBe("2026-01-01"); // streak floor untouched
+
+    const entries = await store.list("habit_entry");
+    expect(entries).toHaveLength(2); // both toggles survived the rename
+
+    const streaksAfter = await model.streaks("2026-08-10");
+    expect(streaksAfter.overall).toBe(streaksBefore.overall);
+    expect(streaksAfter.perHabit[id]).toBe(streaksBefore.perHabit[id]);
+  });
+
+  it("ignores a blank name rather than persisting an empty habit name", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Read", kind: "check" }, "2026-01-01");
+
+    await model.rename(id, "   ");
+
+    const row = await store.get(id);
+    expect(row.body.name).toBe("Read"); // unchanged
+  });
+
+  it("is a no-op for an id that doesn't exist", async () => {
+    const { model } = await freshModel();
+    await expect(model.rename("no-such-id", "New name")).resolves.toBeUndefined();
+  });
 });
 
 describe("load(): 30-day history grid", () => {

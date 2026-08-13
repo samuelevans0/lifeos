@@ -216,6 +216,28 @@ export function createHabitsModel(store) {
       await store.put("habit", habitId, { ...body, archived: true });
     },
 
+    // Review finding (final whole-branch review, item 3 -- CRITICAL): archive()
+    // above had no call site in any view, and there was no rename path
+    // either. That interacts badly with computeStreaks' deliberately brittle
+    // rule (spec §8.3: the overall streak requires EVERY non-archived
+    // habit) -- one mistyped habit name held the headline number hostage
+    // forever, with no in-app remedy. rename() is the fix's other half:
+    // store.put on the SAME id preserves createdOn (the streak floor) and
+    // every habit_entry/habit_pause row untouched, since those key on
+    // habitId, never on name. A blank/whitespace-only name is a silent
+    // no-op, same defensive shape store.put callers elsewhere in this file
+    // already use (e.g. add()'s name trim) rather than persisting an empty
+    // habit name.
+    async rename(id, name) {
+      const trimmed = String(name || "").trim();
+      if (!trimmed) return;
+      const { habits } = await readAll();
+      const habit = habits.find((h) => h.id === id);
+      if (!habit) return;
+      const { id: habitId, ...body } = habit;
+      await store.put("habit", habitId, { ...body, name: trimmed });
+    },
+
     async streaks(today) {
       const { habits, entries, pauses } = await readAll();
       return computeStreaks({ habits, entries, pauses, today });
@@ -302,27 +324,120 @@ function buildRow(habit, model, refresh) {
   const info = document.createElement("div");
   info.className = "habit-info";
 
-  const nameRow = document.createElement("div");
-  nameRow.className = "habit-name-row";
+  // renderInfo()/renderRenameForm() toggle info's content in place -- the
+  // same "Edit swaps the row's content for a form, Cancel swaps it back"
+  // interaction language the Tasks card uses (client/ui/tasks.js's
+  // editButton/renderContent), so the two cards feel like one app. Scoped
+  // smaller here because a habit has exactly one editable field (name);
+  // everything else (checkbox/stepper, streak, grid) stays visible and
+  // untouched the whole time, unlike Tasks' full-row swap.
+  function renderInfo() {
+    info.textContent = "";
 
-  const name = document.createElement("span");
-  name.className = "habit-name";
-  name.textContent = habit.name; // textContent only -- never innerHTML.
-  nameRow.append(name);
+    const nameRow = document.createElement("div");
+    nameRow.className = "habit-name-row";
 
-  if (habit.paused) {
-    const badge = document.createElement("span");
-    badge.className = "habit-badge";
-    badge.textContent = habit.pauseReason ? `Paused — ${habit.pauseReason}` : "Paused";
-    nameRow.append(badge);
+    const name = document.createElement("span");
+    name.className = "habit-name";
+    name.textContent = habit.name; // textContent only -- never innerHTML.
+    nameRow.append(name);
+
+    if (habit.paused) {
+      const badge = document.createElement("span");
+      badge.className = "habit-badge";
+      badge.textContent = habit.pauseReason ? `Paused — ${habit.pauseReason}` : "Paused";
+      nameRow.append(badge);
+    }
+
+    const streak = document.createElement("span");
+    streak.className = "habit-streak";
+    streak.textContent = habit.streak === 1 ? "1 day streak" : `${habit.streak} day streak`;
+
+    info.append(nameRow, streak, buildGrid(habit.history));
   }
 
-  const streak = document.createElement("span");
-  streak.className = "habit-streak";
-  streak.textContent = habit.streak === 1 ? "1 day streak" : `${habit.streak} day streak`;
+  function renderRenameForm() {
+    info.textContent = "";
 
-  info.append(nameRow, streak, buildGrid(habit.history));
-  row.append(control, info);
+    const form = document.createElement("form");
+    form.className = "habits-rename-form";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "habits-rename-input";
+    input.value = habit.name;
+    input.required = true;
+    input.maxLength = 80;
+    input.setAttribute("aria-label", `Rename ${habit.name}`);
+
+    const actions = document.createElement("div");
+    actions.className = "habits-rename-actions";
+
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "habits-rename-submit";
+    save.textContent = "Save";
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "habits-rename-cancel";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => renderInfo());
+
+    actions.append(save, cancel);
+    form.append(input, actions);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const trimmed = input.value.trim();
+      if (!trimmed) return;
+      save.disabled = true;
+      try {
+        await model.rename(habit.id, trimmed);
+        await refresh();
+      } finally {
+        save.disabled = false;
+      }
+    });
+
+    info.append(form);
+    input.focus();
+  }
+
+  renderInfo();
+
+  // Archive control: the CRITICAL gap this fix closes (final whole-branch
+  // review, item 3). archive() already existed on the model with no call
+  // site anywhere -- computeStreaks' every-non-archived-habit rule meant a
+  // single mistyped or unwanted habit held the overall streak hostage
+  // forever with no in-app remedy. Same no-confirm-dialog convention
+  // tasks.js's Delete button already uses; unlike Delete, this never
+  // removes the row from the store -- it only drops out of `active` in
+  // load() above, so history survives for audit.
+  const actions = document.createElement("div");
+  actions.className = "habit-actions";
+
+  const editButton = document.createElement("button");
+  editButton.type = "button";
+  editButton.className = "habit-action";
+  editButton.textContent = "Edit";
+  editButton.setAttribute("aria-label", `Rename ${habit.name}`);
+  editButton.addEventListener("click", () => renderRenameForm());
+
+  const archiveButton = document.createElement("button");
+  archiveButton.type = "button";
+  archiveButton.className = "habit-action";
+  archiveButton.textContent = "Archive";
+  archiveButton.setAttribute("aria-label", `Archive ${habit.name}`);
+  archiveButton.addEventListener("click", async () => {
+    archiveButton.disabled = true;
+    await model.archive(habit.id);
+    await refresh();
+  });
+
+  actions.append(editButton, archiveButton);
+
+  row.append(control, info, actions);
 
   // Drag to reorder: HTML5 DnD, wired entirely with addEventListener (no
   // inline handler attributes). Dropping computes the full target order
