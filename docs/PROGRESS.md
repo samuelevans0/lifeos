@@ -3101,3 +3101,4 @@ indefinitely, on day one.
   `Stop-Process` on `workerd`/`wrangler` again left `workerd.exe` children
   behind) -- `taskkill /PID <top-level cmd.exe PID> /T /F`, confirmed empty
   afterward with `Get-Process workerd,wrangler,esbuild`.
+- Commit: `8eedad7` (service worker and PWA layer)
