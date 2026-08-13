@@ -309,7 +309,19 @@ function buildDebriefSection(fetchImpl, store, initial) {
 // private one) comes from GET /api/push/vapid-key (added in this task,
 // src/api/push.js) -- pushManager.subscribe() cannot construct a
 // subscription without it.
+//
+// Review finding (final whole-branch review, item 5): spec §3.6's iOS
+// requirement -- web push needs the PWA installed to the Home Screen before
+// it works AT ALL on iPhone -- previously appeared only in docs/DEPLOY.md,
+// which the owner (an iPhone user) never opens from inside the app. Skipping
+// the install step doesn't error; the notification just never arrives, with
+// nothing in the UI to say why. IOS_NOTIFICATIONS_HINT below is the same
+// fact, surfaced where it's actually needed. Exported so
+// tests/client/settings.test.js can pin its wording without a live DOM.
 // ---------------------------------------------------------------------------
+
+export const IOS_NOTIFICATIONS_HINT =
+  "On iPhone, this only works after installing to the Home Screen (Share -> Add to Home Screen) and opening it from there -- Safari itself cannot receive push.";
 
 // pushManager.subscribe()'s applicationServerKey wants raw bytes, and the
 // server hands back the VAPID public key as base64url (the same encoding
@@ -346,6 +358,32 @@ async function postSubscription(fetchImpl, subscription) {
 // upserts on the unique endpoint, so re-sending an unchanged subscription is
 // a no-op, and this is the only path that confirms the *server* actually
 // has a copy, not just the browser.
+// navigator.serviceWorker.ready never rejects and never resolves on its own
+// if registration failed (a fetch of sw.js 404ing, an insecure context, a
+// stale worker stuck in "redundant") -- it just hangs forever, and the
+// button above stayed disabled with no message (review finding). Racing it
+// against a plain timeout is the only way to turn "nothing ever happens" into
+// a visible failure. Exported and deliberately dependency-free (setTimeout
+// and Promise.race only) so tests/client/settings.test.js can pin the
+// rejection behavior directly, without a real ServiceWorkerGlobalScope.
+export function withTimeout(promise, ms, message) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+const SERVICE_WORKER_READY_TIMEOUT_MS = 8000;
+
 async function enableNotifications(fetchImpl) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     throw new Error("not-supported");
@@ -353,7 +391,11 @@ async function enableNotifications(fetchImpl) {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("permission-denied");
 
-  const registration = await navigator.serviceWorker.ready;
+  const registration = await withTimeout(
+    navigator.serviceWorker.ready,
+    SERVICE_WORKER_READY_TIMEOUT_MS,
+    "service-worker-timeout",
+  );
   let subscription = await registration.pushManager.getSubscription();
   if (!subscription) {
     const vapidPublicKey = await getVapidPublicKey(fetchImpl);
@@ -381,6 +423,11 @@ function buildNotificationsSection(fetchImpl) {
   hint.textContent = "Turns the morning debrief above into a push notification on this device.";
   wrap.append(hint);
 
+  const iosHint = document.createElement("p");
+  iosHint.className = "settings-hint";
+  iosHint.textContent = IOS_NOTIFICATIONS_HINT;
+  wrap.append(iosHint);
+
   const button = document.createElement("button");
   button.type = "button";
   button.className = "settings-submit";
@@ -405,6 +452,8 @@ function buildNotificationsSection(fetchImpl) {
       status.className = "settings-error";
       if (err.message === "not-supported") status.textContent = "This browser doesn't support push notifications.";
       else if (err.message === "permission-denied") status.textContent = "Notification permission was denied.";
+      else if (err.message === "service-worker-timeout")
+        status.textContent = "The service worker never became ready. Reload the page and try again.";
       else status.textContent = "Could not enable notifications. Try again.";
     } finally {
       button.disabled = false;
