@@ -31,6 +31,17 @@ export async function handlePushSubscribe(request, env) {
 // the same session gate as every other route here (src/index.js) rather
 // than special-cased, since there's no reason for it to be reachable
 // pre-auth either.
+//
+// Review finding: returning { vapidPublicKey: env.VAPID_PUBLIC_KEY }
+// unconditionally means an unset binding at deploy time -- Task 20's
+// checklist item, exactly the kind of thing that gets missed once --
+// silently answers { } (JSON.stringify drops an undefined value), and the
+// failure only surfaces two layers downstream in the browser as a generic
+// "Could not enable notifications," with nothing pointing at the real
+// cause. Guarded explicitly so the error names the problem at its source.
 export async function handleVapidPublicKey(request, env) {
+  if (!env.VAPID_PUBLIC_KEY) {
+    throw new HttpError(500, "VAPID_PUBLIC_KEY is not configured on this deployment");
+  }
   return json({ vapidPublicKey: env.VAPID_PUBLIC_KEY });
 }

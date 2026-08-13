@@ -367,6 +367,14 @@ async function enableNotifications(fetchImpl) {
 
 function buildNotificationsSection(fetchImpl) {
   const wrap = section("Notifications");
+  // Same convention buildBackupSection (client/ui/backup.js) already
+  // established for its own mount point -- a stable selector for anything
+  // that needs to find this section specifically (e.g. scripts/shot.mjs's
+  // --scroll-into, used to keep the "Enable notifications" button inside
+  // the frame of a fixed-viewport screenshot; the panel's own max-height is
+  // capped in public/app.css regardless of viewport height, so a taller
+  // --height alone can't bring it into view).
+  wrap.dataset.section = "notifications";
 
   const hint = document.createElement("p");
   hint.className = "settings-hint";

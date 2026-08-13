@@ -8,8 +8,16 @@
 // sends only that.
 //
 // Usage: node scripts/shot.mjs "/" out.png [--width=1440] [--height=900]
+//   [--scroll-into=<CSS selector>]
 // On Git Bash, prefix with MSYS_NO_PATHCONV=1 when the hash route starts
 // with "#" -- otherwise MSYS mangles it into a Windows path.
+//
+// --scroll-into exists because internally-scrolling panels (Settings'
+// .settings-panel, capped at `max-height: min(42rem, 90vh)` in
+// public/app.css) don't grow with a taller --height once the viewport
+// clears that cap -- the only way to get a below-the-fold control into a
+// fixed-size screenshot is to scroll the panel itself before capturing, not
+// the page.
 import puppeteer from "puppeteer";
 import { deriveAuthToken, randomBytes, toHex } from "../client/core/crypto.js";
 
@@ -28,6 +36,7 @@ const route = args[0] ?? "/";
 const output = args[1] ?? "shot.png";
 const width = parseInt(args.find((a) => a.startsWith("--width="))?.split("=")[1] ?? "1440", 10);
 const height = parseInt(args.find((a) => a.startsWith("--height="))?.split("=")[1] ?? "900", 10);
+const scrollInto = args.find((a) => a.startsWith("--scroll-into="))?.split("=").slice(1).join("=");
 
 async function authenticate() {
   // The origin header matters: the app rejects cross-origin writes
@@ -75,7 +84,11 @@ try {
   const path = route.startsWith("/") || route.startsWith("#") ? route : `/${route}`;
   await page.goto(`${ORIGIN}${path}`, { waitUntil: "networkidle2", timeout: 30000 });
   await page.waitForSelector("#root .card", { timeout: 10000 });
-  // Let layout/fonts settle before capturing.
+  if (scrollInto) {
+    await page.waitForSelector(scrollInto, { timeout: 10000 });
+    await page.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scrollInto);
+  }
+  // Let layout/fonts (and the scroll above, if any) settle before capturing.
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: output, fullPage: false });
   console.log(`saved ${output} (${width}x${height})`);

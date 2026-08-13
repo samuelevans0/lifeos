@@ -3102,3 +3102,65 @@ indefinitely, on day one.
   behind) -- `taskkill /PID <top-level cmd.exe PID> /T /F`, confirmed empty
   afterward with `Get-Process workerd,wrangler,esbuild`.
 - Commit: `8eedad7` (service worker and PWA layer)
+
+### Review fixes
+
+- **The committed screenshot didn't show the control it exists to prove**
+  (the actual review-flagged bug). `docs/screenshots/settings.png` cut off
+  at the "NOTIFICATIONS" heading -- the "Enable notifications" button itself
+  was below the panel's internal scroll boundary and outside the frame.
+  Root cause: `.settings-panel`'s `max-height: min(42rem, 90vh)`
+  (`public/app.css`) is capped at a fixed 42rem regardless of viewport --
+  passing a taller `--height` to `scripts/shot.mjs` cannot reveal more of
+  the panel once the viewport clears ~747px, since 42rem stays the binding
+  constraint. The only way to get a below-the-fold control into a fixed-size
+  capture is to scroll the *panel*, not the page.
+  - `client/ui/settings.js`: `buildNotificationsSection`'s wrapper now sets
+    `wrap.dataset.section = "notifications"` -- the same convention
+    `buildBackupSection` (`client/ui/backup.js`) already established for its
+    own mount point, giving the section a stable selector rather than
+    relying on text-matching.
+  - `scripts/shot.mjs`: added an optional `--scroll-into=<CSS selector>`
+    flag. When present, waits for the selector and calls
+    `element.scrollIntoView({ block: "start" })` before the settle delay and
+    capture; omitted entirely, behavior is byte-identical to before (every
+    prior task's screenshot command still works unchanged). Documented the
+    "why not just raise --height" reasoning inline so a future reader
+    doesn't rediscover the max-height cap the hard way.
+  - Recaptured: `MSYS_NO_PATHCONV=1 node scripts/shot.mjs "/#/settings"
+    docs/screenshots/settings.png
+    "--scroll-into=[data-section=\"notifications\"]"`. The committed image
+    now shows the Notifications heading, hint text, and the "Enable
+    notifications" button fully inside the frame, along with Day boundary,
+    Manage habit pauses, and the top of Backup below it.
+- **`handleVapidPublicKey` failed silently on a missing binding** (Minor,
+  but named as exactly the mistake Task 20's checklist could let happen
+  once). It returned `{ vapidPublicKey: env.VAPID_PUBLIC_KEY }`
+  unconditionally -- if that secret is ever unset at deploy,
+  `JSON.stringify` drops the `undefined` value, the client receives `{}`,
+  and the resulting failure surfaces two layers downstream as a generic
+  "Could not enable notifications. Try again." with nothing naming the real
+  cause. `src/api/push.js`: added `if (!env.VAPID_PUBLIC_KEY) throw new
+  HttpError(500, "VAPID_PUBLIC_KEY is not configured on this deployment");`
+  before the response -- the message lands in both the JSON error body
+  (`src/index.js`'s existing catch-all) and the server's `console.error`
+  log (same catch-all, since the thrown status is 500), so whoever's
+  debugging a bad deploy sees the actual cause in either place.
+- **Deferred, per explicit instruction, not changed**: the `install`
+  handler not retrying a total `caches.addAll` failure. The page needed
+  network to load and register the worker in the first place, so a total
+  failure there is unlikely, and the fetch handler self-heals the cache
+  opportunistically on the next successful same-origin GET regardless.
+- Tests (RED then GREEN): one new case in `tests/server/push.test.js`
+  ("errors clearly, not silently, when VAPID_PUBLIC_KEY is not configured")
+  -- temporarily clears `env.VAPID_PUBLIC_KEY` (restored in a `finally`,
+  same mutate-the-shared-binding pattern `tests/server/tick.test.js`
+  already uses for VAPID keys), asserts a 500 whose JSON `error` field
+  names `VAPID_PUBLIC_KEY` specifically. RED confirmed first: `npx vitest
+  run --project server push` -- 1 failed (`expected 200 to be 500`, the
+  unguarded handler answering `{}`), 11 passed. GREEN after the guard:
+  12/12.
+- Full suite: `npx vitest run` -- 317 passed (316 prior + 1 new). No
+  regressions.
+- Confirmed no stray `wrangler`/`workerd`/`esbuild` processes and `git
+  status` clean after committing.

@@ -107,4 +107,24 @@ describe("vapid public key", () => {
     const body = await res.json();
     expect(body).toEqual({ vapidPublicKey: env.VAPID_PUBLIC_KEY });
   });
+
+  // Review finding: an unconditional { vapidPublicKey: env.VAPID_PUBLIC_KEY }
+  // means an unset binding at deploy time (exactly Task 20's checklist item
+  // to avoid forgetting) silently returns {} -- JSON.stringify drops an
+  // undefined value -- and the failure only surfaces two layers downstream,
+  // client-side, as a generic "Could not enable notifications." with nothing
+  // naming the real cause. Pinned here so the missing-binding case has a
+  // clear, server-side error instead.
+  it("errors clearly, not silently, when VAPID_PUBLIC_KEY is not configured", async () => {
+    const original = env.VAPID_PUBLIC_KEY;
+    env.VAPID_PUBLIC_KEY = undefined;
+    try {
+      const res = await call("/api/push/vapid-key", { headers: { cookie } });
+      expect(res.status).toBe(500);
+      const body = await res.json();
+      expect(body.error).toMatch(/VAPID_PUBLIC_KEY/);
+    } finally {
+      env.VAPID_PUBLIC_KEY = original;
+    }
+  });
 });
