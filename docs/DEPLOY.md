@@ -95,9 +95,11 @@ npx wrangler pages secret put VAPID_SUBJECT --project-name samuelos
 ```
 
 Generate the VAPID keypair locally first if you haven't: `npm run vapid`
-(uses `scripts/generate-vapid.mjs`, zero dependencies) — it prints the
-public key, the private JWK to paste in as `VAPID_PRIVATE_KEY`, and reminds
-you `VAPID_SUBJECT` wants a `mailto:` address.
+(uses `scripts/generate-vapid.mjs`, zero dependencies) — it prints
+`VAPID_PUBLIC_KEY` and the private JWK to paste in as `VAPID_PRIVATE_KEY`
+(the whole printed line; it's JSON). `VAPID_SUBJECT` isn't generated — it's
+a contact address the push services see if they need to reach you about
+this endpoint, e.g. `mailto:you@example.com`.
 
 **`TICK_SECRET` must be a Secret, not a Plaintext variable.** They behave
 identically at runtime, which is exactly the trap: Soda City Cubing's
