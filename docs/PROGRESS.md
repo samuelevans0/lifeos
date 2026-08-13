@@ -3166,3 +3166,112 @@ indefinitely, on day one.
   status` clean after committing.
 - Commit: `42d505f` (settings screenshot shows the notifications control,
   VAPID key guard)
+
+## Task 20: Cron pinger, deploy runbook, and a critical routing bug found before it ever mattered
+
+**The last task before go-live -- and this task does not deploy anything.**
+Cloudflare commands (`wrangler pages deploy`, `wrangler d1 create`,
+`wrangler secret put`, etc.) were never run by this task. Going live is
+Samuel's call, and several required steps are structurally his alone: a
+Pages-scoped deploy token cannot deploy Workers (the pinger) or touch DNS
+(the custom domain), and Cloudflare Pages reads its production D1 binding
+from the dashboard, not from `wrangler.toml`.
+
+- **`cron-pinger/src/index.js`** (~30 lines): the dashboard-pasted Worker.
+  On `scheduled`, builds `{"ts": <unix seconds>}`, HMAC-SHA256-signs the
+  raw body with `TICK_SECRET`, and POSTs it to `${APP_ORIGIN}/api/tick`
+  with an `X-Tick-Signature` header carrying the hex digest -- matching
+  `src/lib/hmac.js`'s documented contract exactly (that module's header
+  comment is the source of truth; this file does not invent its own
+  scheme). `cron-pinger/wrangler.toml` is a reference copy only (the
+  dashboard is the real source of truth for what's live), documenting the
+  `* * * * *` cron trigger and the two dashboard variables it needs
+  (`APP_ORIGIN` — plaintext, no trailing slash; `TICK_SECRET` — Secret,
+  matching the Pages project's value exactly). Not covered by the Vitest
+  suite: it's a second, standalone Worker outside `vitest.config.js`'s
+  `tests/server` and `tests/client` project globs, the same as Soda City
+  Cubing's equivalent file. Verified by manual trace against
+  `src/lib/hmac.js`'s contract and against `tests/server/tick.test.js`'s
+  own independent re-implementation of the same signing scheme, not by an
+  automated test of this specific file.
+
+- **`tests/server/deploy-readiness.test.js`** (new, 9 tests) -- the
+  guarantees that are cheap to check now and expensive to discover live:
+  `X-Robots-Tag` present on a static-asset response (proving it's set by
+  the Worker wrapper, not a `public/_headers` file Pages would silently
+  ignore for `env.ASSETS.fetch`); an unknown `/api/*` path 404s as JSON,
+  never the HTML shell at 200; `/api/sync/` and `/api/sync` behave
+  identically for both GET and POST; the open route set enumerated exactly
+  and asserted against the router's own exported `OPEN_PATHS` (not a
+  copy); a disallow-all `robots.txt` served unauthenticated; and the static
+  shell itself reachable with no session cookie (see the bug below).
+
+- **Found a genuine, undiscovered, deploy-blocking bug while writing that
+  suite** -- not a hypothetical, a real one that would have made the first
+  deploy unusable. `src/index.js`'s router (since Task 15B) applied
+  `requireSession()` to *every* path not in `OPEN_PATHS`, not just
+  `/api/*`. `OPEN_PATHS` has never included `/`, `/app.js`, `/app.css`, or
+  any other static asset, so **`GET /` itself 401'd for anyone without a
+  session cookie -- including a first-time visitor.** `client/main.js`'s
+  `boot()` depends on the static shell loading *first*, unauthenticated,
+  and only then calls `checkSession()` (`GET /api/sessions`, correctly
+  session-gated) to decide whether to render "login" or "shell." With the
+  shell itself behind the session gate, the browser could never load
+  enough JS to show a login form or reach `/api/setup` from a real
+  browser session at all -- first-run setup, and every login after it,
+  would have been structurally impossible against a live deploy. No prior
+  test caught this because every existing test, and `scripts/shot.mjs`,
+  authenticates via a direct `fetch`/`POST` to `/api/setup` or `/api/login`
+  *before* ever requesting `/` -- nothing in this codebase's history had
+  ever exercised a cold, cookie-less `GET /`. Fixed with the minimal,
+  structurally-correct change: the session gate now only applies to
+  `path.startsWith("/api/")`; the static-asset fallthrough is unaffected,
+  and every existing `/api/*` gating behavior (session gate, origin gate,
+  `OPEN_PATHS` exact-match, the `/api/tick` machine-endpoint carve-out) is
+  untouched. `tests/server/deploy-readiness.test.js` pins the fix directly
+  (`GET /` with no cookie must not be 401), and the full suite (`npx
+  vitest run`) confirms no other route's gating changed.
+
+- **`public/robots.txt`** (new) -- the design doc (§2.1) commits to
+  noindexing in three layers: `<meta>`, `robots.txt`, and `X-Robots-Tag`.
+  `robots.txt` had never been built in any prior task; found missing while
+  writing that exact "three-layer noindex" claim into `README.md`. Added
+  (`User-agent: *` / `Disallow: /`) rather than left as a claim this repo
+  didn't actually back up, plus a readiness test proving it's served.
+
+- **`docs/DEPLOY.md`** (new) -- the one-sitting go-live runbook, in order:
+  create + apply schema to the D1 database, deploy the Pages project,
+  **claim the vault immediately** (flagged as the single most
+  time-sensitive step -- the origin check makes a cross-origin claim
+  impossible, but a human with the URL can still claim it and lock Samuel
+  out permanently until the vault row is manually cleared), bind D1 in the
+  dashboard, set the Pages project's secrets (with the exact
+  `wrangler pages secret put` commands and the `printf` trick that avoids
+  the trailing-newline trap), paste the pinger Worker into the dashboard
+  (with why a cron-only Worker showing "No URLs enabled" is normal, and
+  why `APP_ORIGIN` must have no trailing slash), attach the custom domain
+  (dashboard-only, no DNS scope on the token) with a note on ~15-minute
+  post-deploy propagation, install the PWA before enabling push (iOS
+  silently never delivers otherwise), the exact `wrangler d1 execute`
+  password-recovery command and why that escape hatch exists on purpose,
+  the security posture stated plainly, and a verification checklist run
+  against the live origin.
+
+- **`README.md`** (new) -- what SamuelOS is, how to run it locally
+  (`npm install`, `.dev.vars`, `npm run build`, `npm run dev`,
+  `npx vitest run`), the repo layout, why `cron-pinger/` is a second
+  dashboard-pasted Worker rather than part of the main deploy, the
+  security posture in the same plain terms as `docs/DEPLOY.md`, and a
+  short list of design decisions worth knowing before touching the router
+  or the record schema (body-opaque-to-the-server, the central gate, LWW
+  conflict resolution).
+
+- **Not verified, per this task's own instruction to say so plainly**:
+  anything against a real Cloudflare deployment. Everything here is
+  checked against `npx vitest run` (the Workers-pool test harness) and
+  manual reading of the code -- no live origin exists yet. `docs/DEPLOY.md`'s
+  own verification checklist exists precisely because nothing in it can be
+  confirmed from this repo alone.
+
+- Full suite: `npx vitest run` -- 326 passed (317 prior + 9 new). No
+  regressions; the router fix changed zero existing test outcomes.
