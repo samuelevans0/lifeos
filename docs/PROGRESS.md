@@ -2400,3 +2400,99 @@ gates for free.
   `clearOutbox`'s own loop); Task 17 does not attempt to add cross-call
   atomicity nothing else in the app has either.
 - Commit: `373907a` (backup export and replace/merge import)
+
+### Review fix: `replace` must actually replace
+
+- **The self-reported "design decision" in the original build was wrong**
+  (Important, caught on review after I flagged it myself for a second look).
+  `importBackup`'s `replace` branch applied every record through
+  `store.applyRemote`, which is LWW-gated by `incomingWins` -- so a local
+  record chronologically newer than the file's survived a `replace` import
+  unchanged. Walk the primary use case the feature exists for: the owner
+  exports a backup, later makes a bad edit, and imports with `replace` to
+  get back to the known-good state. The mistaken record is newer than the
+  file's, so under the old code it survived the restore -- the feature
+  silently failed at the exact moment it was most needed, with no signal
+  that it had (the pre-commit summary reported the record under whichever
+  bucket meant "kept," which reads like information, not a warning). The two
+  modes had collapsed into one apply step with two deletion policies, not
+  two genuinely different operations.
+- **Fix**: `replace` now writes through `store.put(type, id, body)` for
+  every record in the file, unconditionally -- never through `applyRemote`.
+  `applyRemote` stays exactly as LWW-gated as it already was; weakening it
+  would have weakened every other caller (sync's own pull path), not just
+  this one. `store.put` also stamps a fresh `updated_at`/this device's
+  `device_id` and queues the record to the outbox, deliberately: a restore
+  performed on one device should propagate to every other device the owner
+  has, the same way any other local edit does -- a restored record silently
+  losing a future sync to another device's stale copy would be this exact
+  bug one layer out. A tombstone (`deleted: 1`) in the file goes through
+  `store.remove()` instead of `store.put()`, so `replace` can't accidentally
+  resurrect something the file says was deleted (`store.put` always writes a
+  live record). `merge` mode is untouched -- still `applyRemote` +
+  `incomingWins`, exactly as before.
+- **Counts fixed to match**: `replace`'s pre-commit counts were still being
+  computed via `incomingWins` (a recency comparison), which is meaningless
+  now that replace ignores recency entirely -- a record about to be
+  overwritten could have been reported as "unchanged." Split the single
+  `planImport` into `planMerge` (unchanged, still `incomingWins`-based) and
+  a new `planReplace`, which classifies by **content** instead
+  (`contentEquals`, comparing `deleted` + deep-equal `body`, deliberately
+  excluding `updated_at`/`device_id` since replace stamps fresh ones on
+  everything it writes regardless). The UI's `summarize()` is now mode-aware
+  too: replace's summary reads "N to add, N to overwrite with the file's
+  copy, N already match -- recency is ignored in Replace mode," merge's
+  keeps the original "N to add, N to update, N unchanged (yours is newer or
+  the same)." The Replace radio's own label was also reworded to say it
+  overwrites local changes "even newer ones," so the risk is visible before
+  a file is even chosen, not just in the post-preview summary.
+- Tests added (`tests/client/backup.test.js`, 15 total, up from 10):
+  - `replace` overwrites a local record even when the local one is
+    chronologically newer than the file's (the exact bug shape).
+  - The identical scenario under `merge` keeps the local record -- paired
+    directly with the test above so the two modes' divergence is pinned by
+    the suite, not just asserted separately in isolation.
+  - `replace` queues the restored record in the outbox, proving the
+    "propagates to other devices" behavior is real (`applyRemote`
+    deliberately does not queue; `store.put` does).
+  - `replace` honors a tombstone in the file instead of resurrecting a
+    locally-live record (defensive coverage for the `store.put`-always-live
+    gap noted above; added while fixing this, not explicitly requested).
+  - `replace`'s counts reflect content, not recency: a locally-newer record
+    that differs from the file counts as "about to change" (`newer` bucket),
+    never "unchanged," and `previewImport`'s count matches what
+    `importBackup` then actually returns.
+  - **Verified load-bearing, not tautological**: reverted `importBackup`'s
+    `replace` branch to the old `store.applyRemote`-based code (a one-line
+    swap, kept in the tool transcript, not committed), reran
+    `npx vitest run --project client backup`, confirmed exactly the 4 new/
+    changed replace-mode tests failed for the right reason (the "bad edit"
+    body survived instead of being overwritten; the outbox was empty; the
+    tombstone didn't take; the differing-but-newer record counted as
+    `unchanged` instead of `newer`) while the other 11 -- including
+    "wipes records absent from the file" and every merge-mode test --
+    stayed green, then restored the fix and reconfirmed 15/15 green.
+  - `npx vitest run --project client backup` -- 15 passed.
+- Full suite: `npx vitest run` -- 280 passed (275 prior + 5 new; no
+  regressions).
+- Build: `npm run build` succeeds; `public/app.js` grew from 94.9kb to
+  96.2kb.
+- Manual verification (Claude Browser, against `npx wrangler dev --port
+  8787`, fresh login this run): seeded a task record in live IndexedDB with
+  a current timestamp (simulating "a bad edit made after the backup"), built
+  a one-record restore file whose copy of the same id was chronologically
+  older but content-different, selected Replace, clicked Review -- summary
+  read "0 to add, 1 to overwrite with the file's copy, 0 already match --
+  recency is ignored in Replace mode." (not "unchanged"). Clicked Confirm --
+  the record's body became the file's version, `updated_at` was a fresh
+  current timestamp (not the file's original `1`), `device_id` was this
+  device's own real id (not the file's), and the record was present in the
+  live outbox object store. Cleaned up the synthetic record and its outbox
+  entry afterward. `wrangler dev` stopped the same way as before
+  (`taskkill /F /T` on the top-level `npx` PID, confirmed empty with
+  `Get-Process wrangler,workerd`).
+- **Assessed, no action** (per explicit review ruling): the missing
+  cross-store transaction around `importBackup`'s apply loop, and the
+  file-picker/on-disk-bytes verification gap -- both already logged in the
+  original Task 17 entry above, both accepted as-is, same boundary the rest
+  of the codebase already lives with.

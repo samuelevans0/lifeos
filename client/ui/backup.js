@@ -129,23 +129,31 @@ export function parseBackup(text) {
   return data;
 }
 
+function assertKnownMode(mode) {
+  if (mode !== "replace" && mode !== "merge") fail(`Unknown import mode: "${mode}".`);
+}
+
+// Content equality for replace mode's counts -- deliberately NOT the same
+// comparison as incomingWins. Replace no longer cares which side is
+// chronologically newer (see planReplace below); the only thing worth
+// telling the owner is whether the file's content actually differs from
+// what's here. updated_at/device_id are excluded on purpose: replace stamps
+// its own fresh values on everything it writes (importBackup), so those
+// fields are never what "unchanged" should mean here.
+function contentEquals(incoming, stored) {
+  return (incoming.deleted ? 1 : 0) === (stored.deleted ? 1 : 0) && JSON.stringify(incoming.body) === JSON.stringify(stored.body);
+}
+
 // ---------------------------------------------------------------------------
-// Shared classification step for both previewImport and importBackup --
-// read-only, so calling it can never itself change what's stored. Every
-// record in `records` is compared against what's currently in the store via
-// incomingWins, the exact rule sync.js and the server use: if the store has
-// nothing for that id, or the file's copy wins the LWW comparison, it goes
-// in `toApply`; otherwise the local copy is kept and the record is only
-// counted, never touched.
-//
-// This is deliberately mode-independent: "replace" and "merge" differ in
-// exactly one place (whether records the file doesn't mention get wiped),
-// never in how a same-id conflict is resolved. A backup restore should not
-// be able to silently regress an edit made after the backup was taken just
-// because the owner picked "replace" instead of "merge" -- the wipe is what
-// "replace" means here, not "ignore recency."
+// merge mode's classification -- read-only, so calling it can never itself
+// change what's stored. Every record is compared against what's currently in
+// the store via incomingWins, the exact rule sync.js and the server use: if
+// the store has nothing for that id, or the file's copy wins the LWW
+// comparison, it goes in `toApply`; otherwise the local copy is newer (or
+// ties in its own favor) and is kept, never touched. This is real
+// last-write-wins, unchanged from how sync itself resolves conflicts.
 // ---------------------------------------------------------------------------
-async function planImport(store, records) {
+async function planMerge(store, records) {
   const existing = await currentRecords(store);
   const counts = { unchanged: 0, added: 0, newer: 0 };
   const toApply = [];
@@ -163,20 +171,50 @@ async function planImport(store, records) {
     }
   }
 
-  return { counts, toApply, existingIds: [...existing.keys()] };
+  return { counts, toApply };
 }
 
-function assertKnownMode(mode) {
-  if (mode !== "replace" && mode !== "merge") fail(`Unknown import mode: "${mode}".`);
+// ---------------------------------------------------------------------------
+// replace mode's classification -- also read-only. Counts are informational
+// only here: `unchanged` is content-identical (nothing observably changes);
+// `newer` (reusing the same key `merge` uses, but NOT the same meaning --
+// see contentEquals above) means "present locally but differs from the
+// file, and WILL be overwritten regardless of which side is newer"; `added`
+// means the id doesn't exist locally yet. Recency plays no part -- replace
+// commits every record in the file unconditionally (importBackup below).
+// This function never decides what to write; it only describes what will
+// happen so the pre-commit summary can say something true.
+// ---------------------------------------------------------------------------
+async function planReplace(store, records) {
+  const existing = await currentRecords(store);
+  const counts = { unchanged: 0, added: 0, newer: 0 };
+
+  for (const incoming of records) {
+    const stored = existing.get(incoming.id);
+    if (!stored) counts.added++;
+    else if (contentEquals(incoming, stored)) counts.unchanged++;
+    else counts.newer++;
+  }
+
+  return { counts, existingIds: [...existing.keys()] };
 }
 
-// Read-only preview: the same counts importBackup would return, computed
-// without writing anything. This is what lets the UI show the owner
-// "N added, N newer, N unchanged" and require a separate confirmation before
-// anything actually commits (rule 3 in the task brief).
+// Read-only preview: the same counts importBackup would return for the
+// given mode, computed without writing anything. This is what lets the UI
+// show the owner an accurate summary and require a separate confirmation
+// before anything actually commits (rule 3 in the task brief) -- "accurate"
+// meaning it has to describe what the SELECTED MODE will really do, not a
+// mode-blind timestamp comparison (see planReplace's comment: a locally
+// newer record that differs from the file is about to be overwritten under
+// replace, and reporting it as anything but that would be the exact kind of
+// silent-failure-that-reads-as-information rule 1 warns against).
 export async function previewImport(store, parsed, { mode } = {}) {
   assertKnownMode(mode);
-  const { counts } = await planImport(store, parsed.records);
+  if (mode === "replace") {
+    const { counts } = await planReplace(store, parsed.records);
+    return counts;
+  }
+  const { counts } = await planMerge(store, parsed.records);
   return counts;
 }
 
@@ -185,27 +223,56 @@ export async function previewImport(store, parsed, { mode } = {}) {
 // it runs, `parsed` has already survived parseBackup's whole-file validation
 // in full, so every record here is well-formed; this function only decides
 // what to DO with each one.
+//
+// The two modes are genuinely different operations, not one operation with
+// an extra cleanup step:
+//   - "merge" applies through store.applyRemote, which is LWW-gated by
+//     incomingWins -- a local record newer than the file's is kept. That
+//     gate is correct there and must stay exactly as strict as sync's own
+//     pull path (it exists to stop a stale device clobbering a fresh one);
+//     weakening it here would weaken every other caller too.
+//   - "replace" means "discard what's here, use the file" -- the owner
+//     picking it is explicitly asking to overwrite, including a bad local
+//     edit made after the backup was taken (that protection is what "merge"
+//     is for). So replace writes through store.put, unconditionally, for
+//     EVERY record in the file, never through applyRemote. store.put also
+//     stamps a fresh updated_at/this device's device_id and queues the
+//     record to the outbox -- deliberately: a restore performed on one
+//     device should propagate to every other device the owner has, the same
+//     way any other local edit does. A restored record that silently lost a
+//     future sync to another device's stale copy would be this exact bug
+//     one layer out.
 // ---------------------------------------------------------------------------
 export async function importBackup(store, parsed, { mode }) {
   assertKnownMode(mode);
 
-  const { counts, toApply, existingIds } = await planImport(store, parsed.records);
-
-  if (toApply.length > 0) {
-    await store.applyRemote(toApply.map(toWireRecord));
-  }
-
   if (mode === "replace") {
-    // "replace" means the file becomes the whole truth: anything the store
-    // currently holds (within the known types above) that the file doesn't
-    // mention at all is wiped. This is the one behavior that differs from
-    // "merge" -- everything else is the same LWW-gated apply step above.
+    const { counts, existingIds } = await planReplace(store, parsed.records);
+
+    for (const record of parsed.records) {
+      // A tombstone in the file must stay a tombstone -- store.put() always
+      // writes a live record (deleted: 0), so a deleted incoming row has to
+      // go through remove() instead, or replace would silently resurrect
+      // something the file says was deleted.
+      if (record.deleted) await store.remove(record.id);
+      else await store.put(record.type, record.id, record.body || {});
+    }
+
+    // Anything the store currently holds (within the known types above)
+    // that the file doesn't mention at all is wiped -- "replace" means the
+    // file becomes the WHOLE truth, not an overlay.
     const fileIds = new Set(parsed.records.map((r) => r.id));
     for (const id of existingIds) {
       if (!fileIds.has(id)) await store.remove(id);
     }
+
+    return counts;
   }
 
+  const { counts, toApply } = await planMerge(store, parsed.records);
+  if (toApply.length > 0) {
+    await store.applyRemote(toApply.map(toWireRecord));
+  }
   return counts;
 }
 
@@ -248,8 +315,17 @@ function todayStamp() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function summarize(counts) {
-  return `${counts.added} to add, ${counts.newer} to update, ${counts.unchanged} unchanged.`;
+// Mode-aware on purpose -- the whole point of showing counts before
+// committing is that the owner can recognise a wrong choice before it
+// lands, and "replace" and "merge" now do genuinely different things to a
+// record present in both places. Reusing the same wording for both would
+// make replace's summary say "kept" for records that are actually about to
+// be overwritten.
+function summarize(counts, mode) {
+  if (mode === "replace") {
+    return `${counts.added} to add, ${counts.newer} to overwrite with the file's copy, ${counts.unchanged} already match -- recency is ignored in Replace mode.`;
+  }
+  return `${counts.added} to add, ${counts.newer} to update, ${counts.unchanged} unchanged (yours is newer or the same).`;
 }
 
 export function buildBackupSection(store) {
@@ -316,7 +392,8 @@ export function buildBackupSection(store) {
   modeReplace.value = "replace";
   modeReplace.className = "settings-checkbox";
   const modeReplaceText = document.createElement("span");
-  modeReplaceText.textContent = "Replace -- make my data match this file exactly (removes anything not in it)";
+  modeReplaceText.textContent =
+    "Replace -- make my data match this file exactly (overwrites local changes, even newer ones, and removes anything not in the file)";
   modeReplaceRow.append(modeReplace, modeReplaceText);
 
   const modeMergeRow = document.createElement("label");
@@ -375,7 +452,7 @@ export function buildBackupSection(store) {
       const text = await file.text();
       const parsed = parseBackup(text);
       const counts = await previewImport(store, parsed, { mode });
-      summary.textContent = summarize(counts);
+      summary.textContent = summarize(counts, mode);
       pendingParsed = parsed;
       pendingMode = mode;
       confirmButton.disabled = false;
@@ -391,7 +468,7 @@ export function buildBackupSection(store) {
     confirmButton.disabled = true;
     try {
       const counts = await importBackup(store, pendingParsed, { mode: pendingMode });
-      setStatus(importStatus, `Import complete -- ${summarize(counts)}`, true);
+      setStatus(importStatus, `Import complete -- ${summarize(counts, pendingMode)}`, true);
       summary.textContent = "";
       fileInput.value = "";
     } catch {

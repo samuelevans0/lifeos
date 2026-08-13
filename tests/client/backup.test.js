@@ -81,9 +81,95 @@ describe("backup: replace mode", () => {
     expect((await store.get("a")).body).toEqual({ title: "in the file" });
     expect((await store.get("b")).body).toEqual({ title: "also in the file" });
   });
+
+  // Review fix: replace must actually replace. The primary use case is
+  // restoring to a known-good state after a bad local edit -- if a record
+  // that's chronologically newer locally survives a replace import, the
+  // feature silently fails at the exact moment it's needed most.
+  it("overwrites a local record even when the local one is newer than the file's", async () => {
+    const { store } = await freshStore("dev-a");
+    await store.put("task", "a", { title: "bad edit made after the backup" });
+
+    const json = backupJson([
+      { id: "a", type: "task", updated_at: 1, device_id: "dev-b", deleted: 0, body: { title: "known-good, from the file" } },
+    ]);
+    const parsed = parseBackup(json);
+    await importBackup(store, parsed, { mode: "replace" });
+
+    const row = await store.get("a");
+    expect(row.body).toEqual({ title: "known-good, from the file" });
+  });
+
+  it("queues restored records in the outbox, so a second device receives them on the next sync", async () => {
+    const { store } = await freshStore("dev-a");
+    const json = backupJson([
+      { id: "a", type: "task", updated_at: 1, device_id: "dev-b", deleted: 0, body: { title: "restored" } },
+    ]);
+    const parsed = parseBackup(json);
+    await importBackup(store, parsed, { mode: "replace" });
+
+    const outbox = await store.outbox();
+    expect(outbox.map((r) => r.id)).toContain("a");
+  });
+
+  it("honors a tombstone in the file instead of resurrecting a locally-live record", async () => {
+    const { store } = await freshStore("dev-a");
+    await store.put("task", "a", { title: "still alive locally" });
+
+    const json = backupJson([{ id: "a", type: "task", updated_at: 1, device_id: "dev-b", deleted: 1, body: {} }]);
+    const parsed = parseBackup(json);
+    await importBackup(store, parsed, { mode: "replace" });
+
+    expect(await store.get("a")).toBeUndefined();
+  });
+
+  // Review fix: the pre-commit summary has to describe what replace will
+  // actually do. Recency is irrelevant to replace's apply step, so the
+  // counts must be based on whether content differs, not on incomingWins --
+  // otherwise a record about to be overwritten could be reported as
+  // "unchanged", which reads like safety when it's actually a warning being
+  // silenced.
+  it("counts reflect content, not recency -- a locally newer but differing record counts as about to change, never unchanged", async () => {
+    const { store } = await freshStore("dev-a");
+    await store.put("task", "a", { title: "local, newer, but different content" });
+    await store.put("task", "b", { title: "already matches the file" });
+
+    const json = backupJson([
+      { id: "a", type: "task", updated_at: 1, device_id: "dev-b", deleted: 0, body: { title: "from the file, older, different content" } },
+      { id: "b", type: "task", updated_at: 1, device_id: "dev-b", deleted: 0, body: { title: "already matches the file" } },
+      { id: "c", type: "task", updated_at: 1, device_id: "dev-b", deleted: 0, body: { title: "brand new" } },
+    ]);
+    const parsed = parseBackup(json);
+
+    const preview = await previewImport(store, parsed, { mode: "replace" });
+    expect(preview).toEqual({ unchanged: 1, added: 1, newer: 1 });
+
+    const committed = await importBackup(store, parsed, { mode: "replace" });
+    expect(committed).toEqual(preview);
+    expect((await store.get("a")).body.title).toBe("from the file, older, different content");
+  });
 });
 
 describe("backup: merge mode", () => {
+  // Paired directly with "backup: replace mode"'s "overwrites a local
+  // record even when the local one is newer than the file's" -- identical
+  // setup, opposite outcome. This is the proof the two modes now genuinely
+  // differ rather than collapsing into one apply step with two deletion
+  // policies.
+  it("keeps the local record in the identical scenario replace would overwrite", async () => {
+    const { store } = await freshStore("dev-a");
+    await store.put("task", "a", { title: "bad edit made after the backup" });
+
+    const json = backupJson([
+      { id: "a", type: "task", updated_at: 1, device_id: "dev-b", deleted: 0, body: { title: "known-good, from the file" } },
+    ]);
+    const parsed = parseBackup(json);
+    await importBackup(store, parsed, { mode: "merge" });
+
+    const row = await store.get("a");
+    expect(row.body).toEqual({ title: "bad edit made after the backup" });
+  });
+
   it("keeps a local record newer than the file's, using the same LWW rule as sync", async () => {
     const { store } = await freshStore("dev-a");
     const original = await store.put("task", "a", { title: "original" });
