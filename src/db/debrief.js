@@ -9,21 +9,41 @@
 const DEFAULTS = { debriefTime: "09:00", debriefEnabled: true, timezone: "America/New_York" };
 
 function rowToState(row) {
-  if (!row) return { ...DEFAULTS, lastSentAt: null, lastResult: null };
+  if (!row) return { ...DEFAULTS, lastSentAt: null, lastResult: null, lastTickAt: null };
   return {
     debriefTime: row.debrief_time,
     debriefEnabled: !!row.debrief_enabled,
     timezone: row.timezone,
     lastSentAt: row.last_sent_at,
     lastResult: row.last_result,
+    lastTickAt: row.last_tick_at,
   };
 }
 
 export async function getDebriefState(db) {
   const row = await db
-    .prepare("SELECT debrief_time, debrief_enabled, timezone, last_sent_at, last_result FROM debrief_state WHERE id = 1")
+    .prepare(
+      "SELECT debrief_time, debrief_enabled, timezone, last_sent_at, last_result, last_tick_at FROM debrief_state WHERE id = 1",
+    )
     .first();
   return rowToState(row);
+}
+
+// The heartbeat (see schema.sql's comment on last_tick_at): written
+// unconditionally by handleTick right after signature verification
+// succeeds, before any decision about what the tick should DO. Deliberately
+// its own tiny upsert, separate from recordTickResult below -- the whole
+// point is that it must land even on a request that goes on to hit an
+// exception, and even on a day where last_result never changes because
+// nothing was ever due.
+export async function recordTick(db, atMs) {
+  await db
+    .prepare(
+      `INSERT INTO debrief_state (id, last_tick_at) VALUES (1, ?)
+       ON CONFLICT(id) DO UPDATE SET last_tick_at = excluded.last_tick_at`,
+    )
+    .bind(atMs)
+    .run();
 }
 
 // Upserts against the singleton row (id = 1, same pattern as

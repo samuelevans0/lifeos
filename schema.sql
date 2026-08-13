@@ -39,5 +39,11 @@ CREATE TABLE debrief_state (
   debrief_enabled INTEGER NOT NULL DEFAULT 1,
   timezone        TEXT    NOT NULL DEFAULT 'America/New_York',
   last_sent_at    INTEGER,
-  last_result     TEXT
+  last_result     TEXT,
+  last_tick_at    INTEGER  -- heartbeat: written unconditionally on every
+                            -- authenticated tick, separate from last_result
+                            -- (which changes far less often). Proves a live
+                            -- pinger is reaching the endpoint at all --
+                            -- without it, a dead pinger and "nothing was
+                            -- due today" are indistinguishable from outside.
 );

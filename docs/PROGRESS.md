@@ -2678,3 +2678,99 @@ gates for free.
   neither of which exist yet. Everything in this task is verified against
   the local D1/Workers test harness only.
 - Commit: `c3b56b0` (web push, HMAC tick endpoint and 9 AM debrief delivery)
+
+### Review fix: three observability/retry gaps in `/api/tick`
+
+Review confirmed the mechanics (gate placement, all eleven brief bullets
+covered, the RFC 8291 receiver-side payload test, the rewritten gates test)
+and endorsed the `last_result`-branch judgment call as correct, but the
+instruction behind it ("write every branch") was too blunt and left three
+related gaps -- all versions of the same failure shape: **this feature can
+stop working with nothing to show for it.**
+
+- **Heartbeat (`last_tick_at`)**: In the normal case, `last_result`/
+  `last_sent_at` change at most once a civil day, so for ~23 hours a live
+  pinger and a dead one look identical, and a `null` compose ("nothing to
+  report") is indistinguishable from "the pinger never called at all."
+  Soda City Cubing shipped exactly this gap -- an announcer whose cron
+  Worker had never once actually fired -- and it took real debugging to
+  find. Added `debrief_state.last_tick_at` (new column, `schema.sql`) and
+  `recordTick(db, atMs)` (`src/db/debrief.js`), written **unconditionally**
+  in `handleTick` immediately after signature verification succeeds, before
+  the `debriefEnabled` branch or `getDebriefState` is even called -- so it
+  lands independent of whatever the rest of the tick decides, and is
+  provably absent from a request that fails auth (dedicated test: a bad
+  signature does not move `last_tick_at`).
+- **Pre-send exceptions wrote nothing**: `getDebriefState` and
+  `composeDebrief` were called with no try/catch, so a D1 hiccup or a bug
+  reached while composing propagated out of `handleTick` with **no**
+  `last_result` write at all -- the exact failure rule 2 exists to prevent,
+  just one step earlier than the send. Wrapped the whole read/decide/
+  compose block in a single try/catch; the catch records
+  `last_result: "failed:<message>"` and **re-throws the original error**
+  (not a synthetic one) so `src/index.js`'s existing 500 handler still logs
+  the real cause via `console.error`. Test forces this by replacing
+  `env.DB.prepare` with a mock that throws specifically for `FROM records`
+  queries (`vi.spyOn` + `mockImplementation`, restored via
+  `vi.restoreAllMocks()` in `afterEach`) -- deliberately scoped to
+  `composeDebrief`'s query rather than `debrief_state`'s, since breaking
+  that would also break the heartbeat write that happens first and turn a
+  focused test into a much murkier one. Also asserts the heartbeat from the
+  SAME tick is still intact, proving the two fixes compose correctly rather
+  than just each passing in isolation.
+- **A single failed delivery blocked retry for the rest of the day**:
+  `sendAndRecord` set `lastSentAt` unconditionally, including on total
+  failure (every subscription rejected, or an exception before any send was
+  attempted). Since the "already sent today" guard keys purely off
+  `last_sent_at`, one transient push-service 500 suppressed every further
+  attempt until the civil day rolled over -- combined with the heartbeat
+  gap above, a bad morning produced zero pushes AND no visible signal.
+  **Deliberate retry-semantics change, not a bug fix**: `last_sent_at` is
+  now only set when at least one subscription actually received the push
+  (tracked via a `sent` counter now declared outside the try block, so it
+  survives into the post-catch write). A **partial** success (2
+  subscriptions, 1 delivered) still marks the day -- the owner has been
+  notified on at least one device, and a second push an hour later would be
+  confusing, not helpful. A **total** failure leaves the day unmarked, so
+  the next tick retries; this also means a tick with zero registered
+  subscriptions (before the owner has ever enabled notifications) will keep
+  retrying every minute past `debrief_time` rather than falsely marking the
+  day "handled" the first time it finds nobody to send to.
+- **Surfaced in Settings** (`src/api/settings.js`, `GET /api/debrief-settings`):
+  added `lastResult`/`lastTickAt` to the response (SELECT + `rowToJson`),
+  since a heartbeat nobody can see doesn't help debug a dead pinger. Two
+  pre-existing tests (`tests/server/settings.test.js`, `.toEqual` against
+  the exact 3-field shape) needed updating for the new fields; added a
+  dedicated test that writes `last_result`/`last_tick_at` directly at the
+  DB layer and confirms GET reflects them -- proving this route surfaces
+  what `/api/tick` (a completely different route) leaves behind, not just
+  re-testing `/api/tick`'s own logic.
+- Tests added: `tests/server/tick.test.js` (6 -- heartbeat written even
+  when disabled, heartbeat advances on repeated ticks, heartbeat NOT
+  written on a bad signature, pre-send exception records failure without
+  propagating silently, partial success marks the day, total failure does
+  not and a later tick retries) and `tests/server/settings.test.js` (1 --
+  surfaces `lastResult`/`lastTickAt`). The pre-existing "records a failure"
+  test also gained one assertion (`last_sent_at` stays `null` after a total
+  failure), directly connecting it to the new retry-semantics test next to
+  it.
+- TDD: added all 7 new tests against the ALREADY-FIXED implementation (the
+  fixes were specified precisely enough by review to implement directly),
+  then verified RED honestly rather than assuming it: `git stash push --
+  schema.sql src/api/tick.js src/db/debrief.js src/api/settings.js` (the
+  four implementation files, keeping the new tests), reran
+  `npx vitest run --project server tick settings --reporter=verbose`.
+  12 failed against the pre-fix code -- the 7 new tests plus 4 pre-existing
+  `settings.test.js` tests and 1 `tick.test.js` test whose assertions now
+  reference the new `last_tick_at` column (collateral failures: a `SELECT`
+  naming a column that doesn't exist yet in the stashed schema errors, not
+  a logic gap) -- while every test unrelated to this round's fixes
+  (204-not-arrived, no-double-send, disabled, null-compose, timezone,
+  payload content, etc.) stayed green. `git stash pop` restored the fixes;
+  reran the same command (`tick`, `push`, `settings` projects together):
+  35/35. Full command outputs are in the Task 18 fix report.
+- Full suite: `npx vitest run` -- 307 passed (300 prior + 7 new). No
+  regressions.
+- Confirmed no stray `wrangler`/`workerd` processes (`Get-Process
+  wrangler,workerd` empty; `ps aux | grep -i wrangler\|workerd` empty) and
+  `git status` clean after committing.

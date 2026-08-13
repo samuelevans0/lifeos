@@ -18,12 +18,21 @@ import { isValidTime } from "../../shared/time.js";
 // `{ setup: false }` before /api/setup has run.
 const DEFAULTS = { debriefTime: "09:00", debriefEnabled: true, timezone: "America/New_York" };
 
+// lastResult/lastTickAt are read-only from this endpoint's point of view --
+// only /api/tick (src/api/tick.js) ever writes them. Surfaced here so
+// Settings is "the owner's only window into why a push did not arrive"
+// (src/api/tick.js's header comment): lastResult says what the last tick
+// that actually decided something did, lastTickAt says whether a tick has
+// reached the server AT ALL recently -- without the second one, a dead
+// cron pinger and "correctly found nothing to send" look identical.
 function rowToJson(row) {
-  if (!row) return { ...DEFAULTS };
+  if (!row) return { ...DEFAULTS, lastResult: null, lastTickAt: null };
   return {
     debriefTime: row.debrief_time,
     debriefEnabled: !!row.debrief_enabled,
     timezone: row.timezone,
+    lastResult: row.last_result,
+    lastTickAt: row.last_tick_at,
   };
 }
 
@@ -40,7 +49,7 @@ function isValidTimezone(timezone) {
 
 export async function handleDebriefSettingsGet(request, env) {
   const row = await env.DB
-    .prepare("SELECT debrief_time, debrief_enabled, timezone FROM debrief_state WHERE id = 1")
+    .prepare("SELECT debrief_time, debrief_enabled, timezone, last_result, last_tick_at FROM debrief_state WHERE id = 1")
     .first();
   return json(rowToJson(row));
 }

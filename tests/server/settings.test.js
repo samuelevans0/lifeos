@@ -72,12 +72,36 @@ describe("debrief settings", () => {
   it("GET reads back what POST wrote", async () => {
     await post(cookie, VALID);
     const body = await (await get(cookie)).json();
-    expect(body).toEqual(VALID);
+    // POST only ever writes debriefTime/debriefEnabled/timezone -- no tick
+    // has run in this test, so lastResult/lastTickAt are still unset.
+    expect(body).toEqual({ ...VALID, lastResult: null, lastTickAt: null });
   });
 
   it("defaults are 09:00, enabled, America/New_York when nothing has been set", async () => {
     const body = await (await get(cookie)).json();
-    expect(body).toEqual({ debriefTime: "09:00", debriefEnabled: true, timezone: "America/New_York" });
+    expect(body).toEqual({
+      debriefTime: "09:00",
+      debriefEnabled: true,
+      timezone: "America/New_York",
+      lastResult: null,
+      lastTickAt: null,
+    });
+  });
+
+  it("surfaces last_result and last_tick_at written by /api/tick, not just the schedule POST writes", async () => {
+    await post(cookie, VALID); // creates the row (no tick has run yet)
+    // Written directly at the DB layer -- this is specifically about GET
+    // reflecting whatever /api/tick (a completely different route) leaves
+    // behind, not about re-testing tick's own logic.
+    await env.DB
+      .prepare("UPDATE debrief_state SET last_result = ?, last_tick_at = ? WHERE id = 1")
+      .bind("sent:1/1", 1755000000000)
+      .run();
+
+    const body = await (await get(cookie)).json();
+
+    expect(body.lastResult).toBe("sent:1/1");
+    expect(body.lastTickAt).toBe(1755000000000);
   });
 
   it("rejects an invalid time with 400 and leaves the stored value untouched", async () => {
@@ -110,6 +134,6 @@ describe("debrief settings", () => {
     expect(count.n).toBe(1);
 
     const body = await (await get(cookie)).json();
-    expect(body).toEqual(VALID);
+    expect(body).toEqual({ ...VALID, lastResult: null, lastTickAt: null });
   });
 });

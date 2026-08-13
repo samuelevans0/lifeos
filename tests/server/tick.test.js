@@ -63,7 +63,7 @@ async function setDebriefState(overrides = {}) {
 }
 
 async function debriefStateRow() {
-  return env.DB.prepare("SELECT last_sent_at, last_result FROM debrief_state WHERE id = 1").first();
+  return env.DB.prepare("SELECT last_sent_at, last_result, last_tick_at FROM debrief_state WHERE id = 1").first();
 }
 
 const task = (extra = {}) => ({
@@ -172,6 +172,7 @@ describe("/api/tick", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("is reachable WITHOUT a session or an Origin header", async () => {
@@ -204,6 +205,46 @@ describe("/api/tick", () => {
     const res = await tick({ omitSignature: true });
 
     expect(res.status).toBe(403);
+  });
+
+  it("writes an unconditional heartbeat (last_tick_at) even when nothing else happens", async () => {
+    // Disabled: no last_result write (see src/api/tick.js's comment), but
+    // the heartbeat must still land -- it's the one field that proves a
+    // tick reached the server AT ALL, independent of what it decided.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z"));
+    await setDebriefState({ debrief_enabled: 0 });
+
+    await tick();
+
+    const row = await debriefStateRow();
+    expect(row.last_tick_at).toBe(Date.now());
+  });
+
+  it("updates the heartbeat on every authenticated tick, not just the first", async () => {
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z"));
+    await setDebriefState();
+    await tick();
+    const first = (await debriefStateRow()).last_tick_at;
+
+    vi.setSystemTime(new Date("2026-08-12T12:01:00Z"));
+    await tick();
+    const second = (await debriefStateRow()).last_tick_at;
+
+    expect(second).toBeGreaterThan(first);
+  });
+
+  it("does NOT update last_tick_at when the signature is invalid", async () => {
+    // The heartbeat proves a REAL tick arrived -- an attacker (or a
+    // misconfigured pinger sending the wrong secret) hitting the endpoint
+    // must not be able to make it look alive.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z"));
+    await setDebriefState(); // creates the row, last_tick_at still unset
+
+    const res = await tick({ badSignature: true });
+
+    expect(res.status).toBe(403);
+    const row = await debriefStateRow();
+    expect(row.last_tick_at).toBeNull();
   });
 
   it("204s when the configured time has not arrived", async () => {
@@ -310,6 +351,103 @@ describe("/api/tick", () => {
 
     const row = await debriefStateRow();
     expect(row.last_result).toContain("failed");
+    // A total failure must not mark today as handled -- see the dedicated
+    // "total failure" test below for the retry this makes possible.
+    expect(row.last_sent_at).toBeNull();
+  });
+
+  it("a partial success marks the day as sent", async () => {
+    // Two subscriptions: one succeeds, one is rejected by the push
+    // service. At least one delivery happened, so the owner has been
+    // notified -- the day should be marked handled even though it wasn't
+    // a clean sweep.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    const subOk = await makeTestSubscription();
+    const subFail = await makeTestSubscription();
+    subFail.endpoint = "https://push.example.test/sub-fail";
+    await env.DB.batch([
+      env.DB
+        .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+        .bind("s1", subOk.endpoint, subOk.p256dh, subOk.auth, 1000),
+      env.DB
+        .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+        .bind("s2", subFail.endpoint, subFail.p256dh, subFail.auth, 1000),
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => new Response("", { status: String(url).includes("sub-fail") ? 500 : 201 })),
+    );
+
+    await tick();
+
+    const row = await debriefStateRow();
+    expect(row.last_result).toContain("partial");
+    expect(row.last_sent_at).toBe(Date.now());
+  });
+
+  it("a total failure does not mark the day, so a later tick retries", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+    const fetchSpy = vi.fn(async () => new Response("", { status: 500 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick(); // 09:05: total failure, day left unmarked
+
+    let row = await debriefStateRow();
+    expect(row.last_sent_at).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date("2026-08-12T13:10:00Z")); // 09:10, still 08/12
+    await tick(); // retries, since last_sent_at was never set
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    row = await debriefStateRow();
+    expect(row.last_sent_at).toBeNull(); // still failing, still unmarked
+  });
+
+  it("records a failure in last_result when reading/composing throws, rather than propagating with nothing recorded", async () => {
+    // Simulates "a D1 hiccup" reaching composeDebrief specifically --
+    // getDebriefState and the heartbeat both touch debrief_state, not
+    // records, so they're deliberately left untouched here: this isolates
+    // the read/compose step the fix wraps, without also breaking the
+    // heartbeat write that happens before it.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, "prepare").mockImplementation((sql) => {
+      if (typeof sql === "string" && sql.includes("FROM records")) {
+        return {
+          bind: () => ({
+            all: () => {
+              throw new Error("simulated D1 failure");
+            },
+          }),
+        };
+      }
+      return realPrepare(sql);
+    });
+
+    const res = await tick();
+
+    // Not an HttpError src/api/tick.js constructed itself -- the ORIGINAL
+    // error propagates (re-thrown after recording), so src/index.js's
+    // generic 500 path handles it, exactly like any other unexpected bug.
+    expect(res.status).toBe(500);
+    const row = await debriefStateRow();
+    expect(row.last_result).toContain("failed");
+    // The heartbeat, written before this exception, must still be intact --
+    // proving Important 1 and Important 2 compose correctly, not just each
+    // in isolation.
+    expect(row.last_tick_at).toBe(Date.now());
   });
 
   it("respects the configured timezone when deciding whether the time has arrived", async () => {
