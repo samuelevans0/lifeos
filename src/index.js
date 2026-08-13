@@ -11,6 +11,8 @@ import {
 } from "./api/auth.js";
 import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
+import { handlePushSubscribe } from "./api/push.js";
+import { handleTick } from "./api/tick.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -39,19 +41,19 @@ async function route(request, env, ctx) {
 
   if (path === "/api/health") return json({ ok: true });
 
-  // Machine endpoints: own auth, no origin check, no session. This branch
-  // MUST come before both gates below -- a Worker-to-Worker fetch (the
-  // Task 18 cron pinger hitting /api/tick) sends no Origin header, so a
-  // global origin gate would silently 403 it and the 9 AM push would stop
-  // working with nothing visibly broken. Task 18 wires up real HMAC
-  // verification here; for now this is a stub, proven reachable (404, not
-  // 403/401) by tests/server/gates.test.js. Matched EXACTLY, not as a
+  // Machine endpoint: own auth (HMAC, src/lib/hmac.js), no origin check, no
+  // session. This branch MUST come before both gates below -- a
+  // Worker-to-Worker fetch (the Task 18 cron pinger hitting /api/tick)
+  // sends no Origin header and carries no cookie, so a global origin gate
+  // would silently 403 it and the 9 AM push would stop working with
+  // nothing visibly broken. tests/server/gates.test.js's "machine
+  // endpoints" suite pins this reachability. Matched EXACTLY, not as a
   // prefix -- the design (docs/superpowers/specs/.../design.md) defines
   // /api/tick as a single endpoint, not a family of sub-paths, so a
-  // prefix match would just risk a future /api/tickets silently 404ing
-  // forever instead of ever reaching a real handler.
+  // prefix match would just risk a future /api/tickets silently bypassing
+  // both gates too.
   if (path === "/api/tick") {
-    throw new HttpError(404, "not found");
+    return handleTick(request, env, ctx);
   }
 
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
@@ -73,6 +75,7 @@ async function route(request, env, ctx) {
   if (path === "/api/sync" && method === "POST") return handleSyncPush(request, env);
   if (path === "/api/debrief-settings" && method === "GET") return handleDebriefSettingsGet(request, env);
   if (path === "/api/debrief-settings" && method === "POST") return handleDebriefSettingsPost(request, env);
+  if (path === "/api/push/subscribe" && method === "POST") return handlePushSubscribe(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 

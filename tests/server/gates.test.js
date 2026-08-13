@@ -126,27 +126,35 @@ describe("open set", () => {
 });
 
 describe("machine endpoints", () => {
-  // Task 18 adds the real /api/tick handler (HMAC-signed, called by a
-  // Worker-to-Worker fetch that carries no Origin header). This proves the
-  // machine-endpoint branch is wired ahead of both gates NOW: the stub must
-  // be REACHED -- 404, not 403 (origin gate) and not 401 (session gate) --
-  // with neither an Origin header nor a cookie present. Undercut's build
-  // hit exactly this failure when the branch was added after the gates.
-  it("/api/tick stub is reached with no origin and no cookie", async () => {
+  // Task 18 replaced the stub with the real /api/tick handler (HMAC-signed,
+  // called by a Worker-to-Worker fetch that carries no Origin header and no
+  // cookie). This still proves the machine-endpoint branch is wired ahead
+  // of both gates: with neither an Origin header nor a cookie present, and
+  // no signature at all, the handler's OWN auth check rejects the request
+  // with 403 -- but that 403 must come from THE HANDLER (error: "invalid
+  // signature"), not from the origin gate (error: "origin check failed"),
+  // which would mean the branch got swept behind checkOrigin after all.
+  // tests/server/tick.test.js separately proves full reachability (a
+  // request with a VALID signature reaches real business logic, not a
+  // gate rejection). Undercut's build hit exactly this failure class when
+  // a machine endpoint was added after the gates instead of before them.
+  it("/api/tick's own auth rejects an unsigned request -- not the origin/session gates", async () => {
     const res = await call("/api/tick", { method: "POST" });
-    expect(res.status).toBe(404);
-    expect(res.status).not.toBe(403);
-    expect(res.status).not.toBe(401);
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe("invalid signature");
+    expect(body.error).not.toBe("origin check failed");
   });
 
   // Review finding, same class as OPEN_PATHS above: /api/tick is matched
   // EXACTLY, not as a prefix, so a future route like /api/tickets can't be
-  // silently swallowed by the machine-endpoint branch (which would 404 it
-  // forever) and, more importantly, can't accidentally skip both gates the
-  // way a prefix match on "/api/tick" would let it.
+  // silently swallowed by the machine-endpoint branch (which would run it
+  // through HMAC verification forever) and, more importantly, can't
+  // accidentally skip both gates the way a prefix match on "/api/tick"
+  // would let it.
   it("does NOT treat /api/tickets as the machine endpoint -- exact match, not prefix", async () => {
     const res = await call("/api/tickets", { method: "POST" });
-    // Not the machine stub's 404: this path is gated normally, and with no
+    // Not the tick handler's 403: this path is gated normally, and with no
     // origin header on a non-GET request the origin gate is what stops it.
     expect(res.status).toBe(403);
   });

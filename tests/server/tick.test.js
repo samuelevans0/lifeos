@@ -1,0 +1,355 @@
+import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import worker from "../../src/index.js";
+import { generateVapidKeys } from "../../src/lib/webpush.js";
+
+// Deliberately mirrors gates.test.js's call() -- NOT auth.test.js's/settings.test.js's --
+// because it must NOT default an Origin header. /api/tick sits ahead of both
+// the origin gate and the session gate (src/index.js), and the whole point of
+// several tests below is proving that placement stays true.
+const ORIGIN = "https://os.test";
+const enc = new TextEncoder();
+
+async function call(path, init = {}) {
+  const headers = new Headers(init.headers || {});
+  if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+// Independent re-implementation of the tick signature scheme (see
+// src/lib/hmac.js's header comment for the contract), standing in for the
+// Task 20 cron pinger that doesn't exist yet. Deliberately does NOT import
+// anything from src/lib/hmac.js -- if that module signed and verified with
+// mismatched logic, importing its own signer here would hide the bug.
+async function signTick(secret, tsSec) {
+  const body = JSON.stringify({ ts: tsSec });
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(body)));
+  const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { body, signature: hex };
+}
+
+async function tick({ secret = env.TICK_SECRET, tsSec, omitSignature = false, badSignature = false } = {}) {
+  const nowSec = tsSec ?? Math.floor(Date.now() / 1000);
+  const { body, signature } = await signTick(secret, nowSec);
+  const headers = {};
+  if (!omitSignature) headers["x-tick-signature"] = badSignature ? `${signature.slice(0, -1)}0` : signature;
+  return call("/api/tick", { method: "POST", body, headers });
+}
+
+async function setDebriefState(overrides = {}) {
+  const s = {
+    debrief_time: "09:00",
+    debrief_enabled: 1,
+    timezone: "America/New_York",
+    last_sent_at: null,
+    last_result: null,
+    ...overrides,
+  };
+  await env.DB.prepare(
+    `INSERT INTO debrief_state (id, debrief_time, debrief_enabled, timezone, last_sent_at, last_result)
+     VALUES (1, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       debrief_time = excluded.debrief_time, debrief_enabled = excluded.debrief_enabled,
+       timezone = excluded.timezone, last_sent_at = excluded.last_sent_at, last_result = excluded.last_result`,
+  )
+    .bind(s.debrief_time, s.debrief_enabled, s.timezone, s.last_sent_at, s.last_result)
+    .run();
+}
+
+async function debriefStateRow() {
+  return env.DB.prepare("SELECT last_sent_at, last_result FROM debrief_state WHERE id = 1").first();
+}
+
+const task = (extra = {}) => ({
+  title: "t", due: null, scheduled: null, project: null, completedAt: null, ...extra,
+});
+
+async function seedOverdueTask(id = "t1") {
+  await env.DB.prepare(
+    "INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)",
+  )
+    .bind(id, "task", 1000, "dev-a", 0, JSON.stringify(task({ due: "2000-01-01" })))
+    .run();
+}
+
+// --- RFC 8291 receiver side, independent of src/lib/webpush.js, so this test
+// proves the wire payload really decrypts to the rendered debrief rather than
+// re-using the vendored encryptor to "verify" itself. ---
+
+function b64urlToBytes(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64url(bytes) {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function concatBytes(...arrays) {
+  const out = new Uint8Array(arrays.reduce((n, a) => n + a.length, 0));
+  let off = 0;
+  for (const a of arrays) {
+    out.set(a, off);
+    off += a.length;
+  }
+  return out;
+}
+async function hmac(keyBytes, data) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+async function hkdf(salt, ikm, info, len) {
+  const prk = await hmac(salt, ikm);
+  const t = await hmac(prk, concatBytes(info, new Uint8Array([1])));
+  return t.slice(0, len);
+}
+
+async function makeTestSubscription() {
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const uaPublicBytes = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
+  const authBytes = crypto.getRandomValues(new Uint8Array(16));
+  return {
+    endpoint: "https://push.example.test/sub1",
+    p256dh: bytesToB64url(uaPublicBytes),
+    auth: bytesToB64url(authBytes),
+    privateKey: keyPair.privateKey,
+    uaPublicBytes,
+    authBytes,
+  };
+}
+
+async function decryptPushBody(bodyBytes, sub) {
+  const salt = bodyBytes.slice(0, 16);
+  const idlen = bodyBytes[20];
+  const asPublicBytes = bodyBytes.slice(21, 21 + idlen);
+  const ciphertext = bodyBytes.slice(21 + idlen);
+
+  const asKey = await crypto.subtle.importKey("raw", asPublicBytes, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const ecdhSecret = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: "ECDH", public: asKey }, sub.privateKey, 256),
+  );
+
+  const keyInfo = concatBytes(enc.encode("WebPush: info\0"), sub.uaPublicBytes, asPublicBytes);
+  const ikm = await hkdf(sub.authBytes, ecdhSecret, keyInfo, 32);
+  const cek = await hkdf(salt, ikm, enc.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode("Content-Encoding: nonce\0"), 12);
+
+  const aesKey = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["decrypt"]);
+  const padded = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce }, aesKey, ciphertext));
+  const plaintext = padded.slice(0, -1); // strips the single 0x02 delimiter byte
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+describe("/api/tick", () => {
+  // vitest.config.js binds VAPID_PRIVATE_KEY to the placeholder string "{}"
+  // -- not real key material, just enough for tests that never reach
+  // sendPush. The tests below that DO send need a real ECDSA keypair for
+  // vapidAuthHeader (src/lib/webpush.js) to sign with, so generate one once
+  // and install it on the shared `env` binding object.
+  beforeAll(async () => {
+    const { publicKey, privateJwk } = await generateVapidKeys();
+    env.VAPID_PUBLIC_KEY = publicKey;
+    env.VAPID_PRIVATE_KEY = JSON.stringify(privateJwk);
+  });
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare("DELETE FROM push_subscriptions").run();
+    await env.DB.prepare("DELETE FROM records").run();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is reachable WITHOUT a session or an Origin header", async () => {
+    // 2026-08-12T12:00:00Z is 08:00 EDT -- before the 09:00 default, so this
+    // resolves via the ordinary "not due yet" 204 path. The point isn't the
+    // 204; it's that neither gate intercepted the request first.
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z"));
+    await setDebriefState();
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    expect(res.status).not.toBe(401);
+    expect(res.status).not.toBe(403);
+  });
+
+  it("403s a bad HMAC signature", async () => {
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z"));
+    await setDebriefState();
+
+    const res = await tick({ badSignature: true });
+
+    expect(res.status).toBe(403);
+  });
+
+  it("403s a missing signature header", async () => {
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z"));
+    await setDebriefState();
+
+    const res = await tick({ omitSignature: true });
+
+    expect(res.status).toBe(403);
+  });
+
+  it("204s when the configured time has not arrived", async () => {
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z")); // 08:00 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask(); // something WOULD be due to send, if it weren't too early
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+  });
+
+  it("sends when the configured time HAS arrived", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+
+    let captured = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init) => {
+        captured = init.body;
+        return new Response("", { status: 201 });
+      }),
+    );
+
+    const res = await tick();
+
+    expect(res.status).not.toBe(204);
+    expect(captured).not.toBeNull();
+
+    const row = await debriefStateRow();
+    expect(row.last_sent_at).toBe(Date.now());
+    expect(row.last_result).toContain("sent");
+  });
+
+  it("does not send twice on the same civil day", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick(); // first tick of the day: sends
+
+    vi.setSystemTime(new Date("2026-08-12T14:00:00Z")); // 10:00 EDT, same civil day
+    const res2 = await tick();
+
+    expect(res2.status).toBe(204);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send when debrief_enabled is 0", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedOverdueTask();
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not send when composeDebrief returns null", async () => {
+    // Nothing outstanding is not worth a 9 AM notification.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState(); // no records seeded at all
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("records a failure in debrief_state.last_result rather than swallowing it", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+    // The push service itself rejects the delivery -- an empty catch here
+    // would leave last_result exactly as it was before this tick, with no
+    // trace that anything went wrong.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+
+    await tick();
+
+    const row = await debriefStateRow();
+    expect(row.last_result).toContain("failed");
+  });
+
+  it("respects the configured timezone when deciding whether the time has arrived", async () => {
+    // Same instant, two zones: 12:30 UTC is past 09:00 in UTC itself, but
+    // still well before 09:00 in Etc/GMT+12 (UTC-12).
+    vi.setSystemTime(new Date("2026-08-12T12:30:00Z"));
+    await seedOverdueTask();
+
+    await setDebriefState({ timezone: "Etc/GMT+12", debrief_time: "09:00" });
+    const notYet = await tick();
+    expect(notYet.status).toBe(204);
+
+    await setDebriefState({ timezone: "UTC", debrief_time: "09:00", last_sent_at: null, last_result: null });
+    const arrived = await tick();
+    expect(arrived.status).not.toBe(204);
+  });
+
+  it("puts the rendered title and body in the push payload", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask(); // composeDebrief -> body contains "1 overdue"
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+
+    let captured = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init) => {
+        captured = new Uint8Array(init.body);
+        return new Response("", { status: 201 });
+      }),
+    );
+
+    await tick();
+
+    const payload = await decryptPushBody(captured, sub);
+    expect(payload.title).toBe("GM, Samuel");
+    expect(payload.body).toContain("1 overdue");
+  });
+});

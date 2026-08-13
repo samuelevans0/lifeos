@@ -1,0 +1,79 @@
+import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { describe, it, expect, beforeEach } from "vitest";
+import worker from "../../src/index.js";
+
+// Same call()/setup()/cookieFrom() shape as settings.test.js -- exercises the
+// real router so this route inherits the origin/session gates the same way
+// every non-machine route does post-Task-15B.
+const ORIGIN = "https://os.test";
+const TOKEN = "a".repeat(64);
+
+async function call(path, init = {}) {
+  const headers = new Headers(init.headers || {});
+  if (init.body) headers.set("content-type", "application/json");
+  if (!headers.has("origin")) headers.set("origin", ORIGIN);
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+const cookieFrom = (res) => (res.headers.get("set-cookie") || "").split(";")[0];
+const setup = () =>
+  call("/api/setup", {
+    method: "POST",
+    body: JSON.stringify({ authToken: TOKEN, kdfSalt: "cafebabe", kdfIterations: 600000 }),
+  });
+
+const VALID = { endpoint: "https://push.example.test/sub1", keys: { p256dh: "AAAA-bbbb", auth: "CCCC-dddd" } };
+
+const subscribe = (cookie, body) =>
+  call("/api/push/subscribe", { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+
+describe("push subscribe", () => {
+  let cookie;
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM vault").run();
+    await env.DB.prepare("DELETE FROM sessions").run();
+    await env.DB.prepare("DELETE FROM push_subscriptions").run();
+    cookie = cookieFrom(await setup());
+  });
+
+  it("is session-gated", async () => {
+    const res = await call("/api/push/subscribe", { method: "POST", body: JSON.stringify(VALID) });
+    expect(res.status).toBe(401);
+  });
+
+  it("stores endpoint, p256dh and auth", async () => {
+    const res = await subscribe(cookie, VALID);
+    expect(res.status).toBe(200);
+
+    const row = await env.DB
+      .prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ?")
+      .bind(VALID.endpoint)
+      .first();
+    expect(row).toEqual({ endpoint: VALID.endpoint, p256dh: VALID.keys.p256dh, auth: VALID.keys.auth });
+  });
+
+  it("is idempotent on a repeated endpoint -- exactly one row, not a growing history", async () => {
+    await subscribe(cookie, VALID);
+    const res2 = await subscribe(cookie, VALID);
+    expect(res2.status).toBe(200);
+
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM push_subscriptions").first();
+    expect(count.n).toBe(1);
+  });
+
+  it.each([
+    ["missing endpoint", { keys: { p256dh: "AAAA", auth: "BBBB" } }],
+    ["non-https endpoint", { endpoint: "http://push.example.test/sub1", keys: { p256dh: "AAAA", auth: "BBBB" } }],
+    ["missing keys entirely", { endpoint: "https://push.example.test/sub1" }],
+    ["missing p256dh", { endpoint: "https://push.example.test/sub1", keys: { auth: "BBBB" } }],
+    ["missing auth", { endpoint: "https://push.example.test/sub1", keys: { p256dh: "AAAA" } }],
+    ["empty p256dh", { endpoint: "https://push.example.test/sub1", keys: { p256dh: "", auth: "BBBB" } }],
+  ])("400s a malformed subscription (%s)", async (_label, body) => {
+    const res = await subscribe(cookie, body);
+    expect(res.status).toBe(400);
+  });
+});

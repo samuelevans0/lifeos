@@ -2498,3 +2498,182 @@ gates for free.
   of the codebase already lives with.
 - Commit: `c080b3c` (fix: replace mode restores unconditionally, not
   LWW-gated)
+
+## Task 18: Push, server side
+
+- **`src/lib/webpush.js`** -- vendored verbatim from
+  `Websites/Undercut/src/lib/webpush.js` (RFC 8291 aes128gcm encryption +
+  RFC 8292 VAPID, proven against the owner's real iPhone). Verified
+  byte-identical: `diff` reports no differences and both files' MD5
+  (`4d21d5a1692b685bfcaf39f807bd0bc5`) match. Not touched, not "modernised".
+- **`scripts/generate-vapid.mjs`** -- also vendored from Undercut (one-shot
+  VAPID keypair generator), same verification (`diff` clean, MD5
+  `6bfae1d36e982d0de757231abdee75b3` on both sides). `package.json` already
+  had an `npm run vapid` script pointing at this exact path from earlier
+  scaffolding.
+- **`src/lib/hmac.js`** -- new, not vendored: `verifyTickSignature(secret,
+  rawBody, signature, nowSec?)`. Defines the contract the Task 20 cron
+  pinger (not built yet) must follow, since nothing upstream had pinned one:
+  `POST /api/tick` with header `X-Tick-Signature: <hex HMAC-SHA256 of the
+  raw body, keyed with TICK_SECRET>` and body `{"ts": <unix seconds>}`.
+  Signing the body itself (not a bare header) means `ts` can't be forged
+  independently of the signature that vouches for it; checking `ts` against
+  the current time (+/-300s) means a captured request/signature pair stops
+  working after five minutes instead of being replayable forever. Constant-
+  time compare, same shape as `src/db/vault.js`'s but folds a length
+  mismatch into the diff instead of short-circuiting on it (a signature's
+  length isn't secret, but there's no reason to leak it via timing either).
+- **`src/db/push.js`** -- pure data access for `push_subscriptions`:
+  `addPushSubscription` (upserts on the `UNIQUE endpoint` column, so a
+  resubscribe from the same browser updates in place rather than growing a
+  second row), `listPushSubscriptions`, `removePushSubscription`.
+- **`src/db/debrief.js`** -- pure data access for `debrief_state`:
+  `getDebriefState` (camelCases the row, applies the same defaults as
+  `src/api/settings.js`'s `DEFAULTS` when no row exists yet) and
+  `recordTickResult(db, { lastSentAt?, lastResult })`, an upsert that
+  touches only `last_sent_at`/`last_result` so it can never clobber a
+  concurrent settings POST's columns. `lastSentAt` is optional by design:
+  omitting it records an outcome without marking the civil day as handled,
+  which is what lets the "nothing outstanding yet" case keep re-checking
+  every minute rather than giving up for the rest of the day.
+- **`src/api/push.js`** -- `handlePushSubscribe`: validates
+  `{endpoint, keys: {p256dh, auth}}` (the shape `PushSubscription.toJSON()`
+  produces), 400s anything malformed, otherwise stores it. Session-gated
+  centrally by `src/index.js` (not in `OPEN_PATHS`, not the `/api/tick`
+  branch) -- no `checkOrigin`/`requireSession` call in the handler itself,
+  same reasoning as `src/api/settings.js`.
+- **`src/api/tick.js`** -- `handleTick(request, env, ctx)`:
+  1. Verifies the HMAC signature; 403s on bad or missing (`HttpError`,
+     caught centrally by `src/index.js`'s `fetch()`).
+  2. Reads `debrief_state`. If `debrief_enabled` is false, records
+     `last_result: "disabled"` and 204s.
+  3. Compares the wall-clock `"HH:MM"` in the configured timezone against
+     `debrief_time` (string compare -- both are validated zero-padded, so
+     this is a correct chronological comparison). Not yet arrived -> 204,
+     **no `last_result` write** (see judgment call below).
+  4. Checks whether `last_sent_at` falls on the same civil day as `now`
+     (via `todayCivil`, imported from `client/core/civil.js` exactly as
+     `src/debrief.js` already does -- not reimplemented). Already sent ->
+     204, again no write (same reasoning).
+  5. Calls `composeDebrief` (Task 11). `null` -> records
+     `last_result: "empty"` and 204s -- **nothing is sent** (rule 3).
+  6. Otherwise kicks off the actual delivery via `ctx.waitUntil` and
+     returns `200 {ok:true}` immediately, so the response to the
+     once-a-minute cron pinger isn't held up by network calls to Apple's/
+     Google's push services.
+  - `sendAndRecord` (the `waitUntil`ed function) iterates every stored
+    subscription, calls `sendPush(env, sub, {title, body})` per
+    subscription with an inner `try/catch` (so one corrupted subscription
+    can't abort delivery to the others), prunes subscriptions the push
+    service reports gone (404/410) best-effort, and computes a result
+    string (`sent:N/M`, `partial:N/M`, `failed:0/M ...`, `no-subscriptions`).
+    An outer `try/catch` around the whole thing also resolves to a
+    `failed:<message>` string. **Both paths -- success and the catch --
+    fall through to the same unconditional `recordTickResult` call at the
+    end**: never a bare `try {} catch {}`, per rule 2.
+  - `debrief_state` has no `dayBoundary` column (schema.sql), so the
+    "already sent today" check and the `composeDebrief` call both use its
+    implicit default (`"00:00"`) rather than a value that exists nowhere on
+    this table -- documented inline since it's a real (if minor) source of
+    disagreement with a client that's changed its own `dayBoundary`.
+  - **Judgment call, flagged rather than guessed past**: rule 2 says write
+    `last_result` in "every branch, including failure." Read completely
+    literally, that would include the "not due yet" and "already sent
+    today" branches, which fire on the large majority of the ~1440 ticks/
+    day. I chose NOT to write there: those branches fire far more often
+    than any real decision is made, and writing `last_result` on every one
+    of them would erase the actual, informative last outcome (this
+    morning's `sent:1/1`, or a failure) within a minute of it being set --
+    the opposite of what rule 2 is protecting. I read "every branch" as
+    every branch of the *send decision* (disabled / empty / sent / failed),
+    which is where I did add writes, including ones the enumerated test
+    list didn't explicitly ask for (`"disabled"`, `"empty"`) specifically
+    so Settings can say *why* nothing arrived rather than just *that*
+    nothing did. Both choices are documented inline in `src/api/tick.js`
+    at the exact `return` statements they apply to. Flagging this because
+    it's a plausible place to read the rule differently than I did.
+- **`src/index.js`**: `/api/tick` branch now calls `handleTick` instead of
+  throwing the Task 15B stub's 404. Still sits exactly where it did --
+  before `checkOrigin` and before the `OPEN_PATHS`/session check -- and
+  still matched exactly, not as a prefix. Added `/api/push/subscribe` as an
+  ordinary gated route (after `checkOrigin`/`requireSession`, alongside the
+  other authenticated routes).
+- **`tests/server/gates.test.js` updated** (not just left alone): its
+  "machine endpoints" stub-era test asserted a literal `404`, which was
+  necessarily true only while `/api/tick` was a stub. Now that the branch
+  has real HMAC auth, an unsigned request correctly 403s from the *handler
+  itself* -- but that's the same status code the origin gate would also
+  produce, so a naive `toBe(403)` can't tell "reached, rejected by its own
+  auth" apart from "never reached, blocked by the gate." Rewrote the test
+  to assert on the JSON error message instead (`"invalid signature"` vs.
+  `"origin check failed"`), which disambiguates the two unambiguously.
+  `tests/server/tick.test.js` separately proves full reachability with a
+  valid signature (204, not 401/403).
+- Tests, matching the brief's enumerated behaviours one-for-one:
+  - `tests/server/tick.test.js` (11): reachable without a session or Origin
+    header; 403s a bad HMAC signature; 403s a missing signature header;
+    204s before the configured time; sends once it arrives; does not send
+    twice on the same civil day; does not send when `debrief_enabled` is 0;
+    does not send when `composeDebrief` returns `null`; records a failure
+    in `last_result` rather than swallowing it; respects the configured
+    timezone; puts the rendered title and body in the push payload.
+    - The last one **decrypts the actual wire payload** rather than
+      trusting `sendPush` to have encoded it correctly: an independent
+      RFC 8291 *receiver* (HKDF/AES-128-GCM, hand-written in the test file,
+      not imported from `src/lib/webpush.js`) generates its own ECDH
+      keypair for the test subscription, captures the raw bytes handed to
+      the mocked `fetch`, and decrypts them back to `{title, body}` using
+      only the private key and auth secret the test itself generated.
+      Reusing the vendored encryptor to "verify" its own output would have
+      been circular; this proves the bytes actually on the wire, not just
+      the object passed internally to `sendPush`.
+    - Discovered along the way: `vitest.config.js`'s `VAPID_PRIVATE_KEY:
+      "{}"` binding (bound ahead of this task, presumably as scaffolding)
+      isn't real key material -- it's an empty JSON object, which
+      `crypto.subtle.importKey` parses as a keyless "public" JWK and
+      rejects for `"sign"` usage the moment a test actually reaches
+      `sendPush`. Tests that need a real send generate a fresh VAPID
+      keypair via the vendored `generateVapidKeys()` and install it onto
+      the shared `env` binding in a `beforeAll`, rather than editing
+      `vitest.config.js` (outside this task's file list) or hand-rolling a
+      second ECDSA keygen.
+    - Time control throughout via `vi.useFakeTimers()` /
+      `vi.setSystemTime()` -- confirmed working inside the
+      `@cloudflare/vitest-pool-workers` runtime with a throwaway probe test
+      before committing to the design (not kept). Outbound `fetch` is
+      intercepted the same way, via `vi.stubGlobal("fetch", ...)` -- also
+      probed first, since this project's installed
+      `@cloudflare/vitest-pool-workers` version has no `fetchMock` export
+      from `cloudflare:test` (checked the package's own `.d.ts`; not
+      present in this version, so the documented mock-agent approach
+      wasn't available here).
+  - `tests/server/push.test.js` (8): session-gated; stores
+    `endpoint`/`p256dh`/`auth`; idempotent on a repeated endpoint (still
+    exactly one row); 400s six distinct malformed-subscription shapes
+    (missing endpoint, non-`https://` endpoint, missing `keys` entirely,
+    missing `p256dh`, missing `auth`, empty `p256dh`).
+  - `tests/server/gates.test.js`: existing suite, one test rewritten as
+    described above; still 17 tests, all passing.
+- TDD: wrote both new test files against nothing (no `src/lib/hmac.js`,
+  `src/db/push.js`, `src/db/debrief.js`, `src/api/push.js`, `src/api/tick.js`
+  yet, and `src/index.js`'s stub still throwing 404) --
+  `npx vitest run --project server tick push` failed 19/20. The one
+  accidental pass was `push subscribe > is session-gated`: that test only
+  asserts a 401 without a cookie, and `src/index.js`'s session gate runs
+  for any path outside `OPEN_PATHS` *before* route dispatch even looks for
+  a handler -- so it already 401'd a request to a not-yet-existent
+  `/api/push/subscribe` for the right structural reason, just not yet
+  because of the handler this task was about to add. Confirmed by
+  re-running the RED state in isolation (stashed the five new
+  implementation files and `src/index.js`'s edit, reran with
+  `--reporter=verbose`, restored afterward) rather than assuming. Every
+  other test in both files failed as expected. Implemented everything,
+  reran the same command: 20/20 passed.
+- Full suite: `npx vitest run` -- 300 passed (280 prior + 20 new; the
+  `gates.test.js` rewrite is a same-count edit, not an addition). No
+  regressions.
+- **Not verified**: an actual push delivery to the owner's phone. That
+  requires the Task 19 service worker (to receive and display the push) and
+  Task 20's cron pinger plus real VAPID secrets on the deployed Worker,
+  neither of which exist yet. Everything in this task is verified against
+  the local D1/Workers test harness only.
