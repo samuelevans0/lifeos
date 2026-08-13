@@ -54,6 +54,32 @@ function assertValidRepeat(repeat) {
   }
 }
 
+// Review finding (final whole-branch review, item 4 -- IMPORTANT): with
+// both due and scheduled null, completeTask's `due: body.due ? next :
+// null, scheduled: body.scheduled ? next : null` writes null right back
+// out even though nextOccurrence computed a real date -- each ternary only
+// ever rolls forward a field that was ALREADY populated. So ticking the
+// checkbox on a repeating task with no dates leaves completedAt null and
+// both date fields null, forever: the row reappears completely unchanged,
+// with no error at any step. Reachable in one step from the add form: pick
+// "Every N days," leave both Due and Scheduled blank.
+//
+// Fix chosen: block the save (this guard), the same way assertValidRepeat
+// above blocks the empty-weekdays shape -- not seed a date from `today`.
+// Seeding would mean picking FOR the owner which of due/scheduled to
+// populate, and the two are not interchangeable (due is a hard deadline
+// that can go overdue; scheduled never does) -- a save button silently
+// making that call is its own kind of surprise. Structural backstop,
+// independent of the view's own guard (buildTaskForm's submit handler
+// checks this synchronously before any side-effecting work, same as its
+// existing repeatFromFormValues try/catch) -- see that guard's comment for
+// the full mechanism.
+function assertRepeatHasAnchorDate(repeat, due, scheduled) {
+  if (repeat && !due && !scheduled) {
+    throw new RepeatValidationError("A repeating task needs a due or scheduled date to repeat from.");
+  }
+}
+
 // completeTask(store, task, today) -- the one piece of real logic this card
 // has. `task` is a store row ({id, body, ...}), the shape store.get(id)
 // returns, not a flattened record -- kept as a standalone export (not
@@ -104,6 +130,7 @@ export function createTasksModel(store) {
 
     async add(fields) {
       assertValidRepeat(fields.repeat);
+      assertRepeatHasAnchorDate(fields.repeat, fields.due, fields.scheduled);
       const id = crypto.randomUUID();
       await store.put("task", id, {
         title: String(fields.title || "").trim(),
@@ -122,7 +149,14 @@ export function createTasksModel(store) {
       if ("repeat" in fields) assertValidRepeat(fields.repeat);
       const row = await store.get(id);
       if (!row) return;
-      await store.put("task", id, { ...row.body, ...fields });
+      const merged = { ...row.body, ...fields };
+      // Checked against the MERGED result, not just the incoming `fields` --
+      // an update that only touches `repeat` (adding one to an already-dated
+      // task) or only touches `due`/`scheduled` (clearing the one date a
+      // repeating task depended on) must both be caught, and neither is
+      // visible from `fields` alone.
+      assertRepeatHasAnchorDate(merged.repeat, merged.due, merged.scheduled);
+      await store.put("task", id, merged);
     },
 
     async complete(id, today) {
@@ -310,6 +344,26 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
   }
   repeatField.append(repeatSelect);
 
+  // Review finding (final whole-branch review, item 4): a repeating task
+  // with neither a due nor a scheduled date can never surface a next
+  // occurrence -- see assertRepeatHasAnchorDate's comment above for the
+  // full mechanism. This is the view-side half: caught synchronously in
+  // the submit handler below, before any side-effecting work (project
+  // creation, the actual save), same discipline the repeat-parsing
+  // try/catch already follows for the empty-weekdays shape. Cleared
+  // whenever the repeat kind or either date field changes, so a stale
+  // error from a since-fixed form never lingers.
+  const repeatDateError = document.createElement("p");
+  repeatDateError.className = "tasks-add-error";
+  repeatDateError.hidden = true;
+  repeatField.append(repeatDateError);
+  dueInput.addEventListener("input", () => {
+    repeatDateError.hidden = true;
+  });
+  scheduledInput.addEventListener("input", () => {
+    repeatDateError.hidden = true;
+  });
+
   const repeatDetail = document.createElement("div");
   repeatDetail.className = "tasks-add-repeat-detail";
 
@@ -409,6 +463,7 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
     nthField.hidden = kind !== "monthlyNth";
     weekdayField.hidden = kind !== "monthlyNth";
     weekdaysError.hidden = true; // a stale error from a different kind is never relevant
+    repeatDateError.hidden = true; // same -- switching kind (or off) invalidates any prior date error
   }
   updateRepeatVisibility();
   repeatSelect.addEventListener("change", updateRepeatVisibility);
@@ -498,6 +553,17 @@ function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel
       if (!(err instanceof RepeatValidationError)) throw err;
       weekdaysError.textContent = err.message;
       weekdaysError.hidden = false;
+      return;
+    }
+
+    // Same synchronous-before-any-side-effect discipline as the try/catch
+    // above: a repeating task with neither date can never surface a next
+    // occurrence (assertRepeatHasAnchorDate's comment has the full
+    // mechanism), so this is blocked here rather than saved and silently
+    // stuck forever.
+    if (repeat && !dueInput.value && !scheduledInput.value) {
+      repeatDateError.textContent = "A repeating task needs a due or scheduled date to repeat from.";
+      repeatDateError.hidden = false;
       return;
     }
 

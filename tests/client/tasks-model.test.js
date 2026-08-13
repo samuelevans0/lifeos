@@ -255,6 +255,7 @@ describe("weekdays repeat validation (review fix round 2: an empty selection mus
     // untouched, not partially overwritten.
     const id = await model.add({
       title: "Take out recycling",
+      due: TODAY, // required since the anchor-date guard added below
       repeat: { kind: "days", n: 1, anchor: "date" },
     });
     await expect(
@@ -262,5 +263,100 @@ describe("weekdays repeat validation (review fix round 2: an empty selection mus
     ).rejects.toThrow(RepeatValidationError);
     const row = await store.get(id);
     expect(row.body.repeat).toEqual({ kind: "days", n: 1, anchor: "date" });
+  });
+});
+
+// Review finding (final whole-branch review, item 4 -- IMPORTANT): with
+// both due and scheduled null, completeTask's `due: body.due ? next :
+// null, scheduled: body.scheduled ? next : null` writes null right back
+// out even though nextOccurrence computed a real date -- each ternary only
+// rolls forward a field that was ALREADY populated. Reachable in one step:
+// add a task, pick "Every N days," leave both dates blank -- ticking the
+// checkbox then leaves completedAt null and both dates null, forever, with
+// no error at any step. Fix chosen: block the save (assertRepeatHasAnchorDate
+// in client/ui/tasks.js), the same way the empty-weekdays shape above is
+// blocked, rather than seeding a date the owner never chose.
+describe("a repeating task needs an anchor date (review fix: block, don't silently strand)", () => {
+  it("model.add() rejects a repeat rule with neither a due nor a scheduled date", async () => {
+    const { model, store } = await freshModel();
+
+    await expect(
+      model.add({ title: "Take vitamins", repeat: { kind: "days", n: 1, anchor: "date" } }),
+    ).rejects.toThrow(RepeatValidationError);
+    expect(await store.list("task")).toHaveLength(0);
+  });
+
+  it("model.add() allows a repeat rule when scheduled alone is set (due is not required specifically)", async () => {
+    const { model } = await freshModel();
+
+    const id = await model.add({
+      title: "Take vitamins",
+      scheduled: TODAY,
+      repeat: { kind: "days", n: 1, anchor: "date" },
+    });
+    expect(id).toBeDefined();
+  });
+
+  it("model.update() rejects clearing both dates out from under an existing repeat rule", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({
+      title: "Take vitamins",
+      due: TODAY,
+      repeat: { kind: "days", n: 1, anchor: "date" },
+    });
+
+    await expect(model.update(id, { due: null, scheduled: null })).rejects.toThrow(RepeatValidationError);
+
+    // Rejected, and the task's original due date is untouched.
+    const row = await store.get(id);
+    expect(row.body.due).toBe(TODAY);
+  });
+
+  it("model.update() rejects adding a repeat rule to a task that has no dates at all", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ title: "Someday" }); // no due, no scheduled, no repeat
+
+    await expect(
+      model.update(id, { repeat: { kind: "days", n: 1, anchor: "date" } }),
+    ).rejects.toThrow(RepeatValidationError);
+
+    const row = await store.get(id);
+    expect(row.body.repeat).toBeNull();
+  });
+
+  // This is the actual bug the guard prevents, demonstrated end to end: if
+  // the guard did not exist and this shape were somehow persisted anyway,
+  // completing the task would leave it completely unchanged forever. The
+  // guard's job is to make sure this shape can never be written in the
+  // first place (pinned above); this test documents WHY that matters.
+  it("documents the failure the guard prevents: an (hypothetically) undated repeating task would never advance on completion", async () => {
+    const { model, store } = await freshModel();
+    // Bypass the model's own add() guard to write the bad shape directly to
+    // the store, the way a pre-fix client (or a future buggy import path)
+    // could have -- this isolates completeTask's own behavior from the
+    // guard that now prevents this shape from ever reaching it normally.
+    const id = "undated-repeat";
+    await store.put("task", id, {
+      title: "Take vitamins",
+      notes: "",
+      due: null,
+      scheduled: null,
+      project: null,
+      repeat: { kind: "days", n: 1, anchor: "date" },
+      completedAt: null,
+      createdAt: Date.now(),
+    });
+
+    await model.complete(id, TODAY);
+
+    const row = await store.get(id);
+    // The exact bug: nextOccurrence computed a real date, but both
+    // ternaries discarded it because neither field started populated --
+    // completedAt stays null and both dates stay null, so the task is
+    // indistinguishable from before completion and can never be checked
+    // off again with any visible effect.
+    expect(row.body.completedAt).toBeNull();
+    expect(row.body.due).toBeNull();
+    expect(row.body.scheduled).toBeNull();
   });
 });
