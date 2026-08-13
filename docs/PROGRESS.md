@@ -2677,3 +2677,4 @@ gates for free.
   Task 20's cron pinger plus real VAPID secrets on the deployed Worker,
   neither of which exist yet. Everything in this task is verified against
   the local D1/Workers test harness only.
+- Commit: `c3b56b0` (web push, HMAC tick endpoint and 9 AM debrief delivery)
