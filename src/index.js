@@ -60,7 +60,23 @@ async function route(request, env, ctx) {
     throw new HttpError(403, "origin check failed");
   }
 
-  if (!OPEN_PATHS.includes(path)) {
+  // Session gate applies to the /api/* namespace only -- NOT to the static
+  // shell (index.html/app.js/app.css/manifest/icons/sw.js), which falls
+  // through to env.ASSETS.fetch below. This was a real, undiscovered bug
+  // until Task 20's deploy-readiness suite caught it: applying this gate to
+  // every path (as it did before) means GET / itself 401s for anyone
+  // without a session cookie -- including a first-time visitor, since there
+  // is no way to acquire a cookie without the browser first loading app.js
+  // to run client/core/auth.js's setup/login flow. client/main.js's boot()
+  // depends on the static shell being reachable unauthenticated: it loads
+  // first, and only THEN calls checkSession() (GET /api/sessions, which
+  // stays session-gated) to decide whether to render "login" or "shell".
+  // The password/session boundary is meant to protect DATA (every other
+  // /api/* route), not the app's own JS bundle -- a client-side bundle was
+  // never secret to begin with. No prior test caught this because every
+  // existing test and scripts/shot.mjs authenticates via direct API calls
+  // before ever requesting "/".
+  if (path.startsWith("/api/") && !OPEN_PATHS.includes(path)) {
     await requireSession(request, env);
   }
 
