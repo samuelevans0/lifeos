@@ -2496,3 +2496,5 @@ gates for free.
   file-picker/on-disk-bytes verification gap -- both already logged in the
   original Task 17 entry above, both accepted as-is, same boundary the rest
   of the codebase already lives with.
+- Commit: `c080b3c` (fix: replace mode restores unconditionally, not
+  LWW-gated)
