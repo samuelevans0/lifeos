@@ -2862,3 +2862,5 @@ indefinitely, on day one.
   regressions.
 - Confirmed no stray `wrangler`/`workerd` processes and `git status` clean
   after committing.
+- Commit: `0e6fbfa` (zero registered subscriptions marks the day handled,
+  not a retry)
