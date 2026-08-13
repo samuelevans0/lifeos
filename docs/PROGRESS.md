@@ -3275,3 +3275,8 @@ from the dashboard, not from `wrangler.toml`.
 
 - Full suite: `npx vitest run` -- 326 passed (317 prior + 9 new). No
   regressions; the router fix changed zero existing test outcomes.
+- Commits: `5202a66` (cron pinger worker and deploy runbook), `badd11f`
+  (fix: scope the session gate to `/api/*`, not the static shell; adds
+  `tests/server/deploy-readiness.test.js`), `7508206` (README.md; adds the
+  missing `public/robots.txt` noindex layer), `db0b4bb` (records this
+  section in `docs/PROGRESS.md`)
