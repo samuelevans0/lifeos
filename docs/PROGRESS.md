@@ -3279,4 +3279,7 @@ from the dashboard, not from `wrangler.toml`.
   (fix: scope the session gate to `/api/*`, not the static shell; adds
   `tests/server/deploy-readiness.test.js`), `7508206` (README.md; adds the
   missing `public/robots.txt` noindex layer), `db0b4bb` (records this
-  section in `docs/PROGRESS.md`)
+  section in `docs/PROGRESS.md`), `c35dda7` (records these commit SHAs),
+  `0082a86` (fix: `docs/DEPLOY.md` overstated what
+  `scripts/generate-vapid.mjs` prints -- caught rereading the script
+  against the runbook text before finalizing)
