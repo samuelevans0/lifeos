@@ -2776,3 +2776,89 @@ stop working with nothing to show for it.**
   `git status` clean after committing.
 - Commit: `bd1a260` (tick heartbeat, pre-send exception handling,
   retry-safe last_sent_at)
+
+### Review fix: zero registered subscriptions is not a retryable failure
+
+Follow-up review on the previous round: correctly noted that "only mark
+`last_sent_at` on ≥1 delivery" was right for its target case (a push
+service 500) but wrong for zero registered subscriptions -- that's the
+app's **default state from the moment it deploys** until the owner installs
+the PWA and enables notifications, not a transient hiccup. Retrying every
+minute cannot produce a different result without an intervening subscribe,
+so the previous fix meant every tick past `debrief_time` would run the full
+`composeDebrief` sort/streak pass and discard the result, ~900 times a day,
+indefinitely, on day one.
+
+- **`src/api/tick.js`**: moved the subscriptions check into `handleTick`,
+  **before** the `composeDebrief` call (previously `sendAndRecord` fetched
+  subscriptions itself, after composing). Zero subscriptions now records
+  `last_result: "no-subscriptions"`, **sets `last_sent_at`** (marks the day
+  handled, no retry), and returns 204 -- `composeDebrief` is never reached.
+  `sendAndRecord` no longer calls `listPushSubscriptions` at all; it takes
+  `subs` as a parameter, guaranteed non-empty by the caller, and its own
+  now-unreachable `subs.length === 0` branch was deleted rather than left
+  as dead code.
+- **Ordering: checked before composing, as asked.** The reviewer asked
+  "if you can cheaply test for zero subscriptions before calling
+  composeDebrief, do" -- yes, moved the `listPushSubscriptions` call ahead
+  of `composeDebrief` in `handleTick`, so there is no wasted sort/streak
+  pass when there is provably nowhere to send the result.
+- **Table row 4, applied**: the reviewer's summary table also specified
+  `composeDebrief` returning `null` as `last_sent_at: set, retries: no` --
+  a change from the previous round, where it was deliberately left
+  unmarked (to allow retry if something became due later the same day).
+  Applied as specified: within a single civil day, `composeDebrief`'s
+  answer cannot change without the underlying task/habit data actually
+  changing (civil-day comparisons don't shift intra-day), so there is
+  nothing a retry would buy here either -- the same reasoning as the
+  zero-subscriptions case, just for a different empty result. Noted here
+  explicitly since it's a real behavior change from what shipped in the
+  previous round, not something the review message called out as a
+  discrete line item -- it was only visible by reading the full table.
+- **`last_result` text kept distinct**: `"no-subscriptions"` vs.
+  `"failed:0/N delivered"` (genuine total failure, subscriptions exist) --
+  already textually different before this round, and a dedicated
+  assertion (`expect(row.last_result).not.toBe("failed:0/1 delivered")`)
+  now pins that they stay that way.
+- Tests added/changed in `tests/server/tick.test.js` (net +2, 17 -> 19):
+  - `zero registered subscriptions marks the day handled and does NOT
+    retry -- a stable state, not a transient failure` (new): confirms
+    `last_sent_at` gets set, `last_result` is `"no-subscriptions"`, no
+    `fetch` call, and a second tick the same day still doesn't call
+    `fetch`.
+  - `does not call composeDebrief at all when zero subscriptions are
+    registered` (new): proves the ordering by absence of a failure, not by
+    spying on an ES module import -- mocks `env.DB.prepare` so a query
+    containing `"FROM records"` throws, then asserts a CLEAN
+    `"no-subscriptions"` result. If `composeDebrief` ran despite zero
+    subscriptions, this test would fail with a 500, not silently pass.
+  - `a total failure (subscriptions exist, all rejected) does not mark the
+    day, so a later tick retries` (renamed from the previous round's `a
+    total failure...`, comment updated to explicitly frame it as a pair
+    with the two tests above -- "what stops a future refactor from
+    collapsing 'nothing was delivered' back into one undifferentiated
+    case"), plus one added assertion pinning the exact `last_result` text
+    (`"failed:0/1 delivered"`).
+  - `does not send when composeDebrief returns null` -- now seeds a
+    subscription (without one, the new zero-subscriptions branch would
+    short-circuit before `composeDebrief` runs, and the test would stop
+    testing what its name says) and gained assertions that `last_sent_at`
+    is set and `last_result` is exactly `"empty"`.
+  - `records a failure in last_result when reading/composing throws...`
+    and `respects the configured timezone...` -- both now seed a
+    subscription for the same structural reason (the reordering meant
+    they'd otherwise hit the new zero-subscriptions 204 before ever
+    reaching `composeDebrief`, silently testing something other than what
+    they claim to).
+- TDD: since only `src/api/tick.js` changed this round, stashed just that
+  one file (`git stash push -- src/api/tick.js`), reran
+  `npx vitest run --project server tick --reporter=verbose`: 3 failed (the
+  two new zero-subscriptions tests, plus `does not send when
+  composeDebrief returns null`'s new `last_sent_at`-is-set assertion), 16
+  passed (everything else, including the "total failure retries" test,
+  since that behavior was untouched this round). `git stash pop` restored
+  the fix; reran: 19/19.
+- Full suite: `npx vitest run` -- 309 passed (307 prior + 2 net new). No
+  regressions.
+- Confirmed no stray `wrangler`/`workerd` processes and `git status` clean
+  after committing.

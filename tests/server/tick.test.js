@@ -321,9 +321,17 @@ describe("/api/tick", () => {
   });
 
   it("does not send when composeDebrief returns null", async () => {
-    // Nothing outstanding is not worth a 9 AM notification.
+    // Nothing outstanding is not worth a 9 AM notification. A subscription
+    // IS seeded here, deliberately -- without one, the new
+    // zero-subscriptions branch would short-circuit before composeDebrief
+    // is ever called, and this test would stop proving what its name says.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState(); // no records seeded at all
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
     const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -331,6 +339,11 @@ describe("/api/tick", () => {
 
     expect(res.status).toBe(204);
     expect(fetchSpy).not.toHaveBeenCalled();
+    // Marks the day handled -- recomposing later today can't change the
+    // answer without the underlying data changing.
+    const row = await debriefStateRow();
+    expect(row.last_sent_at).toBe(Date.now());
+    expect(row.last_result).toBe("empty");
   });
 
   it("records a failure in debrief_state.last_result rather than swallowing it", async () => {
@@ -387,7 +400,13 @@ describe("/api/tick", () => {
     expect(row.last_sent_at).toBe(Date.now());
   });
 
-  it("a total failure does not mark the day, so a later tick retries", async () => {
+  // This test and the two below it are a deliberate pair (well, trio): a
+  // GENUINE delivery failure (subscriptions exist, every send rejected)
+  // must retry, while zero registered subscriptions -- a stable state, not
+  // a transient one -- must NOT. Keeping both in the suite is what stops a
+  // future refactor from collapsing "nothing was delivered" back into one
+  // undifferentiated case.
+  it("a total failure (subscriptions exist, all rejected) does not mark the day, so a later tick retries", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
     await seedOverdueTask();
@@ -403,6 +422,7 @@ describe("/api/tick", () => {
 
     let row = await debriefStateRow();
     expect(row.last_sent_at).toBeNull();
+    expect(row.last_result).toBe("failed:0/1 delivered");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     vi.setSystemTime(new Date("2026-08-12T13:10:00Z")); // 09:10, still 08/12
@@ -413,15 +433,75 @@ describe("/api/tick", () => {
     expect(row.last_sent_at).toBeNull(); // still failing, still unmarked
   });
 
+  it("zero registered subscriptions marks the day handled and does NOT retry -- a stable state, not a transient failure", async () => {
+    // This is the app's normal condition on day one: before the owner
+    // installs the PWA and enables notifications, push_subscriptions is
+    // empty. Composing (and retrying every minute) cannot produce a
+    // different result without an intervening subscribe, unlike the
+    // genuinely retryable delivery failure above -- so last_result must
+    // read differently too ("no-subscriptions" vs. "failed:0/N delivered"),
+    // since it's the owner's only window into why nothing arrived.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask(); // something WOULD be composed, if there were anywhere to send it
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const row = await debriefStateRow();
+    expect(row.last_sent_at).toBe(Date.now());
+    expect(row.last_result).toBe("no-subscriptions");
+    expect(row.last_result).not.toBe("failed:0/1 delivered"); // must read differently from a real failure
+
+    // A later tick the SAME day does not retry -- still zero calls.
+    vi.setSystemTime(new Date("2026-08-12T13:10:00Z"));
+    await tick();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not call composeDebrief at all when zero subscriptions are registered", async () => {
+    // Proven by absence of a failure, not by spying on an ES module import:
+    // if composeDebrief ran, this mocked `records` query would throw. A
+    // clean "no-subscriptions" result means composeDebrief -- and its full
+    // sort/streak pass over every task and habit -- was never reached, not
+    // merely that its result was discarded afterward.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask(); // present, so a reached composeDebrief would have something to throw over
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, "prepare").mockImplementation((sql) => {
+      if (typeof sql === "string" && sql.includes("FROM records")) {
+        throw new Error("composeDebrief ran despite zero registered subscriptions");
+      }
+      return realPrepare(sql);
+    });
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    const row = await debriefStateRow();
+    expect(row.last_result).toBe("no-subscriptions");
+  });
+
   it("records a failure in last_result when reading/composing throws, rather than propagating with nothing recorded", async () => {
     // Simulates "a D1 hiccup" reaching composeDebrief specifically --
     // getDebriefState and the heartbeat both touch debrief_state, not
     // records, so they're deliberately left untouched here: this isolates
     // the read/compose step the fix wraps, without also breaking the
-    // heartbeat write that happens before it.
+    // heartbeat write that happens before it. A subscription is seeded so
+    // the zero-subscriptions check (which runs BEFORE composeDebrief) lets
+    // execution through to the mocked throw instead of short-circuiting.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
     await seedOverdueTask();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
     const realPrepare = env.DB.prepare.bind(env.DB);
     vi.spyOn(env.DB, "prepare").mockImplementation((sql) => {
       if (typeof sql === "string" && sql.includes("FROM records")) {
@@ -452,9 +532,18 @@ describe("/api/tick", () => {
 
   it("respects the configured timezone when deciding whether the time has arrived", async () => {
     // Same instant, two zones: 12:30 UTC is past 09:00 in UTC itself, but
-    // still well before 09:00 in Etc/GMT+12 (UTC-12).
+    // still well before 09:00 in Etc/GMT+12 (UTC-12). A subscription is
+    // seeded so the "arrived" case proceeds all the way to a real send
+    // (status 200) rather than being ambiguous with the new
+    // zero-subscriptions 204 path.
     vi.setSystemTime(new Date("2026-08-12T12:30:00Z"));
     await seedOverdueTask();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 201 })));
 
     await setDebriefState({ timezone: "Etc/GMT+12", debrief_time: "09:00" });
     const notYet = await tick();

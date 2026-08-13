@@ -42,16 +42,21 @@ function wallClockTime(now, timezone) {
 // exactly the slow, failure-prone part that must not hold up the response
 // to a cron pinger firing once a minute. Invoked via ctx.waitUntil.
 //
+// `subs` is passed in rather than re-fetched here: handleTick already had
+// to load it (to decide 204-vs-send before composing at all -- see its
+// comment), and it is guaranteed non-empty by the time this runs, since
+// handleTick's own zero-subscriptions branch returns before this is ever
+// called.
+//
 // Rule: last_result is written in EVERY path out of this function,
 // including the catch. A bare `try {} catch {}` around the send would be
 // LESS observable than doing nothing at all -- nothing would surface in
 // Settings, and nothing would log -- so the catch below always ends in a
 // write, never a silent drop.
-async function sendAndRecord(env, debrief, now) {
+async function sendAndRecord(env, debrief, subs, now) {
   let result;
   let sent = 0;
   try {
-    const subs = await listPushSubscriptions(env.DB);
     for (const sub of subs) {
       let outcome;
       try {
@@ -78,25 +83,28 @@ async function sendAndRecord(env, debrief, now) {
       if (outcome.ok) sent++;
     }
     result =
-      subs.length === 0
-        ? "no-subscriptions"
-        : sent === subs.length
-          ? `sent:${sent}/${subs.length}`
-          : sent > 0
-            ? `partial:${sent}/${subs.length}`
-            : `failed:0/${subs.length} delivered`;
+      sent === subs.length
+        ? `sent:${sent}/${subs.length}`
+        : sent > 0
+          ? `partial:${sent}/${subs.length}`
+          : `failed:0/${subs.length} delivered`;
   } catch (err) {
     result = `failed:${errMsg(err)}`;
   }
   // Only mark today as handled (lastSentAt) when at least one subscription
-  // actually received the push. A total failure -- every subscription
-  // rejected, or an exception before any send was even attempted -- must
-  // NOT suppress every remaining tick for the rest of the day: the next
-  // tick should retry. This is a deliberate retry-semantics choice (see
-  // docs/PROGRESS.md), not a bug fix -- a PARTIAL success (some
-  // subscriptions delivered, others didn't) still marks the day, on the
-  // theory that the owner has been notified on at least one device and a
-  // second push an hour later would be confusing, not helpful.
+  // actually received the push. Subscriptions EXIST here (handleTick only
+  // calls this function when they do) -- a total failure means every one
+  // of them rejected the delivery, or an exception hit before any send was
+  // attempted, and that's a genuinely retryable condition: a push service
+  // hiccup this minute may not repeat next minute. This is a deliberate
+  // retry-semantics choice (see docs/PROGRESS.md), not a bug fix -- a
+  // PARTIAL success (some subscriptions delivered, others didn't) still
+  // marks the day, on the theory that the owner has been notified on at
+  // least one device and a second push an hour later would be confusing,
+  // not helpful. Contrast with handleTick's zero-subscriptions branch,
+  // which marks the day unconditionally: retrying THAT can't possibly
+  // produce a different result without an intervening subscribe, so it
+  // isn't the same kind of failure at all.
   const outcome = sent > 0 ? { lastSentAt: now.getTime(), lastResult: result } : { lastResult: result };
   await recordTickResult(env.DB, outcome);
 }
@@ -122,6 +130,7 @@ export async function handleTick(request, env, ctx) {
   await recordTick(env.DB, now.getTime());
 
   let state;
+  let subs;
   let debrief;
   try {
     state = await getDebriefState(env.DB);
@@ -156,6 +165,21 @@ export async function handleTick(request, env, ctx) {
       return new Response(null, { status: 204 });
     }
 
+    // Checked BEFORE composing on purpose: with nowhere to send it, there
+    // is no reason to pay for composeDebrief's full sort/streak pass over
+    // every task and habit. Zero registered subscriptions is a STABLE
+    // state, not a transient failure -- it is the app's default from the
+    // moment this deploys until the owner installs the PWA and enables
+    // notifications on his phone. Retrying every minute cannot produce a
+    // different result without an intervening subscribe, so (unlike a
+    // genuine delivery failure -- see sendAndRecord) this marks the day
+    // handled immediately rather than leaving it open for retry.
+    subs = await listPushSubscriptions(env.DB);
+    if (subs.length === 0) {
+      await recordTickResult(env.DB, { lastSentAt: now.getTime(), lastResult: "no-subscriptions" });
+      return new Response(null, { status: 204 });
+    }
+
     debrief = await composeDebrief(env.DB, { now, timezone: state.timezone });
   } catch (err) {
     // Rule 2 ("record every outcome, never a silent swallow") applies just
@@ -171,11 +195,15 @@ export async function handleTick(request, env, ctx) {
   if (!debrief) {
     // Nothing outstanding is not worth a 9 AM notification -- but it IS
     // worth a last_result, so Settings reads "nothing was due" instead of a
-    // stale result carried over from a previous day.
-    await recordTickResult(env.DB, { lastResult: "empty" });
+    // stale result carried over from a previous day. Marks the day handled
+    // for the same reason as the zero-subscriptions branch above: with
+    // today's data, composing again this same civil day cannot produce a
+    // different answer without the owner (or a sync from another device)
+    // actually changing something, so there is nothing "retry" would buy.
+    await recordTickResult(env.DB, { lastSentAt: now.getTime(), lastResult: "empty" });
     return new Response(null, { status: 204 });
   }
 
-  ctx.waitUntil(sendAndRecord(env, debrief, now));
+  ctx.waitUntil(sendAndRecord(env, debrief, subs, now));
   return json({ ok: true });
 }
