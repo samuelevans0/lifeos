@@ -58,7 +58,21 @@ at — not the whole repo — so `schema.sql`, `.dev.vars`, and everything else
 outside `public/` stays off the public internet. Don't widen that directory
 argument.
 
-## 3. Claim the vault — do this immediately, before anything else
+## 3. Bind D1 to the Pages project (dashboard)
+
+Cloudflare Pages dashboard → your `samuelos` project → **Settings → Functions
+→ D1 database bindings** → add a binding named exactly `DB` (matches
+`env.DB` throughout `src/`) pointing at `samuelos-db`. Save, and trigger a
+new deployment if the dashboard asks for one — a binding added after a
+deploy doesn't retroactively apply to it.
+
+**Do this before claiming the vault (§4), not after.** Without this
+binding, `env.DB` is undefined server-side: `getVault(env.DB)` throws, and
+both `GET /api/kdf` and `POST /api/setup` 500. First-run setup would fail
+with a bare "Could not reach the server," which points at the wrong cause
+entirely — the fix is this binding, not a network retry.
+
+## 4. Claim the vault — do this immediately, before anything else
 
 **This is the single most time-sensitive step in this whole runbook.**
 Until `/api/setup` completes, the deployed app is an *unclaimed* vault: the
@@ -71,18 +85,12 @@ URL and loads it in a browser — and once this is deployed, the URL is
 reachable by anyone who finds it, guesses it, or catches it in a Certificate
 Transparency log.
 
-So: the moment step 2's deploy finishes, open the site yourself and
+So: the moment step 3's D1 binding goes live, open the site yourself and
 complete first-run setup before doing anything else — before attaching the
 custom domain, before configuring the pinger, before walking away from the
-keyboard.
-
-## 4. Bind D1 to the Pages project (dashboard)
-
-Cloudflare Pages dashboard → your `samuelos` project → **Settings → Functions
-→ D1 database bindings** → add a binding named exactly `DB` (matches
-`env.DB` throughout `src/`) pointing at `samuelos-db`. Save, and trigger a
-new deployment if the dashboard asks for one — a binding added after a
-deploy doesn't retroactively apply to it.
+keyboard. This is the actual moment the unclaimed-vault race opens: before
+the binding exists, the site can't complete setup at all (it 500s, per the
+callout in §3), so there's nothing to race yet.
 
 ## 5. Set the Pages project's secrets
 
