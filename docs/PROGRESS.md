@@ -2774,3 +2774,5 @@ stop working with nothing to show for it.**
 - Confirmed no stray `wrangler`/`workerd` processes (`Get-Process
   wrangler,workerd` empty; `ps aux | grep -i wrangler\|workerd` empty) and
   `git status` clean after committing.
+- Commit: `bd1a260` (tick heartbeat, pre-send exception handling,
+  retry-safe last_sent_at)
