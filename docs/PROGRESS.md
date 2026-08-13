@@ -3164,3 +3164,5 @@ indefinitely, on day one.
   regressions.
 - Confirmed no stray `wrangler`/`workerd`/`esbuild` processes and `git
   status` clean after committing.
+- Commit: `42d505f` (settings screenshot shows the notifications control,
+  VAPID key guard)
