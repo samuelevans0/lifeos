@@ -3283,3 +3283,101 @@ from the dashboard, not from `wrangler.toml`.
   `0082a86` (fix: `docs/DEPLOY.md` overstated what
   `scripts/generate-vapid.mjs` prints -- caught rereading the script
   against the runbook text before finalizing)
+
+## Final fix wave: cross-cutting defects the per-task reviews couldn't see
+
+All 20 tasks passed their own scoped reviews on a green, 326-test suite.
+A final whole-branch review then found six defects that no single task's
+review could have -- each one only visible by reading across files a
+scoped review never puts side by side. Three were CRITICAL (deploy
+runbook ordering, silent sync data loss, no way to fix a mistyped habit)
+and three IMPORTANT. Full detail, including RED evidence for each new
+test, is in `.superpowers/sdd/2026-08-10-samuelos-phase-1-implementation/
+final-fix-report.md`; this entry is the short version for the build log.
+
+1. **`docs/DEPLOY.md` reorder (CRITICAL)** -- §3 (claim the vault) ran
+   before §4 (create the D1 binding). With no `DB` binding, `env.DB` is
+   undefined, `getVault(env.DB)` throws, and both `GET /api/kdf` and
+   `POST /api/setup` 500 -- the first-run screen would have reported
+   "Could not reach the server," pointing at the wrong cause entirely.
+   Reordered to 1 → 2 → 4 → 3; the urgency language about the
+   unclaimed-vault race now sits right after the binding goes live, since
+   that's the moment the race actually opens.
+
+2. **Compound sync cursor (CRITICAL)** -- the pull cursor advanced to
+   `rows[last].updated_at` while the server paged with `updated_at > ?`.
+   Any rows sharing that last timestamp beyond the page `LIMIT` were
+   permanently, silently skipped on that device -- reachable via an
+   ordinary backup restore (every restored row gets the same `Date.now()`)
+   or any first full sync past 100 records. Fixed with a compound
+   `(updated_at, id)` cursor on both the client (`client/core/sync.js`,
+   a new `cursorId` meta key) and the server (`since()`,
+   `src/db/records.js`: `(updated_at > ?) OR (updated_at = ? AND id > ?)`
+   when a `sinceId` is present, unchanged otherwise). Confirmed RED first
+   in both `tests/client/sync.test.js` and `tests/server/sync.test.js`.
+
+3. **Habit archive + rename (CRITICAL)** -- `createHabitsModel.archive()`
+   had no call site anywhere, and there was no rename path either. Given
+   the deliberately brittle overall-streak rule (spec §8.3: every
+   non-archived habit must be complete), one mistyped or unwanted habit
+   held the headline number hostage forever with no in-app remedy. Added
+   an Edit/Archive action column to each habit row (`client/ui/habits.js`,
+   `public/app.css`), following the Tasks card's own two-button
+   interaction language, plus `createHabitsModel.rename()` (a same-id
+   `store.put`, preserving `createdOn` and every `habit_entry`/
+   `habit_pause` row).
+
+4. **Undated repeating tasks (IMPORTANT)** -- with both `due` and
+   `scheduled` null, `completeTask`'s reschedule ternaries discarded the
+   real next-occurrence date they'd just computed, because each only
+   rolls forward a field that was already populated. Ticking the checkbox
+   left the task completely unchanged, forever, with no error. **Chose to
+   block the save** (`assertRepeatHasAnchorDate`, mirroring the existing
+   empty-weekdays guard) over seeding a date from today, since seeding
+   would mean silently choosing for the owner between due (a hard
+   deadline) and scheduled (never overdue) -- a save button making that
+   call on his behalf is its own kind of surprise. Wired at both the model
+   (structural backstop) and the view (synchronous, pre-side-effect,
+   visible message).
+
+5. **iOS notification copy + button hang (IMPORTANT)** -- spec §3.6's iOS
+   Home-Screen requirement existed only in `docs/DEPLOY.md`, never in the
+   app itself, so the owner (an iPhone user) would enable notifications,
+   never receive one, and see nothing explaining why. Added
+   `IOS_NOTIFICATIONS_HINT` to Settings' Notifications section. Also fixed
+   `navigator.serviceWorker.ready` being awaited with no timeout -- it
+   never resolves at all if registration failed, so the button hung
+   disabled forever. Added `withTimeout()`, an exported, dependency-free
+   helper, with a visible error message on timeout.
+
+6. **Day boundary (IMPORTANT)** -- Settings persisted a `dayBoundary`
+   value that nothing ever read back (three independent hardcoded
+   `"00:00"` literals plus `src/debrief.js`'s default parameter). **Chose
+   removal over wiring it through**: wiring is a genuinely cross-cutting
+   change (every `todayCivil` call site on the client, plus a new way for
+   the server to learn the value at all, since `debrief_state` has no
+   column for it) -- exactly the kind of change liable to get half-done
+   under time pressure, and a control that visibly saves and silently does
+   nothing is worse than no control. Removed `buildDayBoundarySection`
+   and its call site; deferred to Phase 2.
+
+- **Also re-captured `docs/screenshots/shell-desktop.png` and
+  `shell-mobile.png`**, still showing Task 12's placeholders -- the
+  shipped shell, the sync-status line, and the entire mobile layout of the
+  real Habits/Tasks cards had never once been captured. Seeded three
+  habits and seven tasks directly via `POST /api/sync` against a local
+  `wrangler dev` + D1, then captured both sizes. Found and fixed two local
+  capture issues along the way, folded into `scripts/shot.mjs`: MSYS/Git
+  Bash mangles a bare `"/"` route argument (not just a `"#"`-prefixed one,
+  as the script previously claimed), and Habits/Tasks mount from
+  IndexedDB exactly once at shell paint, before the first sync pull lands
+  -- a new opt-in `--reload` flag waits for that pull, then reloads once.
+  The mobile capture surfaces a real, out-of-scope layout rough edge: the
+  new Edit/Archive action column narrows the habit row enough that the
+  grid wraps awkwardly at 390px -- flagged for the touch/pointer-reorder
+  design pass already planned for this card, not fixed here.
+
+- Full suite: `npx vitest run` -- 341 passed (326 prior + 15 new: 1
+  sync-cursor client test, 1 sync-cursor server test, 4 settings tests, 4
+  habit archive/rename tests, 5 repeat-anchor-date tests). No regressions.
+- `npm run build` clean after every commit in this wave.
