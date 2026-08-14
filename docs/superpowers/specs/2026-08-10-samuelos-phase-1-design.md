@@ -141,7 +141,9 @@ CREATE TABLE records (
   deleted     INTEGER NOT NULL DEFAULT 0,
   body        TEXT    NOT NULL       -- JSON. OPAQUE to the server: see 2.3a
 );
-CREATE INDEX idx_records_updated ON records(updated_at);
+-- Compound: the sync cursor is the pair (updated_at, id), so this index
+-- satisfies both the seek and the sort. See schema.sql for the full rationale.
+CREATE INDEX idx_records_updated_id ON records(updated_at, id);
 
 CREATE TABLE sessions (
   token       TEXT    PRIMARY KEY,

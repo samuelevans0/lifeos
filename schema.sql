@@ -15,7 +15,18 @@ CREATE TABLE records (
   deleted     INTEGER NOT NULL DEFAULT 0,
   body        TEXT    NOT NULL       -- JSON. OPAQUE to the server except src/debrief.js
 );
-CREATE INDEX idx_records_updated ON records(updated_at);
+-- Compound, and deliberately not a bare (updated_at). The sync cursor is the
+-- pair (updated_at, id) -- see src/db/records.js's since():
+--   WHERE updated_at > ? OR (updated_at = ? AND id > ?)
+--   ORDER BY updated_at ASC, id ASC
+-- so this index satisfies both the seek and the sort. Without it SQLite still
+-- returns correct rows (ORDER BY guarantees that regardless of indexes) but
+-- must sort each tie group -- exactly the case the compound cursor exists for,
+-- since a backup restore stamps every row it writes with one Date.now().
+-- Replaces the old single-column idx_records_updated rather than joining it:
+-- updated_at is this index's leftmost column, so every query the old one
+-- served is served here too, and carrying both would cost writes for nothing.
+CREATE INDEX idx_records_updated_id ON records(updated_at, id);
 
 CREATE TABLE sessions (
   token       TEXT    PRIMARY KEY,

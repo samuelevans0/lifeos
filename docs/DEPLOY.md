@@ -30,7 +30,7 @@ npx wrangler d1 create samuelos-db
 
 This prints a `database_id`. You don't need to edit `wrangler.toml` with
 it — that file's `database_id = "local"` is only ever read by local
-`wrangler dev`. The **production** binding is a dashboard step (§4).
+`wrangler dev`. The **production** binding is a dashboard step (§3).
 
 Apply the schema to the real, remote database — note `--remote`, without it
 this silently targets a local sqlite file instead:
@@ -210,7 +210,7 @@ here so it isn't rediscovered by staring at a phone that never buzzes.
 intentional dividend of SamuelOS *not* being end-to-end encrypted (spec
 §8: `docs/superpowers/specs/2026-08-10-samuelos-phase-1-design.md`). You own
 the D1 database, so a forgotten password is fixed by clearing the vault row
-and re-running first-run setup — the exact same claim flow as step 3, just
+and re-running first-run setup — the exact same claim flow as step 4, just
 a second time:
 
 ```

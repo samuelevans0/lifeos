@@ -207,11 +207,15 @@ describe("archive()", () => {
 
   // Review finding (final whole-branch review, item 3 -- CRITICAL): archive()
   // had no call site anywhere in the app, so a mistyped or unwanted habit
-  // held the overall streak hostage forever with no in-app remedy. This
-  // pins the OTHER half of what "archiving from the view" must do beyond
-  // the overall-requirement test above: the habit must also disappear from
-  // load()'s active list, which is what mountHabits (client/ui/habits.js)
-  // actually renders as the card's rows.
+  // held the overall streak hostage forever with no in-app remedy.
+  //
+  // Be precise about what this test does and does not cover. Both archive()
+  // and load()'s `!h.archived` filter already existed before that finding --
+  // it passes identically against the pre-fix tree. So it is a regression pin
+  // on the model contract the new button depends on, NOT evidence that the
+  // button exists or is wired correctly. The actual defect was the missing
+  // call site in the view, and this codebase has no jsdom, so that half is
+  // covered by screenshot verification rather than by any test here.
   it("removes the habit from load()'s active list -- what the card renders", async () => {
     const { model } = await freshModel();
     const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");

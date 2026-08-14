@@ -365,9 +365,16 @@ function buildRow(habit, model, refresh) {
   // same "Edit swaps the row's content for a form, Cancel swaps it back"
   // interaction language the Tasks card uses (client/ui/tasks.js's
   // editButton/renderContent), so the two cards feel like one app. Scoped
-  // smaller here because a habit has exactly one editable field (name);
-  // everything else (checkbox/stepper, streak, grid) stays visible and
-  // untouched the whole time, unlike Tasks' full-row swap.
+  // smaller here because a habit has exactly one editable field (name).
+  //
+  // What survives the swap is exactly what lives OUTSIDE `info`: the
+  // checkbox/stepper (`control`) and the actions column. The streak text and
+  // the 30-day grid do NOT -- renderInfo() appends them as children of
+  // `info`, and renderRenameForm() opens with `info.textContent = ""`. So the
+  // row keeps its control while renaming but loses its streak and grid until
+  // Cancel or Save calls renderInfo() again. That is fine (a rename is short
+  // and the data is one render away), but it is narrower than "everything
+  // else stays put," which is what this comment used to claim.
   function renderInfo() {
     info.textContent = "";
 
