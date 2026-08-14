@@ -1,8 +1,25 @@
 # Deploying SamuelOS
 
-This is a one-sitting runbook, in order. SamuelOS has never been live —
-nothing here has been run against production, so read the whole thing before
-starting rather than discovering a step out of order.
+> ## Status: steps 1, 2 and 5 are DONE (2026-08-14)
+>
+> - **§1 D1** — `samuelos-db` created, id `879bc299-5265-4b6c-bcef-8e1a273f4256`,
+>   schema applied `--remote` (5 tables).
+> - **§2 Pages** — project `samuelos` created and deployed.
+>   Live at **https://samuelos.pages.dev**.
+> - **§5 Secrets** — all five set as Secrets via `printf` (no trailing newline).
+>   Values are in `DASHBOARD-PASTE.txt` (gitignored) — you need `TICK_SECRET`
+>   again for §6, and Cloudflare will never show it to you again.
+>
+> **Verified live:** `GET /` 200 with `X-Robots-Tag`, `/api/health` 200,
+> `robots.txt` disallow-all, and `POST /api/setup` **500** — meaning the vault
+> is **not yet claimable** and the §4 race has not opened.
+>
+> **Next, in this order: §3 (bind D1), then §4 (claim the vault) IMMEDIATELY.**
+> Binding D1 is what opens the race. Do not do §3 unless you can do §4 within
+> the next minute. Then §6 pinger, §7 domain, §8 PWA.
+
+This is a one-sitting runbook, in order. Read the whole thing before starting
+rather than discovering a step out of order.
 
 Three things in this list are **dashboard-only**, not CLI, for reasons that
 won't change: pasting the pinger Worker (the Pages-scoped deploy token
@@ -29,15 +46,27 @@ npx wrangler d1 create samuelos-db
 ```
 
 This prints a `database_id`. You don't need to edit `wrangler.toml` with
-it — that file's `database_id = "local"` is only ever read by local
-`wrangler dev`. The **production** binding is a dashboard step (§3).
+it — the **production** binding is a dashboard step (§3).
 
 Apply the schema to the real, remote database — note `--remote`, without it
-this silently targets a local sqlite file instead:
+this silently targets a local sqlite file instead. **Pass the UUID, not the
+database name:**
 
 ```
-npx wrangler d1 execute samuelos-db --remote --file=schema.sql
+npx wrangler d1 execute <database_id> --remote --file=schema.sql -y
 ```
+
+**Why the UUID and not `samuelos-db`.** Passing the *name* makes wrangler
+resolve it against `wrangler.toml`'s `[[d1_databases]]` block, where
+`database_id = "local"` — so it builds a request to
+`/d1/database/local/import` and fails with `Invalid property: databaseId =>
+Invalid uuid [code: 7400]`, an error that names neither `wrangler.toml` nor
+the real cause. This ran for real on 2026-08-14 and cost a round trip. An
+earlier version of this runbook asserted that `database_id = "local"` is
+"only ever read by local `wrangler dev`" — that is **false**, and this is
+where it bites. Passing the UUID bypasses the config lookup entirely.
+
+Confirm it worked: the output should report `num_tables: 5`.
 
 ## 2. Deploy the Pages project
 
@@ -65,6 +94,13 @@ Cloudflare Pages dashboard → your `samuelos` project → **Settings → Functi
 `env.DB` throughout `src/`) pointing at `samuelos-db`. Save, and trigger a
 new deployment if the dashboard asks for one — a binding added after a
 deploy doesn't retroactively apply to it.
+
+**The binding name is `DB`. Ignore what `wrangler d1 create` suggests.** Its
+output helpfully prints a `[[d1_databases]]` snippet with
+`binding = "samuelos_db"` — derived from the database name, and wrong for
+this app. Every `env.DB` in `src/` would be `undefined` against a binding
+called `samuelos_db`, producing exactly the same 500s as having no binding
+at all, so the symptom gives you no hint that the name is the problem.
 
 **Do this before claiming the vault (§4), not after.** Without this
 binding, `env.DB` is undefined server-side: `getVault(env.DB)` throws, and
