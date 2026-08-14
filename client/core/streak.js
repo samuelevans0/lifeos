@@ -54,11 +54,48 @@ function walkBack(today, earliest, classify) {
   return streak;
 }
 
+// Was this habit alive on civil day `date`? The rule is deliberately
+// symmetric with creation, because archival used to be the one asymmetric
+// operation in this module and that asymmetry was a hole in the "no streak
+// restore" rule:
+//
+//   required on D  <=>  createdOn <= D  AND  (not archived OR D < archivedOn)
+//
+// A habit created on C counts from C forward and cannot retroactively break
+// an older run; a habit archived on A counts up to but not including A and
+// cannot retroactively repair one. The whole decision is made PER DAY,
+// inside the walk -- the previous code filtered archived habits out once,
+// globally, before the walk started, which meant archiving re-evaluated
+// days that had already happened. Archiving a habit you were failing turned
+// every past day it was the only miss into a completed day and the headline
+// number jumped; archiving your oldest habit moved the walk's floor forward
+// and the number dropped; archiving the last one zeroed it. All three are
+// the same bug, and all three are pinned in tests/client/streak.test.js.
+//
+// LEGACY ROWS -- `archived: true` with no `archivedOn` -- are read as
+// archived TODAY, not as archived forever ago. Both readings were on the
+// table and this one was chosen on the direction of its error: reading a
+// missing archivedOn as "forever ago" reproduces exactly the pre-fix
+// behaviour (the habit is excluded from every past day), which is the
+// inflation this fix exists to remove, and it would let a hand-edited
+// `archived: true` in an imported backup erase real misses. Reading it as
+// "today" can only ever make the number the same or SMALLER than the truth,
+// never larger -- and "never inflate" is the property the owner actually
+// asked for ("dont let me restore streaks"). It also self-heals: the next
+// archive() writes a real date, and unarchive() clears both fields.
+function wasLiveOn(habit, date, today) {
+  if (compare(date, habit.createdOn) < 0) return false;
+  if (!habit.archived) return true;
+  return compare(date, habit.archivedOn || today) < 0;
+}
+
 export function computeStreaks({ habits, entries, pauses, today }) {
   const live = habits.filter((h) => !h.archived);
   const byKey = indexEntries(entries);
   const perHabit = {};
 
+  // Per-habit streaks are reported for currently-live habits only: they are
+  // rendered one-per-row on the card, and the card renders no archived rows.
   for (const habit of live) {
     perHabit[habit.id] = walkBack(today, habit.createdOn, (date) => {
       if (compare(date, habit.createdOn) < 0) return "break";
@@ -67,19 +104,25 @@ export function computeStreaks({ habits, entries, pauses, today }) {
     });
   }
 
-  if (live.length === 0) return { overall: 0, perHabit };
+  if (habits.length === 0) return { overall: 0, perHabit };
 
-  const earliest = live.reduce(
+  // Reduced over EVERY habit that was ever live, archived ones included --
+  // not over the currently-live subset. The floor is a property of the
+  // history being walked, so archiving the oldest habit must not move it;
+  // days that habit was alive for are still days the walk has to reach.
+  const earliest = habits.reduce(
     (min, h) => (compare(h.createdOn, min) < 0 ? h.createdOn : min),
-    live[0].createdOn,
+    habits[0].createdOn,
   );
 
   const overall = walkBack(today, earliest, (date) => {
-    const required = live.filter(
-      (h) => compare(date, h.createdOn) >= 0 && !isPaused(pauses, h.id, date),
+    const required = habits.filter(
+      (h) => wasLiveOn(h, date, today) && !isPaused(pauses, h.id, date),
     );
     // Nothing was required of you that day, so it is neutral rather than
-    // earned. That is what a pause is for.
+    // earned. That is what a pause is for -- and, since archival is now
+    // decided per day, it is also what every day after you archive your
+    // last habit is: the run stops growing, but nothing destroys it.
     if (required.length === 0) return "skip";
     return required.every((h) => isComplete(h, byKey.get(`${h.id}|${date}`))) ? "count" : "break";
   });

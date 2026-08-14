@@ -206,17 +206,23 @@ export function createHabitsModel(store) {
       await store.put("habit_pause", pauseId, { ...body, to: today });
     },
 
-    // Sets archived: true -- never deletes. computeStreaks already filters
-    // archived habits out of both the per-habit walk and the overall
-    // "every habit" requirement (client/core/streak.js), so this alone is
-    // enough to drop the habit out of the overall number while keeping it
-    // in the store for history/audit.
-    async archive(id) {
+    // Sets archived: true AND archivedOn: <today> -- never deletes. Both
+    // fields matter and they answer different questions: the boolean is
+    // "should this habit appear on the card / in the pause list", and the
+    // date is "which days did this habit apply to", which is the only thing
+    // that lets computeStreaks decide required-or-not PER DAY instead of
+    // once for all of history (client/core/streak.js's wasLiveOn). Without
+    // the date, archiving a habit you had been failing retroactively
+    // completed every past day it was your only miss -- a streak restore
+    // through a side door, and the one thing the owner's brief ruled out by
+    // name. `today` comes from the caller and is never `new Date()` here,
+    // exactly like add()'s createdOn.
+    async archive(id, today) {
       const { habits } = await readAll();
       const habit = habits.find((h) => h.id === id);
       if (!habit) return;
       const { id: habitId, ...body } = habit;
-      await store.put("habit", habitId, { ...body, archived: true });
+      await store.put("habit", habitId, { ...body, archived: true, archivedOn: today });
     },
 
     // Review finding (final whole-branch review, item 3 -- CRITICAL): archive()
@@ -434,7 +440,7 @@ function buildRow(habit, model, refresh) {
   archiveButton.setAttribute("aria-label", `Archive ${habit.name}`);
   archiveButton.addEventListener("click", async () => {
     archiveButton.disabled = true;
-    await model.archive(habit.id);
+    await model.archive(habit.id, currentToday());
     await refresh();
   });
 

@@ -142,10 +142,20 @@ describe("overall streak — all habits, no exceptions", () => {
     expect(computeStreaks({ habits, entries, pauses, today: "2026-08-10" }).overall).toBe(1);
   });
 
-  it("ignores archived habits entirely", () => {
+  // Behaviour change (this round, item 1). This case previously asserted 2
+  // under the name "ignores archived habits entirely" -- archived habits
+  // were filtered out before the walk, so every past day they were missed
+  // silently became complete. That is the hole this round closes; see the
+  // "archiving must not rewrite the past" block below for why. What an
+  // archived-with-no-archivedOn habit means now is documented in
+  // client/core/streak.js's wasLiveOn: archived as of TODAY, so 08-09 still
+  // counts b as required and still breaks there.
+  it("reads a legacy archived habit with no archivedOn as archived today, not as never having existed", () => {
     const habits = [check("a", "2026-01-01"), check("b", "2026-01-01", { archived: true })];
     const entries = [done("a", "2026-08-09"), done("a", "2026-08-10")];
-    expect(computeStreaks({ habits, entries, pauses: [], today: "2026-08-10" }).overall).toBe(2);
+    // 08-10: b is no longer required (archived as of today), a is done -> counts.
+    // 08-09: b was still required and was missed -> the run ends there.
+    expect(computeStreaks({ habits, entries, pauses: [], today: "2026-08-10" }).overall).toBe(1);
   });
 
   it("is 0 with no habits at all", () => {
@@ -156,5 +166,87 @@ describe("overall streak — all habits, no exceptions", () => {
     const habits = [check("a", "2026-01-01")];
     const entries = [done("a", "2026-08-08"), done("a", "2026-08-09")];
     expect(computeStreaks({ habits, entries, pauses: [], today: "2026-08-10" }).overall).toBe(2);
+  });
+});
+
+// The owner's original brief said it in one line: "except dont let me
+// 'restore' streaks." Archiving used to be a way around that. computeStreaks
+// filtered archived habits out ONCE, globally, and then walked back over all
+// of history against that filtered set -- so archiving re-evaluated days
+// that had already happened. Three separate ways that went wrong, all pinned
+// below, plus the invariant that makes them one bug rather than three:
+// nothing about a day BEFORE archivedOn may change when a habit is archived.
+describe("overall streak — archiving must not rewrite the past", () => {
+  const range = (habitId, from, to) => {
+    const out = [];
+    for (let d = from; ; d++) {
+      const date = `2026-08-${String(d).padStart(2, "0")}`;
+      out.push(done(habitId, date));
+      if (d === to) break;
+    }
+    return out;
+  };
+
+  // The streak-restore case, and the reason this is the priority item:
+  // archiving a habit you have been failing used to make every past day it
+  // was the only miss retroactively complete. Six days of "a" alone became
+  // a six-day headline number the moment "b" was archived.
+  it("does not retroactively count the days a now-archived habit was missed", () => {
+    const habits = [
+      check("a", "2026-01-01"),
+      check("b", "2026-01-01", { archived: true, archivedOn: "2026-08-10" }),
+    ];
+    const entries = range("a", 5, 10); // b was never once completed
+    // Only today counts: b stopped being required the day it was archived,
+    // and every day before that still holds b's miss against the run.
+    expect(computeStreaks({ habits, entries, pauses: [], today: "2026-08-10" }).overall).toBe(1);
+  });
+
+  // The opposite failure of the same bug: `earliest` was reduced over the
+  // FILTERED list, so archiving the oldest habit moved the walk's floor
+  // forward and truncated a run that was genuinely earned.
+  it("does not shorten the window when the oldest habit is the one archived", () => {
+    const habits = [
+      check("old", "2026-08-01", { archived: true, archivedOn: "2026-08-10" }),
+      check("new", "2026-08-08"),
+    ];
+    const entries = [...range("old", 1, 10), ...range("new", 8, 10)];
+    // 08-01 through 08-10 were all genuinely complete; archiving "old" today
+    // must not throw away the seven days before "new" existed.
+    expect(computeStreaks({ habits, entries, pauses: [], today: "2026-08-10" }).overall).toBe(10);
+  });
+
+  // Third face of the same bug: an empty filtered list short-circuited to 0,
+  // so archiving the last habit deleted a real run outright.
+  it("does not zero the streak when the last remaining habit is archived", () => {
+    const habits = [check("a", "2026-08-01", { archived: true, archivedOn: "2026-08-10" })];
+    const entries = range("a", 1, 10);
+    // Today is neutral (nothing is required of you), exactly like a fully
+    // paused day: it neither breaks the run nor extends it. The nine earned
+    // days before the archive stand.
+    expect(computeStreaks({ habits, entries, pauses: [], today: "2026-08-10" }).overall).toBe(9);
+  });
+
+  // The invariant underneath all three: archiving is a decision about the
+  // future, so the verdict on every day before archivedOn must be
+  // byte-for-byte what it was. Asserted by computing the same history twice,
+  // once with the archive and once without, rather than by hard-coding a
+  // number the fix could drift away from.
+  it("leaves every day before archivedOn with exactly the verdict it already had", () => {
+    const entries = [...range("a", 1, 10), ...range("b", 3, 10)]; // b missed 08-01 and 08-02
+    const withoutArchive = [check("a", "2026-01-01"), check("b", "2026-01-01")];
+    const withArchive = [
+      check("a", "2026-01-01"),
+      check("b", "2026-01-01", { archived: true, archivedOn: "2026-08-08" }),
+    ];
+
+    const before = computeStreaks({ habits: withoutArchive, entries, pauses: [], today: "2026-08-10" }).overall;
+    const after = computeStreaks({ habits: withArchive, entries, pauses: [], today: "2026-08-10" }).overall;
+
+    // The run ends at 08-02 for a reason that has nothing to do with the
+    // archive -- b was missed that day -- and archiving b on 08-08 must not
+    // reach back past its own date to erase it.
+    expect(before).toBe(8);
+    expect(after).toBe(8);
   });
 });

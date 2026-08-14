@@ -154,14 +154,55 @@ describe("archive()", () => {
     await model.toggle(a, "2026-08-09");
     await model.toggle(a, "2026-08-10");
 
-    await model.archive(b);
+    await model.archive(b, "2026-08-09");
 
     const result = await model.streaks("2026-08-10");
-    expect(result.overall).toBe(2); // B no longer required once archived
+    // B stopped being required on 08-09, the day it was archived, so both
+    // 08-09 and 08-10 count. 08-08 still holds B's miss against the run --
+    // archiving is a decision about the future, not a rewrite of the past
+    // (client/core/streak.js's wasLiveOn).
+    expect(result.overall).toBe(2);
 
     const row = await store.get(b);
     expect(row).toBeDefined(); // still retrievable -- archive() never deletes
     expect(row.body.archived).toBe(true);
+  });
+
+  // Item 1 of this round, and the reason archive() takes a `today` at all.
+  // Without a date on the record, computeStreaks has no way to tell "was
+  // this habit required on the 9th?" from "is it archived now?", so it
+  // filtered archived habits out of ALL of history -- and archiving a habit
+  // you had been failing retroactively completed every day it was your only
+  // miss. Same "the caller supplies today, never new Date() inside the
+  // model" discipline as add()'s createdOn, and for the same reason: it is
+  // what makes the streak-floor behaviour testable at all.
+  it("stamps archivedOn from the caller's `today`, alongside the archived flag", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-01-01");
+
+    await model.archive(id, "2031-06-15");
+
+    const row = await store.get(id);
+    expect(row.body.archived).toBe(true);
+    expect(row.body.archivedOn).toBe("2031-06-15");
+  });
+
+  it("does not change the overall streak for any day before archivedOn", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
+    for (const day of ["2026-08-06", "2026-08-07", "2026-08-08", "2026-08-09", "2026-08-10"]) {
+      await model.toggle(a, day);
+      // B is missed on the 7th and completed every other day.
+      if (day !== "2026-08-07") await model.toggle(b, day);
+    }
+    const before = (await model.streaks("2026-08-10")).overall;
+
+    await model.archive(b, "2026-08-10");
+
+    // The run still ends at the 7th, where B was genuinely missed.
+    expect(before).toBe(3);
+    expect((await model.streaks("2026-08-10")).overall).toBe(3);
   });
 
   // Review finding (final whole-branch review, item 3 -- CRITICAL): archive()
@@ -176,7 +217,7 @@ describe("archive()", () => {
     const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
     const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
 
-    await model.archive(b);
+    await model.archive(b, "2026-08-10");
 
     const { habits } = await model.load("2026-08-10");
     expect(habits.map((h) => h.id)).toEqual([a]);
