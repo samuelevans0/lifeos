@@ -3381,3 +3381,8 @@ final-fix-report.md`; this entry is the short version for the build log.
   sync-cursor client test, 1 sync-cursor server test, 4 settings tests, 4
   habit archive/rename tests, 5 repeat-anchor-date tests). No regressions.
 - `npm run build` clean after every commit in this wave.
+- Commits: `87f7418` (DEPLOY.md reorder), `682c1a4` (iOS notification copy
+  + service-worker-ready timeout), `b08129e` (compound sync cursor),
+  `22c04a8` (habit archive + rename), `4c54026` (undated-repeat guard),
+  `e5ae3e2` (day-boundary removal), `3181b53` (screenshot re-capture),
+  `ba9e336` (records this section in `docs/PROGRESS.md`).
