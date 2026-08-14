@@ -498,25 +498,18 @@ const ordered = [...projects].sort(
 
 - [ ] **Step 3: Add the New project button**
 
-After the last project group, inside `buildProjectsSection`:
+After the last project group, inside `buildProjectsSection`. **Do not use
+`window.prompt`** — it is a blocking browser dialog that looks nothing like
+the rest of the app and cannot be styled. The button swaps itself for an
+inline form:
 
 ```js
 const newProject = document.createElement("button");
 newProject.type = "button";
 newProject.className = "tasks-new-project";
 newProject.textContent = "+ New project";
-newProject.addEventListener("click", async () => {
-  const name = prompt("Project name");        // replaced in Step 4
-  if (!name || !name.trim()) return;
-  await ctx.model.addProject(name.trim());
-  await ctx.refresh();
-});
 wrap.append(newProject);
 ```
-
-- [ ] **Step 4: Replace the prompt with an inline field**
-
-`prompt()` is a blocking browser dialog and looks nothing like the rest of the app. Swap it for an inline form that replaces the button while open:
 
 ```js
 newProject.addEventListener("click", () => {
@@ -545,12 +538,12 @@ newProject.addEventListener("click", () => {
 });
 ```
 
-- [ ] **Step 5: Verify**
+- [ ] **Step 4: Verify**
 
 Run: `npx vitest run` → all pass.
 Run: `npm run build` → clean.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add -A
@@ -898,11 +891,52 @@ if (children.length > 0) {
 
 - [ ] **Step 2: Add an "add subtask" action**
 
-Add a third item to the parent row's overflow menu from Task 3:
+Add a third item to the parent row's overflow menu from Task 3. Only on rows
+that are not themselves subtasks — nesting is one level:
 
 ```js
-addItem("Add subtask", () => { /* inline title-only input, same shape as
-  Task 5's new-project form, calling model.add({ title, parentId: task.id }) */ });
+if (!task.parentId) {
+  addItem("Add subtask", () => {
+    menu.hidden = true;
+    const form = document.createElement("form");
+    form.className = "subtask-add-form";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "tasks-add-input";
+    input.placeholder = "Subtask title";
+    input.maxLength = 200;
+    input.required = true;
+
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "tasks-add-submit";
+    save.textContent = "Add";
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "tasks-add-cancel";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => form.remove());
+
+    form.append(input, save, cancel);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = input.value.trim();
+      if (!title) return;
+      save.disabled = true;
+      try {
+        await ctx.model.add({ title, parentId: task.id }, ctx.today);
+        await ctx.refresh();
+      } finally {
+        save.disabled = false;
+      }
+    });
+
+    row.append(form);
+    input.focus();
+  });
+}
 ```
 
 A subtask is created with a title only. Its dates and notes are set afterwards via Edit, which already works because a subtask is a normal task record.
@@ -1092,36 +1126,78 @@ git commit -m "feat: shared drag-and-drop module"
 
 - [ ] **Step 1: Add `reorder` to the tasks model**
 
+A task's sibling group is "same project AND same parent" — that is the list
+the user actually sees as one column of rows, and the only list an `order`
+value is comparable within.
+
 ```js
+// Two tasks' order values are only comparable within one sibling group:
+// same project, same parent. A subtask of A and a subtask of B both having
+// order 1 is correct and means nothing across groups.
+function sameGroup(a, b) {
+  return (a.project ?? null) === (b.project ?? null)
+      && (a.parentId ?? null) === (b.parentId ?? null);
+}
+
 async reorder(id, beforeId, afterId) {
   const tasks = await readTasks();
-  const at = (otherId) =>
-    otherId === null ? null : (tasks.find((t) => t.id === otherId)?.order ?? null);
+  const moved = tasks.find((t) => t.id === id);
+  if (!moved) return;
+
+  const orderOf = (list, otherId) =>
+    otherId === null ? null : (list.find((t) => t.id === otherId)?.order ?? null);
 
   let next;
   try {
-    next = orderBetween(at(beforeId), at(afterId));
+    next = orderBetween(orderOf(tasks, beforeId), orderOf(tasks, afterId));
   } catch (err) {
     if (!(err instanceof OrderPrecisionError)) throw err;
-    // Gap exhausted: respread this one sibling group, then retry once.
-    const siblings = tasks.filter((t) => t.project === /* same group */ null);
+
+    // Gap exhausted. Respread THIS sibling group only, then retry once.
+    // Roughly 50 consecutive drops into one gap are needed to reach here.
+    const siblings = tasks.filter((t) => sameGroup(t, moved));
     for (const { id: sid, order } of renormalize(siblings)) {
       const row = tasks.find((t) => t.id === sid);
       const { id: _drop, ...body } = row;
       await store.put("task", sid, { ...body, order });
     }
+
     const fresh = await readTasks();
-    const freshAt = (otherId) =>
-      otherId === null ? null : (fresh.find((t) => t.id === otherId)?.order ?? null);
-    next = orderBetween(freshAt(beforeId), freshAt(afterId));
+    next = orderBetween(orderOf(fresh, beforeId), orderOf(fresh, afterId));
   }
 
-  const task = tasks.find((t) => t.id === id);
-  if (!task) return;
-  const { id: _drop, ...body } = task;
+  const { id: _drop, ...body } = moved;
   await store.put("task", id, { ...body, order: next });
 },
 ```
+
+Add a test pinning the group boundary, since it is the subtle part:
+
+```js
+it("renormalizes only the moved task's own sibling group", async () => {
+  const { model } = await freshModel();
+  const p1 = await model.addProject("One");
+  const p2 = await model.addProject("Two");
+  const a = await model.add({ title: "A", project: p1 }, TODAY);
+  const b = await model.add({ title: "B", project: p1 }, TODAY);
+  const other = await model.add({ title: "C", project: p2 }, TODAY);
+
+  // Force the gap in p1 to be unusable.
+  await model.setOrderForTest(a, 1);
+  await model.setOrderForTest(b, 1 + 1e-12);
+  await model.setOrderForTest(other, 1);
+
+  await model.reorder(b, a, null);
+
+  const rows = await model.load();
+  // The other project's task was NOT touched by p1's renormalization.
+  expect(rows.find((r) => r.id === other).order).toBe(1);
+});
+```
+
+`setOrderForTest(id, order)` is a test-only helper on the model that writes
+an `order` directly — the production path can never produce an exhausted gap
+in a test-sized list, so the failure has to be constructed.
 
 - [ ] **Step 2: Add `moveToProject`**
 
