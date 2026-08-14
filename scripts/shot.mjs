@@ -8,9 +8,10 @@
 // sends only that.
 //
 // Usage: node scripts/shot.mjs "/" out.png [--width=1440] [--height=900]
-//   [--scroll-into=<CSS selector>]
-// On Git Bash, prefix with MSYS_NO_PATHCONV=1 when the hash route starts
-// with "#" -- otherwise MSYS mangles it into a Windows path.
+//   [--scroll-into=<CSS selector>] [--reload]
+// On Git Bash, prefix with MSYS_NO_PATHCONV=1 -- confirmed to mangle a bare
+// "/" route into a Windows path (e.g. "/C:/Program Files/Git/"), not just a
+// "#"-prefixed hash route as originally noted here.
 //
 // --scroll-into exists because internally-scrolling panels (Settings'
 // .settings-panel, capped at `max-height: min(42rem, 90vh)` in
@@ -18,6 +19,16 @@
 // clears that cap -- the only way to get a below-the-fold control into a
 // fixed-size screenshot is to scroll the panel itself before capturing, not
 // the page.
+//
+// --reload exists because Habits/Tasks mount from IndexedDB exactly once,
+// synchronously, when the shell paints (client/main.js's habitsCard()/
+// tasksCard()) -- on a browser profile with nothing local yet, that first
+// paint runs before the sync engine's first pull has written anything to
+// IndexedDB, and nothing re-renders the card afterward when the pull
+// finishes. A single reload (after the first load's sync has already
+// landed rows locally) makes the second mount's own load() read data that
+// is now already there, the same steady state any real second app open
+// would show -- not a workaround specific to this script's timing.
 import puppeteer from "puppeteer";
 import { deriveAuthToken, randomBytes, toHex } from "../client/core/crypto.js";
 
@@ -37,6 +48,7 @@ const output = args[1] ?? "shot.png";
 const width = parseInt(args.find((a) => a.startsWith("--width="))?.split("=")[1] ?? "1440", 10);
 const height = parseInt(args.find((a) => a.startsWith("--height="))?.split("=")[1] ?? "900", 10);
 const scrollInto = args.find((a) => a.startsWith("--scroll-into="))?.split("=").slice(1).join("=");
+const reload = args.includes("--reload");
 
 async function authenticate() {
   // The origin header matters: the app rejects cross-origin writes
@@ -84,6 +96,14 @@ try {
   const path = route.startsWith("/") || route.startsWith("#") ? route : `/${route}`;
   await page.goto(`${ORIGIN}${path}`, { waitUntil: "networkidle2", timeout: 30000 });
   await page.waitForSelector("#root .card", { timeout: 10000 });
+  if (reload) {
+    // See the file-level comment on --reload: give the first load's sync
+    // pull a moment to finish writing to IndexedDB, then reload so the
+    // second mount reads what's now already local.
+    await new Promise((r) => setTimeout(r, 2000));
+    await page.reload({ waitUntil: "networkidle2", timeout: 30000 });
+    await page.waitForSelector("#root .card", { timeout: 10000 });
+  }
   if (scrollInto) {
     await page.waitForSelector(scrollInto, { timeout: 10000 });
     await page.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scrollInto);
