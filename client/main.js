@@ -90,6 +90,28 @@ function getStore() {
   return storePromise;
 }
 
+// Every mounted card's refresh handle, keyed by card id. Cards mount from
+// IndexedDB once, synchronously, when the shell paints, and their internal
+// refresh() closures fire only after a local user mutation -- so a sync pull
+// that writes rows had nothing to tell. This is the register the applied
+// signal writes to; see wireSync() below.
+//
+// Keyed rather than pushed so a remount (enterShell can run a second time
+// after a mid-session 401 forces a relogin) replaces a card's handle instead
+// of accumulating one per login for the page's lifetime.
+const cardRefreshers = new Map();
+
+function refreshCards() {
+  for (const [id, refresh] of cardRefreshers) {
+    // Each card refreshes independently: one card's IndexedDB read failing
+    // must not stop the other from re-rendering, and this is not running
+    // inside anything that would surface a rejection.
+    Promise.resolve()
+      .then(refresh)
+      .catch((err) => console.error(`${id} card failed to refresh after a sync pull:`, err));
+  }
+}
+
 function habitsCard() {
   return {
     id: "habits",
@@ -105,6 +127,7 @@ function habitsCard() {
       // at. Caught and surfaced instead (review finding, Task 14 fix round).
       getStore()
         .then((store) => mountHabits(el, createHabitsModel(store)))
+        .then((card) => cardRefreshers.set("habits", card.refresh))
         .catch((err) => {
           console.error("habits card failed to mount:", err);
           el.textContent = "";
@@ -128,6 +151,7 @@ function tasksCard() {
       // paints, with nothing visible to the owner.
       getStore()
         .then((store) => mountTasks(el, createTasksModel(store)))
+        .then((card) => cardRefreshers.set("tasks", card.refresh))
         .catch((err) => {
           console.error("tasks card failed to mount:", err);
           el.textContent = "";
@@ -265,6 +289,15 @@ function mountShell(offline = false) {
 // at the fetch call site, was chosen over adding an onUnauthorized hook to
 // createSync itself, so sync.js stays exactly as Task 10 left it.
 //
+// That reasoning was specifically about onUnauthorized, and it still holds:
+// a 401 is an HTTP fact this wrapper can already see, so pushing it into the
+// sync engine would have bought nothing. `onApplied` is the opposite case
+// and does belong in sync.js -- "the pull wrote rows to IndexedDB" is a fact
+// ONLY the sync engine has, since it is the thing calling applyRemote, and
+// no wrapper around fetch can observe it. So sync.js is no longer byte-for-
+// byte as Task 10 left it, deliberately and for a reason that does not
+// contradict the paragraph above.
+//
 // `handleUnauthorized` starts as a no-op and is replaced with the real one
 // from startSyncing()'s return value a few lines down, before this wrapper
 // is ever actually called -- push()/pull() only reach it after at least one
@@ -282,6 +315,12 @@ function wireSync(store, shellHandle) {
     store,
     fetchImpl: guardedFetch,
     onStatus: (status) => shellHandle.setSyncStatus(syncStatusLabel(status)),
+    // The fix for an empty dashboard with "Synced" written above it: on a
+    // device whose IndexedDB is empty but whose server has data (a fresh
+    // PWA install, a new browser, cleared site data), the cards paint from
+    // an empty store, the pull writes every row, and without this nothing
+    // re-reads until the app is reopened.
+    onApplied: refreshCards,
   });
 
   function onWake() {

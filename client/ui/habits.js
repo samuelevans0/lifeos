@@ -690,4 +690,11 @@ export async function mountHabits(el, model) {
   el.append(wrap);
 
   await refresh();
+
+  // Handed back so something OUTSIDE this card can ask it to re-read. Every
+  // other call to refresh() follows a local mutation made through this card,
+  // which is exactly why a sync pull landing rows used to leave the card
+  // frozen: nothing here knows the store changed underneath it. client/
+  // main.js wires this to createSync's onApplied.
+  return { refresh };
 }

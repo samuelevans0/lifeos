@@ -245,6 +245,86 @@ describe("sync: pull", () => {
   });
 });
 
+// Item 3 of this round. createSync exposed only onStatus, so a pull that
+// landed rows had no way to tell anyone. The Habits and Tasks cards mount
+// from IndexedDB once, synchronously, at shell paint and only re-render
+// after a LOCAL mutation -- so on a device whose IndexedDB is empty but
+// whose server has data (a fresh PWA install, a new browser, cleared site
+// data) the cards painted empty, the pull wrote every row, onStatus("idle")
+// rendered "Synced", and nothing re-read. An empty dashboard with "Synced"
+// written above it, until the app was reopened.
+describe("sync: onApplied", () => {
+  it("fires with the row count when a pull actually writes rows", async () => {
+    const store = await freshStore();
+    const onApplied = vi.fn();
+    const fetchImpl = fakeFetch({
+      "GET /api/sync": ok({ rows: [wireRow("r1", 1000), wireRow("r2", 2000)], more: false }),
+    });
+    const sync = createSync({ store, fetchImpl, onApplied });
+
+    await sync.pull();
+
+    expect(onApplied).toHaveBeenCalledTimes(1);
+    expect(onApplied).toHaveBeenCalledWith(2);
+  });
+
+  // The reason this is "applied" and not "polled": the engine wakes on a
+  // 5-minute timer, on focus, and on every visibilitychange. Firing on
+  // every one of those would re-render both cards constantly for nothing.
+  it("does not fire when the pull returns no rows", async () => {
+    const store = await freshStore();
+    const onApplied = vi.fn();
+    const fetchImpl = fakeFetch({
+      "GET /api/sync": ok({ rows: [], more: false }),
+    });
+    const sync = createSync({ store, fetchImpl, onApplied });
+
+    await sync.pull();
+
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  // "Wrote rows" means the store wrote them, not that the server sent them.
+  // A row the local device already has a newer version of is dropped by
+  // applyRemote's LWW gate, and a page of nothing but those changes nothing
+  // on screen -- so it must not claim it did.
+  it("does not fire when every returned row loses the LWW comparison", async () => {
+    const store = await freshStore();
+    await store.put("task", "t1", { title: "newer local edit" });
+    const onApplied = vi.fn();
+    const fetchImpl = fakeFetch({
+      // updated_at 1000 is far older than freshStore's clock, so incomingWins
+      // is false and applyRemote skips it.
+      "GET /api/sync": ok({ rows: [wireRow("t1", 1000)], more: false }),
+    });
+    const sync = createSync({ store, fetchImpl, onApplied });
+
+    await sync.pull();
+
+    expect(onApplied).not.toHaveBeenCalled();
+    expect((await store.get("t1")).body.title).toBe("newer local edit");
+  });
+
+  it("fires once per pull cycle, not once per page", async () => {
+    const store = await freshStore();
+    const onApplied = vi.fn();
+    const fetchImpl = fakeFetch({
+      "GET /api/sync": (url) => {
+        const since = new URL(url, "http://local").searchParams.get("since");
+        if (since === "0") return ok({ rows: [wireRow("p1", 500), wireRow("p2", 600)], more: true });
+        return ok({ rows: [wireRow("p3", 700)], more: false });
+      },
+    });
+    const sync = createSync({ store, fetchImpl, batchSize: 2, onApplied });
+
+    await sync.pull();
+
+    // Three rows across two pages -- one signal, one re-render.
+    expect(onApplied).toHaveBeenCalledTimes(1);
+    expect(onApplied).toHaveBeenCalledWith(3);
+  });
+});
+
 describe("sync: status", () => {
   it('reports "offline" (not "error") when fetch throws a TypeError', async () => {
     const store = await freshStore();

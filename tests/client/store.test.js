@@ -103,6 +103,28 @@ describe("store: clearOutbox()", () => {
 });
 
 describe("store: applyRemote()", () => {
+  // The count is what lets client/core/sync.js tell "a pull that changed
+  // what is on screen" from "a pull that changed nothing" -- the difference
+  // between refreshing the cards and re-rendering them every five minutes
+  // for no reason. Counting responses instead of writes would get the LWW
+  // case wrong, so the number comes from the write loop itself.
+  it("reports how many rows it actually wrote, not how many it was handed", async () => {
+    const { store } = await freshStore("dev-a");
+    const local = await store.put("task", "keep", { title: "newer local" });
+    const wire = (id, updatedAt) => ({
+      id,
+      type: "task",
+      updated_at: updatedAt,
+      device_id: "dev-b",
+      deleted: 0,
+      body: JSON.stringify({ title: id }),
+    });
+
+    // Two rows in, one of them older than what is already here.
+    expect(await store.applyRemote([wire("fresh", 1000), wire("keep", local.updated_at - 1)])).toBe(1);
+    expect(await store.applyRemote([])).toBe(0);
+  });
+
   it("inserts a new remote row", async () => {
     const { store } = await freshStore();
     await store.applyRemote([

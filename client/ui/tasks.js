@@ -854,4 +854,10 @@ export async function mountTasks(el, model) {
   el.append(wrap);
 
   await refresh();
+
+  // Same contract as mountHabits: a handle for callers outside this card, so
+  // a sync pull that writes rows can re-render it. Nothing in here can tell
+  // on its own that the store changed -- every other refresh() call follows
+  // a local mutation made through this card. Wired in client/main.js.
+  return { refresh };
 }

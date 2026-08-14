@@ -53,7 +53,15 @@ export function createStore({ db, deviceId, now = () => Date.now() }) {
 
     // Applies WITHOUT queueing: re-queueing a row that just arrived would make
     // every pull generate a push, forever.
+    //
+    // Returns the number of rows actually WRITTEN, which is not the same as
+    // the number handed in -- anything the LWW gate rejects changed nothing.
+    // client/core/sync.js turns that number into its onApplied signal, and
+    // the distinction is the whole point of it: a pull whose every row lost
+    // to a newer local edit leaves the screen exactly as it was and must
+    // not trigger a re-render.
     async applyRemote(rows) {
+      let written = 0;
       for (const wire of rows) {
         const stored = await idb.get(db, "records", wire.id);
         if (!incomingWins(wire, stored)) continue;
@@ -78,7 +86,9 @@ export function createStore({ db, deviceId, now = () => Date.now() }) {
           device_id: wire.device_id,
           deleted: wire.deleted ? 1 : 0,
         });
+        written += 1;
       }
+      return written;
     },
 
     outbox: () => idb.all(db, "outbox"),
