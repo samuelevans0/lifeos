@@ -248,6 +248,13 @@ body {
 .habit-action:hover { border-color: var(--accent); color: var(--ink); }
 .habit-action:disabled { opacity: 0.5; cursor: default; }
 
+/* Archive, armed and waiting for its second click. Amber rather than the
+   accent colour, matching .settings-badge's use of --warn for "this state
+   is temporary and wants your attention" -- and distinct enough from the
+   resting button that the row cannot be misread at a glance. */
+.habit-action-armed { border-color: var(--warn); color: var(--warn); }
+.habit-action-armed:hover { border-color: var(--warn); color: var(--warn); }
+
 .habits-rename-form { display: grid; gap: 0.4rem; }
 
 .habits-rename-input {
@@ -806,6 +813,12 @@ body {
 }
 
 .settings-list { display: grid; gap: 0.55rem; }
+/* Same author-vs-UA-stylesheet specificity tie .habits-add-field and
+   .tasks-add-field already document: `display: grid` here and the
+   browser's own `[hidden] { display: none }` are equal specificity and the
+   author rule wins, so hiding the archived list by setting its `hidden`
+   property would silently do nothing without this. */
+.settings-list[hidden] { display: none; }
 
 .settings-row {
   display: flex;
@@ -854,6 +867,18 @@ body {
   flex-shrink: 0;
 }
 .settings-action:hover { border-color: var(--accent); color: var(--ink); }
+
+/* Divides one settings section into two labelled lists (active habits,
+   then archived). Quieter than .settings-section-heading on purpose -- it
+   is a subdivision of a section, not a section of its own. */
+.settings-subheading {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  margin-top: 0.35rem;
+}
 
 .settings-empty {
   font-family: var(--mono);

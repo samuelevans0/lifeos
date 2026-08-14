@@ -77,6 +77,14 @@ export function createHabitsModel(store) {
 
       return {
         overall,
+        // A separate list, never a flag on `habits`: every existing reader
+        // of `habits` (the card's rows, Settings' pause list) means "live
+        // right now" and must not start seeing archived ones. This exists
+        // so Settings can offer an Unarchive control -- without it, an
+        // archived habit is unreachable from anywhere in the app.
+        archived: habits
+          .filter((h) => h.archived)
+          .map((h) => ({ id: h.id, name: h.name, archivedOn: h.archivedOn || null })),
         habits: active.map((habit) => {
           const entry = findEntry(entries, habit.id, today);
           const paused = isPaused(pauses, habit.id, today);
@@ -223,6 +231,26 @@ export function createHabitsModel(store) {
       if (!habit) return;
       const { id: habitId, ...body } = habit;
       await store.put("habit", habitId, { ...body, archived: true, archivedOn: today });
+    },
+
+    // The way back. Archive used to be one-way with no in-app remedy at
+    // all: load() filters archived habits out, and Settings' habit section
+    // is built off that same load(), so an archived habit vanished from
+    // every surface the app has and only export -> hand-edit JSON -> import
+    // could bring it back. Clears BOTH fields, because a stale archivedOn
+    // left behind would be an invisible landmine -- the flag would say
+    // "live" while the date still said "stopped applying on the 10th", and
+    // computeStreaks only consults the date once the flag is true again.
+    // Explicitly null rather than deleted: record bodies are round-tripped
+    // through JSON.stringify by sync and backup, which silently drops
+    // `undefined` keys, so null is the value that actually survives a trip
+    // to the server and back.
+    async unarchive(id) {
+      const { habits } = await readAll();
+      const habit = habits.find((h) => h.id === id);
+      if (!habit) return;
+      const { id: habitId, ...body } = habit;
+      await store.put("habit", habitId, { ...body, archived: false, archivedOn: null });
     },
 
     // Review finding (final whole-branch review, item 3 -- CRITICAL): archive()
@@ -415,31 +443,68 @@ function buildRow(habit, model, refresh) {
 
   renderInfo();
 
-  // Archive control: the CRITICAL gap this fix closes (final whole-branch
-  // review, item 3). archive() already existed on the model with no call
-  // site anywhere -- computeStreaks' every-non-archived-habit rule meant a
-  // single mistyped or unwanted habit held the overall streak hostage
-  // forever with no in-app remedy. Same no-confirm-dialog convention
-  // tasks.js's Delete button already uses; unlike Delete, this never
-  // removes the row from the store -- it only drops out of `active` in
-  // load() above, so history survives for audit.
+  // Archive control: the CRITICAL gap the final whole-branch review closed
+  // (item 3 there) -- archive() existed on the model with no call site
+  // anywhere, so computeStreaks' every-non-archived-habit rule let a single
+  // mistyped or unwanted habit hold the overall streak hostage forever with
+  // no in-app remedy.
+  //
+  // It shipped with no confirmation, defended by analogy to tasks.js's
+  // Delete button. That analogy was wrong, and this round corrects it:
+  // Delete removes one scoped row from one list, while Archive changes what
+  // the app's headline number MEANS from that day forward -- and this
+  // button sits directly beneath Edit in a two-button column, one row-height
+  // away from the control the owner reaches for most. So it is two-step:
+  // the first click arms it and relabels it, the second commits. That
+  // follows the codebase's own confirmation idiom (backup.js's import is
+  // "Review import" then a separate "Confirm import") without a
+  // window.confirm, which nothing in this app uses.
   const actions = document.createElement("div");
   actions.className = "habit-actions";
+
+  const archiveButton = document.createElement("button");
+
+  let armed = false;
+  function disarmArchive() {
+    if (!armed) return;
+    armed = false;
+    archiveButton.textContent = "Archive";
+    archiveButton.classList.remove("habit-action-armed");
+    archiveButton.setAttribute("aria-label", `Archive ${habit.name}`);
+  }
 
   const editButton = document.createElement("button");
   editButton.type = "button";
   editButton.className = "habit-action";
   editButton.textContent = "Edit";
   editButton.setAttribute("aria-label", `Rename ${habit.name}`);
-  editButton.addEventListener("click", () => renderRenameForm());
+  editButton.addEventListener("click", () => {
+    // Reaching for the other button is an unambiguous "not that" -- the
+    // misclick this two-step exists for is precisely Edit-then-Archive.
+    disarmArchive();
+    renderRenameForm();
+  });
 
-  const archiveButton = document.createElement("button");
   archiveButton.type = "button";
   archiveButton.className = "habit-action";
   archiveButton.textContent = "Archive";
   archiveButton.setAttribute("aria-label", `Archive ${habit.name}`);
+  // Arming times out by attention, not by clock: look away (tab out, click
+  // anything else) and it goes back to "Archive". A timer would either be
+  // too short to read or long enough to have been forgotten about.
+  archiveButton.addEventListener("blur", disarmArchive);
   archiveButton.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      archiveButton.textContent = "Confirm";
+      archiveButton.classList.add("habit-action-armed");
+      archiveButton.setAttribute("aria-label", `Confirm archiving ${habit.name}`);
+      return;
+    }
     archiveButton.disabled = true;
+    // currentToday(), not new Date(): archivedOn is the date the habit stops
+    // being required, and every other civil date in this card comes from the
+    // same one definition (client/core/civil.js via currentToday).
     await model.archive(habit.id, currentToday());
     await refresh();
   });

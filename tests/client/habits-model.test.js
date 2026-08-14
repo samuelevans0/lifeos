@@ -224,6 +224,87 @@ describe("archive()", () => {
   });
 });
 
+// Item 2 of this round. Archive was one-way: nothing in the app could undo
+// it, load() filtered archived habits out, and Settings' habit section was
+// built off that same load(), so an archived habit was invisible on every
+// surface. The only recovery was export -> hand-edit JSON -> import. These
+// pin the model half of the unarchive path; the Settings control that calls
+// it is verified by screenshot, per this codebase's no-jsdom rule.
+describe("unarchive()", () => {
+  it("clears both archived and archivedOn, not just the flag", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-01-01");
+    await model.archive(id, "2026-08-10");
+
+    await model.unarchive(id);
+
+    const row = await store.get(id);
+    expect(row.body.archived).toBe(false);
+    // Leaving a stale archivedOn behind would be silent and permanent: the
+    // flag says "live" while the date still says "stopped applying on the
+    // 10th", and a later re-archive would look like it changed nothing.
+    expect(row.body.archivedOn).toBe(null);
+  });
+
+  it("puts the habit back in load()'s active list", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
+    await model.archive(b, "2026-08-10");
+
+    await model.unarchive(b);
+
+    const { habits } = await model.load("2026-08-10");
+    expect(habits.map((h) => h.id)).toEqual([a, b]);
+  });
+
+  // Archive/unarchive is a round trip, so the streak has to come back to
+  // exactly where it started -- both directions of the item-1 rule at once.
+  it("restores the overall streak to what it was before the archive", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "A", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "B", kind: "check" }, "2026-01-01");
+    await model.toggle(a, "2026-08-09");
+    await model.toggle(a, "2026-08-10");
+    const before = (await model.streaks("2026-08-10")).overall;
+
+    await model.archive(b, "2026-08-09");
+    await model.unarchive(b);
+
+    expect((await model.streaks("2026-08-10")).overall).toBe(before);
+  });
+
+  it("is a no-op for an id that doesn't exist", async () => {
+    const { model } = await freshModel();
+    await expect(model.unarchive("no-such-id")).resolves.toBeUndefined();
+  });
+});
+
+describe("load(): archived habits", () => {
+  // Settings needs these to offer an Unarchive control at all. They are
+  // deliberately a SEPARATE list from `habits` rather than a flag on it:
+  // everything that reads `habits` (the card's rows, the pause list) means
+  // "habits that are live right now" and must not start seeing archived
+  // ones.
+  it("returns archived habits separately, with the date they were archived", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ name: "Keep", kind: "check" }, "2026-01-01");
+    const b = await model.add({ name: "Drop", kind: "check" }, "2026-01-01");
+    await model.archive(b, "2026-08-04");
+
+    const state = await model.load("2026-08-10");
+
+    expect(state.habits.map((h) => h.id)).toEqual([a]);
+    expect(state.archived).toEqual([{ id: b, name: "Drop", archivedOn: "2026-08-04" }]);
+  });
+
+  it("returns an empty archived list when nothing is archived", async () => {
+    const { model } = await freshModel();
+    await model.add({ name: "Keep", kind: "check" }, "2026-01-01");
+    expect((await model.load("2026-08-10")).archived).toEqual([]);
+  });
+});
+
 describe("rename()", () => {
   it("changes the name while preserving id, createdOn, and entry history", async () => {
     const { model, store } = await freshModel();

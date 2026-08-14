@@ -8,9 +8,13 @@
 // references) untouched.
 //
 // Six sections: five of the six from spec 3.4 (change password, debrief
-// time/on-off, manage habit pauses, backup export/import, active sessions)
-// plus Notifications (Task 19). Backup's actual section body lives in
-// client/ui/backup.js (Task 17) and is only composed in here.
+// time/on-off, manage habits, backup export/import, active sessions) plus
+// Notifications (Task 19). Backup's actual section body lives in
+// client/ui/backup.js (Task 17) and is only composed in here. Spec 3.4
+// calls the habits one "manage habit pauses"; it is now "Manage habits",
+// because unarchiving lives there too -- an archived habit is filtered out
+// of the Habits card by construction, so this is the only screen left that
+// can offer a way back.
 //
 // Day boundary (spec 3.4's sixth section) was removed in the final
 // whole-branch review (item 6): it persisted a `dayBoundary` value that
@@ -479,9 +483,11 @@ function buildNotificationsSection(fetchImpl) {
 }
 
 // ---------------------------------------------------------------------------
-// Manage habit pauses -- composes createHabitsModel's own pause()/resume(),
-// never reimplements pause semantics (same direct-composition discipline
-// habits.js documents for streak.js).
+// Manage habits -- pause/resume, and unarchive. Composes
+// createHabitsModel's own pause()/resume()/unarchive() and never
+// reimplements their semantics (same direct-composition discipline
+// habits.js documents for streak.js). Titled "Manage habit pauses" until
+// this round, when the archived list joined it -- see buildHabitsSection.
 // ---------------------------------------------------------------------------
 
 function buildHabitRow(habit, habitsModel, today, refresh) {
@@ -537,25 +543,90 @@ function buildHabitRow(habit, habitsModel, today, refresh) {
   return row;
 }
 
-function buildHabitPausesSection(store) {
-  const wrap = section("Manage habit pauses");
+// The other half of this section, and the reason it is no longer called
+// "Manage habit pauses": archiving was one-way. The Habits card filters
+// archived habits out of its rows, this section is built off that same
+// load(), and nothing anywhere offered a way back -- so an accidental
+// archive could only be undone by exporting a backup, hand-editing the
+// JSON, and importing it again. An archived habit has to be reachable from
+// somewhere, and this is already the screen for "the habits you are not
+// actively ticking today."
+function buildArchivedRow(habit, habitsModel, refresh) {
+  const row = document.createElement("div");
+  row.className = "settings-row";
+
+  const info = document.createElement("div");
+  info.className = "settings-row-info";
+  const name = document.createElement("span");
+  name.className = "settings-row-name";
+  name.textContent = habit.name; // textContent only -- never innerHTML.
+  const meta = document.createElement("span");
+  meta.className = "settings-row-meta";
+  // The date is worth showing, not decoration: it is exactly the day the
+  // habit stopped counting toward the overall streak, so it explains the
+  // number on the card (client/core/streak.js's wasLiveOn). A legacy row
+  // archived before that date was recorded has nothing honest to print.
+  meta.textContent = habit.archivedOn ? `Archived ${habit.archivedOn}` : "Archived";
+  info.append(name, meta);
+  row.append(info);
+
+  const unarchiveButton = document.createElement("button");
+  unarchiveButton.type = "button";
+  unarchiveButton.className = "settings-action";
+  unarchiveButton.textContent = "Unarchive";
+  unarchiveButton.setAttribute("aria-label", `Unarchive ${habit.name}`);
+  unarchiveButton.addEventListener("click", async () => {
+    unarchiveButton.disabled = true;
+    await habitsModel.unarchive(habit.id);
+    await refresh();
+  });
+  row.append(unarchiveButton);
+
+  return row;
+}
+
+function buildHabitsSection(store) {
+  const wrap = section("Manage habits");
   const habitsModel = createHabitsModel(store);
+
   const list = document.createElement("div");
   list.className = "settings-list";
-  wrap.append(list);
+
+  const archivedHeading = document.createElement("p");
+  archivedHeading.className = "settings-subheading";
+  archivedHeading.textContent = "Archived";
+
+  const archivedList = document.createElement("div");
+  archivedList.className = "settings-list";
+
+  wrap.append(list, archivedHeading, archivedList);
 
   async function refresh() {
     const today = currentToday();
     const state = await habitsModel.load(today);
+
     list.textContent = "";
+    archivedList.textContent = "";
+
     if (state.habits.length === 0) {
       const empty = document.createElement("p");
       empty.className = "settings-empty";
-      empty.textContent = "No habits yet.";
+      // Wording had to change with the archived list below: "No habits yet"
+      // is a lie on a screen that is simultaneously listing three of them.
+      empty.textContent = state.archived.length > 0 ? "No active habits." : "No habits yet.";
       list.append(empty);
-      return;
+    } else {
+      for (const habit of state.habits) list.append(buildHabitRow(habit, habitsModel, today, refresh));
     }
-    for (const habit of state.habits) list.append(buildHabitRow(habit, habitsModel, today, refresh));
+
+    // The heading and its list are hidden together when nothing is
+    // archived -- an "Archived" header over an empty space reads as a
+    // rendering failure, which is the exact impression rule 4 of this
+    // screen's original brief exists to prevent.
+    const hasArchived = state.archived.length > 0;
+    archivedHeading.hidden = !hasArchived;
+    archivedList.hidden = !hasArchived;
+    for (const habit of state.archived) archivedList.append(buildArchivedRow(habit, habitsModel, refresh));
   }
 
   refresh();
@@ -739,7 +810,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
       buildPasswordSection(fetchImpl),
       buildDebriefSection(fetchImpl, store, debriefInitial),
       buildNotificationsSection(fetchImpl),
-      buildHabitPausesSection(store),
+      buildHabitsSection(store),
       buildBackupSection(store),
       buildSessionsSection(fetchImpl),
     );
