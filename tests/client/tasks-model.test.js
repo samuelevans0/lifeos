@@ -8,9 +8,8 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import {
-  createTasksModel, repeatFormValues, repeatFromFormValues, REPEAT_KINDS, RepeatValidationError,
-} from "../../client/ui/tasks.js";
+import { createTasksModel, RepeatValidationError } from "../../client/core/tasks-model.js";
+import { repeatFormValues, repeatFromFormValues, REPEAT_KINDS } from "../../client/ui/task-form.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {

@@ -44,7 +44,7 @@
 // Same CSP-driven discipline as habits.js/tasks.js: no innerHTML (all text
 // via textContent), no inline style="..." (CSSOM/classes only, and this
 // file uses classes exclusively), every handler wired with addEventListener.
-import { createHabitsModel } from "./habits.js";
+import { createHabitsModel } from "../core/habits-model.js";
 import { buildBackupSection } from "./backup.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";

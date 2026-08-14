@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createHabitsModel } from "../../client/ui/habits.js";
+import { createHabitsModel } from "../../client/core/habits-model.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {

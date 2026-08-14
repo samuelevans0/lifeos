@@ -9,8 +9,10 @@ import { createStore } from "./core/store.js";
 import { createSync } from "./core/sync.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
-import { createHabitsModel, mountHabits } from "./ui/habits.js";
-import { createTasksModel, mountTasks } from "./ui/tasks.js";
+import { createHabitsModel } from "./core/habits-model.js";
+import { mountHabits } from "./ui/habits.js";
+import { createTasksModel } from "./core/tasks-model.js";
+import { mountTasks } from "./ui/tasks.js";
 import { mountSettings } from "./ui/settings.js";
 
 const NAME = "Samuel";
