@@ -65,7 +65,7 @@ function buildRow(task, ctx) {
 
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.className = "task-checkbox";
+    checkbox.className = "task-checkbox check";
     checkbox.setAttribute("aria-label", `Complete ${task.title}`);
     checkbox.addEventListener("change", async () => {
       checkbox.disabled = true;

@@ -66,7 +66,7 @@ function buildRow(habit, model, refresh) {
   } else {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.className = "habit-checkbox";
+    checkbox.className = "habit-checkbox check";
     checkbox.checked = habit.done;
     checkbox.setAttribute("aria-label", habit.name);
     checkbox.addEventListener("change", async () => {
