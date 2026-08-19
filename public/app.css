@@ -712,6 +712,10 @@ body {
    the hierarchy -- indentation alone reads as an accident at this row
    height. */
 .subtask-list {
+  /* Spans every column of .task-row's grid. Without this it lands in the
+     first "auto" column, which then stretches to fit the nested rows and
+     shoves the parent's own title and meta to the right. */
+  grid-column: 1 / -1;
   list-style: none;
   display: grid;
   gap: 0.5rem;
@@ -727,6 +731,7 @@ body {
 }
 
 .subtask-add-form {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: 1fr auto auto;
   gap: 0.4rem;

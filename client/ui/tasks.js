@@ -520,7 +520,10 @@ export async function mountTasks(el, model) {
     // every parent paint before its children exist.
     const subtasksByParent = new Map();
     for (const t of allTasks) {
-      if (!t.parentId || t.completedAt) continue;
+      // Completed children are KEPT, unlike completed top-level tasks. The
+      // parent's "2/5" is a progress count, and hiding the finished half of
+      // it would make it read 0/3 the moment you started making progress.
+      if (!t.parentId) continue;
       if (!subtasksByParent.has(t.parentId)) subtasksByParent.set(t.parentId, []);
       subtasksByParent.get(t.parentId).push(t);
     }
