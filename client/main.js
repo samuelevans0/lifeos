@@ -176,10 +176,10 @@ const CARDS = [
 // placeholders until their own phase, per spec 3.1 ("the dock is built in
 // Phase 1 with only Settings live").
 const DOCK = [
-  { id: "notes", label: "Notes", icon: "NT", enabled: false },
-  { id: "calendar", label: "Calendar", icon: "CA", enabled: false },
-  { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: false },
-  { id: "timer", label: "Timer", icon: "TR", enabled: false },
+  { id: "notes", label: "Notes", icon: "NT", enabled: false, phase: 4 },
+  { id: "calendar", label: "Calendar", icon: "CA", enabled: false, phase: 3 },
+  { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: false, phase: 5 },
+  { id: "timer", label: "Timer", icon: "TR", enabled: false, phase: 6 },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
 

@@ -72,18 +72,47 @@ export function renderShell({
 
   const bar = document.createElement("nav");
   bar.className = "dock";
+
+  const tiles = document.createElement("div");
+  tiles.className = "dock-tiles";
+
+  // Names what an unbuilt tile will be and which phase builds it. Four of
+  // the five tiles rendered `disabled` and did nothing when clicked, which
+  // the owner correctly read as broken rather than pending -- a disabled
+  // control that never says why is indistinguishable from one that is
+  // failing.
+  const caption = document.createElement("p");
+  caption.className = "dock-caption";
+
   for (const tile of dock) {
     const button = document.createElement("button");
     button.className = "tile";
     button.type = "button";
     button.dataset.app = tile.id;
-    button.disabled = !tile.enabled;
-    button.setAttribute("aria-label", tile.label);
     button.textContent = tile.icon;
-    if (tile.enabled) button.addEventListener("click", () => onNavigate(tile.id));
-    bar.append(button);
+
+    if (tile.enabled) {
+      button.setAttribute("aria-label", tile.label);
+      button.addEventListener("click", () => {
+        caption.textContent = "";
+        onNavigate(tile.id);
+      });
+    } else {
+      // Dim but NOT `disabled`: a disabled button is unfocusable and
+      // silently swallows clicks, which is exactly the behaviour being
+      // fixed here.
+      button.classList.add("tile-pending");
+      button.title = `${tile.label} — Phase ${tile.phase}`;
+      button.setAttribute("aria-label", `${tile.label}, not built yet, Phase ${tile.phase}`);
+      button.addEventListener("click", () => {
+        caption.textContent = `${tile.label} — Phase ${tile.phase}`;
+      });
+    }
+
+    tiles.append(button);
   }
 
+  bar.append(tiles, caption);
   root.append(header, grid, bar);
 
   return {

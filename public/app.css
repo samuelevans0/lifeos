@@ -136,7 +136,7 @@ body {
 .dock {
   height: var(--dock-h);
   border-top: 2px solid var(--ink);
-  display: flex; gap: 0.75rem;
+  display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -150,8 +150,26 @@ body {
   font-size: 1.1rem;
   cursor: pointer;
 }
-.tile:disabled { opacity: 0.35; cursor: default; }
-.tile:not(:disabled):hover { border-color: var(--accent); }
+.tile:hover { border-color: var(--accent); }
+
+/* Pending tiles are dim but fully clickable. Using :disabled here would
+   make them unfocusable and swallow the click silently -- which is the
+   exact behaviour that made four of five tiles read as broken. */
+.tile-pending { opacity: 0.35; }
+.tile-pending:hover { opacity: 0.6; border-color: var(--line); }
+
+.dock-tiles { display: flex; gap: 0.75rem; align-items: center; justify-content: center; }
+
+.dock-caption {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  text-align: center;
+  min-height: 0.9rem;
+  margin-top: 0.3rem;
+}
 
 @media (max-width: 860px) {
   /* Mobile: one column, the page scrolls, the dock stays pinned. */
