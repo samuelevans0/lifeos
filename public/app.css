@@ -559,18 +559,33 @@ body {
 
 .tasks-add { margin-bottom: 0.15rem; }
 
-.tasks-add-toggle {
+/* The collapsed add control. Styled as a field rather than a button
+   because that is the gesture people reach for on a task list -- click
+   where you would type. */
+.tasks-add-stub {
   width: 100%;
   background: var(--bg);
-  border: 1px dashed var(--line);
-  color: var(--dim);
+  border: 1px solid var(--line);
   border-radius: 0.35rem;
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  padding: 0.55rem;
-  cursor: pointer;
+  color: var(--dim);
+  cursor: text;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  padding: 0.55rem 0.7rem;
+}
+.tasks-add-stub:hover { border-color: var(--accent); }
+.tasks-add-stub:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Due / Scheduled / Repeat in one row. The form was seven stacked fields,
+   which is most of the card on a phone. Collapses to one column below
+   520px, where three date controls side by side stop being legible. */
+.tasks-add-dates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+@media (max-width: 520px) {
+  .tasks-add-dates { grid-template-columns: 1fr; }
 }
 .tasks-add-toggle:hover { border-color: var(--accent); color: var(--ink); }
 

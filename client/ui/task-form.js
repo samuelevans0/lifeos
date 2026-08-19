@@ -99,10 +99,14 @@ function fieldWrap(labelText) {
   return wrap;
 }
 
-// One form builder shared by "add" and "edit" -- the editor takes title,
-// due, scheduled, repeat kind + interval + anchor, project and notes, per
-// the brief, in both places rather than two slightly-different forms.
-export function buildTaskForm({ model, initial, projects, submitLabel, onDone, onCancel }) {
+// One form builder shared by "add" and "edit": title, due, scheduled,
+// repeat (kind + interval + anchor) and notes, in both places rather than
+// two slightly-different forms.
+//
+// Project is NOT a field here. Assignment is by dragging a task onto a
+// project group; creation is the "+ New project" button under the list.
+// That is what let this form drop from seven stacked fields to three rows.
+export function buildTaskForm({ initial, submitLabel, onDone, onCancel }) {
   const form = document.createElement("form");
   form.className = "tasks-add-form";
 
@@ -264,38 +268,6 @@ export function buildTaskForm({ model, initial, projects, submitLabel, onDone, o
   updateRepeatVisibility();
   repeatSelect.addEventListener("change", updateRepeatVisibility);
 
-  const projectField = fieldWrap("Project");
-  const projectSelect = document.createElement("select");
-  projectSelect.className = "tasks-add-select";
-  const noneOption = document.createElement("option");
-  noneOption.value = "";
-  noneOption.textContent = "No project";
-  projectSelect.append(noneOption);
-  for (const project of projects) {
-    const option = document.createElement("option");
-    option.value = project.id;
-    option.textContent = project.name;
-    projectSelect.append(option);
-  }
-  // Editing a task whose project was since deleted (orphaned): keep the
-  // stale id selectable so saving without touching this field doesn't
-  // silently clear it.
-  if (initial.project && !projects.some((p) => p.id === initial.project)) {
-    const orphanOption = document.createElement("option");
-    orphanOption.value = initial.project;
-    orphanOption.textContent = "Unknown project";
-    projectSelect.append(orphanOption);
-  }
-  projectSelect.value = initial.project || "";
-  projectField.append(projectSelect);
-
-  const newProjectField = fieldWrap("New project (optional)");
-  const newProjectInput = document.createElement("input");
-  newProjectInput.type = "text";
-  newProjectInput.className = "tasks-add-input";
-  newProjectInput.maxLength = 60;
-  newProjectField.append(newProjectInput);
-
   const notesField = fieldWrap("Notes");
   const notesInput = document.createElement("textarea");
   notesInput.className = "tasks-add-textarea";
@@ -320,10 +292,19 @@ export function buildTaskForm({ model, initial, projects, submitLabel, onDone, o
 
   actions.append(submit, cancel);
 
-  form.append(
-    titleField, dueField, scheduledField, repeatField, repeatDetail,
-    projectField, newProjectField, notesField, actions,
-  );
+  // Due, Scheduled and Repeat sit in ONE row rather than stacked. The form
+  // was seven fields tall, which is most of the card on a phone; it is now
+  // three rows -- title, that row, notes.
+  //
+  // repeatDetail (interval, weekdays, nth, anchor) stays BELOW the row
+  // rather than inside it: it is conditionally visible, and letting it
+  // appear inside a three-column grid made the row jump width whenever the
+  // repeat kind changed.
+  const dateRow = document.createElement("div");
+  dateRow.className = "tasks-add-dates";
+  dateRow.append(dueField, scheduledField, repeatField);
+
+  form.append(titleField, dateRow, repeatDetail, notesField, actions);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -365,15 +346,16 @@ export function buildTaskForm({ model, initial, projects, submitLabel, onDone, o
 
     submit.disabled = true;
     try {
-      let projectId = projectSelect.value || null;
-      const newProjectName = newProjectInput.value.trim();
-      if (newProjectName) projectId = await model.addProject(newProjectName);
-
+      // No project field any more: assignment happens by dragging a task
+      // onto a project group, and creation by the "+ New project" button at
+      // the bottom of the list. `project` is deliberately absent from this
+      // payload rather than sent as null -- update() merges over the stored
+      // body, so sending null would CLEAR the project of any task edited
+      // through this form.
       await onDone({
         title,
         due: dueInput.value || null,
         scheduled: scheduledInput.value || null,
-        project: projectId,
         repeat,
         notes: notesInput.value.trim(),
       });

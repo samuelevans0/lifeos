@@ -14,45 +14,54 @@ function buildAddSection(model, refresh) {
   const wrap = document.createElement("div");
   wrap.className = "tasks-add";
 
-  const toggleButton = document.createElement("button");
-  toggleButton.type = "button";
-  toggleButton.className = "tasks-add-toggle";
-  toggleButton.textContent = "+ Add task";
+  // Collapsed, this is a text box rather than a button -- clicking where you
+  // would type is the gesture people actually reach for on a task list.
+  //
+  // readOnly, not disabled: a disabled input cannot be focused, so the
+  // control would be unreachable by keyboard. readOnly keeps it in the tab
+  // order and focusable while preventing typing into a field whose value is
+  // never read.
+  const stub = document.createElement("input");
+  stub.type = "text";
+  stub.className = "tasks-add-stub";
+  stub.placeholder = "Add a task\u2026";
+  stub.readOnly = true;
+  stub.setAttribute("aria-label", "Add a task");
 
   let formEl = null;
 
-  toggleButton.addEventListener("click", async () => {
-    if (formEl) {
-      formEl.remove();
-      formEl = null;
-      return;
-    }
-    const projects = await model.projects();
+  function closeForm() {
+    formEl?.remove();
+    formEl = null;
+    stub.hidden = false;
+  }
+
+  function openForm() {
+    if (formEl) return;
     const { form, titleInput } = buildTaskForm({
-      model,
       initial: {},
-      projects,
       submitLabel: "Add",
-      onCancel: () => {
-        formEl?.remove();
-        formEl = null;
-      },
+      onCancel: closeForm,
       onDone: async (fields) => {
         await model.add(fields);
-        formEl?.remove();
-        formEl = null;
+        closeForm();
         await refresh();
       },
     });
     formEl = form;
+    stub.hidden = true;
     wrap.append(form);
     titleInput.focus();
-  });
+  }
 
-  wrap.append(toggleButton);
+  // Both, because focus alone misses a click on an already-focused stub and
+  // click alone misses arriving by keyboard.
+  stub.addEventListener("focus", openForm);
+  stub.addEventListener("click", openForm);
+
+  wrap.append(stub);
   return wrap;
 }
-
 function buildRow(task, ctx) {
   const { model, today, projectsById, refresh, sectionKey } = ctx;
 
@@ -175,13 +184,11 @@ function buildRow(task, ctx) {
       // in-memory copy could be one edit stale if another change landed
       // between paints (e.g. a sync pull). This is load()'s one call site;
       // see its comment on the model.
-      const [tasks, projects] = await Promise.all([model.load(), model.projects()]);
+      const tasks = await model.load();
       const current = tasks.find((t) => t.id === task.id) || task;
       row.textContent = "";
       const { form, titleInput } = buildTaskForm({
-        model,
         initial: current,
-        projects,
         submitLabel: "Save",
         onCancel: () => renderContent(),
         onDone: async (fields) => {
