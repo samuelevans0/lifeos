@@ -305,7 +305,7 @@ export async function mountTasks(el, model) {
     const scheduledTodaySorted = [...sections.scheduledToday].sort((a, b) => a.title.localeCompare(b.title));
     body.append(buildSection("Scheduled today", scheduledTodaySorted, { ...baseCtx, sectionKey: "scheduledToday" }));
 
-    body.append(buildSection("Scheduled", sections.scheduled, { ...baseCtx, sectionKey: "scheduled" }));
+    body.append(buildSection("Upcoming", sections.upcoming, { ...baseCtx, sectionKey: "upcoming" }));
 
     body.append(buildProjectsSection(sections.projects, projectsById, { ...baseCtx, sectionKey: "projects" }));
   }

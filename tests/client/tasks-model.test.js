@@ -101,15 +101,33 @@ describe("sections()", () => {
     const overdue = await model.add({ title: "Overdue", due: "2026-08-01" });
     const dueToday = await model.add({ title: "Due today", due: TODAY });
     const scheduledToday = await model.add({ title: "Scheduled today", scheduled: TODAY });
-    const scheduled = await model.add({ title: "Scheduled", scheduled: "2026-08-20" });
+    const upcoming = await model.add({ title: "Upcoming", due: "2026-08-20" });
     const inProjects = await model.add({ title: "Someday" });
 
     const sections = await model.sections(TODAY);
     expect(sections.overdue.map((t) => t.id)).toEqual([overdue]);
     expect(sections.dueToday.map((t) => t.id)).toEqual([dueToday]);
     expect(sections.scheduledToday.map((t) => t.id)).toEqual([scheduledToday]);
-    expect(sections.scheduled.map((t) => t.id)).toEqual([scheduled]);
+    // Was a future SCHEDULED task; those are now hidden until their day, so
+    // the fifth visible section is driven by a future DUE date instead.
+    expect(sections.upcoming.map((t) => t.id)).toEqual([upcoming]);
     expect(sections.projects.map((t) => t.id)).toEqual([inProjects]);
+  });
+
+  it("a future scheduled task reaches the model but appears in no section", async () => {
+    // The behaviour the test above used to assert, kept as an explicit pin
+    // rather than silently dropped: the record still exists and syncs, it
+    // simply renders nowhere until its day.
+    const { model } = await freshModel();
+    const hidden = await model.add({ title: "Later", scheduled: "2026-08-20" });
+
+    const all = await model.load();
+    expect(all.map((t) => t.id)).toContain(hidden);
+
+    const sections = await model.sections(TODAY);
+    for (const section of Object.values(sections)) {
+      expect(section.map((t) => t.id)).not.toContain(hidden);
+    }
   });
 });
 

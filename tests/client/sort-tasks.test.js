@@ -23,9 +23,11 @@ describe("sectionTasks", () => {
     expect(ids(out.scheduledToday)).toEqual(["a"]);
   });
 
-  it("puts a future scheduled date in scheduled", () => {
+  it("HIDES a future scheduled date -- it belongs to no section at all", () => {
+    // The owner's rule: a scheduled date is "I'll do it then", so it should
+    // not clutter a list about today until then.
     const out = sectionTasks([t("a", { scheduled: "2026-08-20" })], TODAY);
-    expect(ids(out.scheduled)).toEqual(["a"]);
+    for (const section of Object.values(out)) expect(ids(section)).toEqual([]);
   });
 
   it("NEVER makes a past scheduled date overdue -- it rolls forward to scheduledToday", () => {
@@ -37,12 +39,33 @@ describe("sectionTasks", () => {
   it("lets due beat scheduled when a task has both", () => {
     const out = sectionTasks([t("a", { due: "2026-08-09", scheduled: "2026-08-20" })], TODAY);
     expect(ids(out.overdue)).toEqual(["a"]);
-    expect(ids(out.scheduled)).toEqual([]);
+    expect(ids(out.upcoming)).toEqual([]);
   });
 
-  it("puts a future due date with no scheduled date in scheduled", () => {
+  it("shows a task with BOTH dates in the future in upcoming -- the deadline wins", () => {
+    // Rule 6 is evaluated before rule 7 deliberately. "Hide scheduled"
+    // applies to tasks whose ONLY date is a plan to start; a deadline is
+    // the fact worth surfacing either way.
+    const out = sectionTasks([t("a", { due: "2026-08-25", scheduled: "2026-08-20" })], TODAY);
+    expect(ids(out.upcoming)).toEqual(["a"]);
+  });
+
+  it("excludes subtasks from every top-level section", () => {
+    // A subtask renders only under its parent. Samuel's explicit choice:
+    // an overdue subtask does NOT appear in Overdue.
+    const out = sectionTasks(
+      [t("parent"), t("child", { parentId: "parent", due: "2026-08-01" })],
+      TODAY,
+    );
+    expect(ids(out.overdue)).toEqual([]);
+    expect(ids(out.projects)).toEqual(["parent"]);
+  });
+
+  it("keeps a future due date visible, in upcoming", () => {
+    // A due date is a deadline. Hiding it until the day it is already due
+    // means finding out too late -- so only SCHEDULED dates get hidden.
     const out = sectionTasks([t("a", { due: "2026-08-20" })], TODAY);
-    expect(ids(out.scheduled)).toEqual(["a"]);
+    expect(ids(out.upcoming)).toEqual(["a"]);
   });
 
   it("puts an undated task with a project in projects", () => {
@@ -75,50 +98,45 @@ describe("sectionTasks", () => {
     expect(ids(out.overdue)).toEqual(["old", "new"]);
   });
 
-  it("sorts scheduled soonest first", () => {
+  it("sorts upcoming soonest first", () => {
     const out = sectionTasks(
-      [t("far", { scheduled: "2026-09-01" }), t("near", { scheduled: "2026-08-12" })],
+      [t("far", { due: "2026-09-01" }), t("near", { due: "2026-08-12" })],
       TODAY,
     );
-    expect(ids(out.scheduled)).toEqual(["near", "far"]);
+    expect(ids(out.upcoming)).toEqual(["near", "far"]);
   });
 
-  it("places each task in exactly one section", () => {
+  it("places each task in AT MOST one section, and hides future-scheduled", () => {
     const tasks = [
-      t("a", { due: "2026-08-01" }), // overdue
-      t("b", { due: TODAY }),         // dueToday
-      t("c", { scheduled: TODAY }),   // scheduledToday
-      t("d", { scheduled: "2026-09-01" }), // scheduled
-      t("e"),                         // projects
+      t("a", { due: "2026-08-01" }),         // overdue
+      t("b", { due: TODAY }),                 // dueToday
+      t("c", { scheduled: TODAY }),           // scheduledToday
+      t("d", { due: "2026-09-01" }),          // upcoming
+      t("e"),                                 // projects
+      t("f", { scheduled: "2026-09-01" }),    // HIDDEN -- belongs nowhere
+      t("g", { parentId: "e" }),              // HIDDEN -- renders under its parent
     ];
     const out = sectionTasks(tasks, TODAY);
 
-    // Count how many times each task id appears across all sections.
-    // Catches both duplication and dropping.
-    const taskIdCounts = {};
-    const taskToSection = {};
-    for (const [sectionName, section] of Object.entries(out)) {
+    // Count appearances across all sections. Catches duplication AND
+    // dropping, which a plain length check would let cancel each other out.
+    const counts = {};
+    const where = {};
+    for (const [name, section] of Object.entries(out)) {
       for (const task of section) {
-        taskIdCounts[task.id] = (taskIdCounts[task.id] || 0) + 1;
-        taskToSection[task.id] = sectionName;
+        counts[task.id] = (counts[task.id] || 0) + 1;
+        where[task.id] = name;
       }
     }
 
-    // Every input task must appear exactly once.
-    for (const task of tasks) {
-      expect(taskIdCounts[task.id]).toBe(1);
-    }
+    for (const id of ["a", "b", "c", "d", "e"]) expect(counts[id]).toBe(1);
+    expect(counts["f"]).toBeUndefined();
+    expect(counts["g"]).toBeUndefined();
 
-    // Assert each task lands in the correct section.
-    expect(taskToSection["a"]).toBe("overdue");
-    expect(taskToSection["b"]).toBe("dueToday");
-    expect(taskToSection["c"]).toBe("scheduledToday");
-    expect(taskToSection["d"]).toBe("scheduled");
-    expect(taskToSection["e"]).toBe("projects");
-
-    // Total count verification (redundant but harmless).
-    const total = out.overdue.length + out.dueToday.length + out.scheduledToday.length
-      + out.scheduled.length + out.projects.length;
-    expect(total).toBe(5);
+    expect(where["a"]).toBe("overdue");
+    expect(where["b"]).toBe("dueToday");
+    expect(where["c"]).toBe("scheduledToday");
+    expect(where["d"]).toBe("upcoming");
+    expect(where["e"]).toBe("projects");
   });
 });
