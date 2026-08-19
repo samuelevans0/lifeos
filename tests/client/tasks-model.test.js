@@ -377,3 +377,98 @@ describe("a repeating task needs an anchor date (review fix: block, don't silent
     expect(row.body.scheduled).toBeNull();
   });
 });
+
+describe("subtasks", () => {
+  it("rejects a subtask of a subtask -- nesting is one level", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "P" });
+    const child = await model.add({ title: "C", parentId: parent });
+    await expect(model.add({ title: "G", parentId: child })).rejects.toThrow(/one level/i);
+  });
+
+  it("rejects a subtask of a task that does not exist", async () => {
+    const { model } = await freshModel();
+    await expect(model.add({ title: "C", parentId: "nope" })).rejects.toThrow(/not found/i);
+  });
+
+  it("strips a repeat rule from a subtask -- the parent's rollover owns it", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "P" });
+    const child = await model.add({
+      title: "C",
+      parentId: parent,
+      due: "2026-08-20",
+      repeat: { kind: "days", n: 1, anchor: "date" },
+    });
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === child).repeat).toBeNull();
+  });
+
+  it("completing a parent closes out its open children", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "P" });
+    const a = await model.add({ title: "A", parentId: parent });
+    const b = await model.add({ title: "B", parentId: parent });
+
+    await model.complete(parent, TODAY);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === a).completedAt).toBeTruthy();
+    expect(rows.find((r) => r.id === b).completedAt).toBeTruthy();
+  });
+
+  it("un-completing a parent does NOT reopen its children", async () => {
+    // A child finished on its own merits must survive someone reversing an
+    // accidental tick on the parent. Cascading down but never up is the rule.
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "P" });
+    const child = await model.add({ title: "C", parentId: parent });
+
+    await model.complete(parent, TODAY);
+    await model.uncomplete(parent);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === parent).completedAt).toBeFalsy();
+    expect(rows.find((r) => r.id === child).completedAt).toBeTruthy();
+  });
+
+  it("completing the last child does NOT complete the parent", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "P" });
+    const child = await model.add({ title: "C", parentId: parent });
+
+    await model.complete(child, TODAY);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === parent).completedAt).toBeFalsy();
+  });
+
+  it("resets subtasks to unchecked when a repeating parent rolls over", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({
+      title: "Newsletter",
+      due: TODAY,
+      repeat: { kind: "days", n: 1, anchor: "date" },
+    });
+    const child = await model.add({ title: "Write", parentId: parent });
+    await model.complete(child, TODAY);
+
+    await model.complete(parent, TODAY);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === parent).completedAt).toBeFalsy(); // rolled forward
+    expect(rows.find((r) => r.id === child).completedAt).toBeFalsy();  // reset
+  });
+
+  it("subtasksOf returns only that parent's children, in manual order", async () => {
+    const { model } = await freshModel();
+    const p1 = await model.add({ title: "P1" });
+    const p2 = await model.add({ title: "P2" });
+    const second = await model.add({ title: "second", parentId: p1, order: 1 });
+    const first = await model.add({ title: "first", parentId: p1, order: 0 });
+    await model.add({ title: "other", parentId: p2, order: 0 });
+
+    const kids = await model.subtasksOf(p1);
+    expect(kids.map((k) => k.id)).toEqual([first, second]);
+  });
+});

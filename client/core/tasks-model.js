@@ -85,10 +85,16 @@ function assertRepeatHasAnchorDate(repeat, due, scheduled) {
 // folded into the model closure) so the brief's reference implementation
 // and this file's actual implementation are checkable against each other
 // line for line.
+// Returns "completed" or "rescheduled". The caller needs to know which,
+// because a parent's subtasks are handled differently in each case: a
+// completed parent closes its children out, a rescheduled one resets them
+// to unchecked for the next occurrence. Previously this returned store.put's
+// value, which told the caller nothing.
 export async function completeTask(store, task, today) {
   const body = task.body;
   if (!body.repeat) {
-    return store.put("task", task.id, { ...body, completedAt: Date.now() });
+    await store.put("task", task.id, { ...body, completedAt: Date.now() });
+    return "completed";
   }
 
   const anchorDate = body.repeat.anchor === "completion" ? today : (body.due || body.scheduled || today);
@@ -96,14 +102,18 @@ export async function completeTask(store, task, today) {
 
   // An unrecognised repeat rule must complete the task, not loop or strand
   // it -- nextOccurrence returns null here, never throws.
-  if (!next) return store.put("task", task.id, { ...body, completedAt: Date.now() });
+  if (!next) {
+    await store.put("task", task.id, { ...body, completedAt: Date.now() });
+    return "completed";
+  }
 
-  return store.put("task", task.id, {
+  await store.put("task", task.id, {
     ...body,
     completedAt: null,
     due: body.due ? next : null,
     scheduled: body.scheduled ? next : null,
   });
+  return "rescheduled";
 }
 
 export function createTasksModel(store) {
@@ -128,8 +138,27 @@ export function createTasksModel(store) {
     },
 
     async add(fields) {
-      assertValidRepeat(fields.repeat);
-      assertRepeatHasAnchorDate(fields.repeat, fields.due, fields.scheduled);
+      const parentId = fields.parentId || null;
+
+      // A subtask never carries its own repeat rule. A repeating PARENT
+      // resets its children to unchecked on rollover, so a child with its
+      // own rule would put two mechanisms in charge of the same checkbox.
+      // Stripped here rather than rejected: the caller asked for a subtask,
+      // and silently honouring the part that makes sense beats an error the
+      // UI would have to explain.
+      const repeat = parentId ? null : (fields.repeat || null);
+
+      if (parentId) {
+        // One level only, enforced in the MODEL rather than just the view,
+        // so no caller -- including a future import or sync path -- can
+        // write a three-deep tree.
+        const parent = (await readTasks()).find((t) => t.id === parentId);
+        if (!parent) throw new Error("parent task not found");
+        if (parent.parentId) throw new Error("subtasks nest one level only");
+      }
+
+      assertValidRepeat(repeat);
+      assertRepeatHasAnchorDate(repeat, fields.due, fields.scheduled);
       const id = crypto.randomUUID();
       await store.put("task", id, {
         title: String(fields.title || "").trim(),
@@ -137,11 +166,22 @@ export function createTasksModel(store) {
         due: fields.due || null,
         scheduled: fields.scheduled || null,
         project: fields.project || null,
-        repeat: fields.repeat || null,
+        parentId,
+        order: fields.order ?? null,
+        repeat,
         completedAt: null,
         createdAt: Date.now(),
       });
       return id;
+    },
+
+    // Sorted by manual order. A subtask's order is only comparable within
+    // its own parent -- two parents' children can both start at 0.
+    async subtasksOf(parentId) {
+      const tasks = await readTasks();
+      return tasks
+        .filter((t) => t.parentId === parentId)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     },
 
     async update(id, fields) {
@@ -158,10 +198,47 @@ export function createTasksModel(store) {
       await store.put("task", id, merged);
     },
 
+    // Completion cascades DOWN, never up, and never un-cascades:
+    //
+    //   - completing a parent closes out its open children, so none are
+    //     left orphaned-open under a task that has left the list;
+    //   - completing the last child does NOT complete the parent, because a
+    //     parent usually has work of its own beyond the steps it lists;
+    //   - un-completing a parent does NOT reopen its children (see
+    //     uncomplete) -- a child finished on its own merits must survive
+    //     someone reversing an accidental tick on the parent.
+    //
+    // A REPEATING parent is the interesting case: it does not complete, it
+    // rolls forward. Its children are reset to unchecked rather than closed,
+    // which is the whole reason to hang a checklist off a repeating task.
     async complete(id, today) {
       const row = await store.get(id);
       if (!row) return;
-      return completeTask(store, row, today);
+
+      const verdict = await completeTask(store, row, today);
+
+      const children = await this.subtasksOf(id);
+      for (const child of children) {
+        if (verdict === "rescheduled") {
+          if (child.completedAt) {
+            const { id: childId, ...body } = child;
+            await store.put("task", childId, { ...body, completedAt: null });
+          }
+        } else if (!child.completedAt) {
+          const { id: childId, ...body } = child;
+          await store.put("task", childId, { ...body, completedAt: Date.now() });
+        }
+      }
+
+      return verdict;
+    },
+
+    // Clears completedAt on this record ONLY. Deliberately does not touch
+    // children -- see the cascade note on complete().
+    async uncomplete(id) {
+      const row = await store.get(id);
+      if (!row) return;
+      await store.put("task", id, { ...row.body, completedAt: null });
     },
 
     async remove(id) {
