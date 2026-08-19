@@ -207,22 +207,20 @@ function buildRow(task, ctx) {
   return row;
 }
 
+// Returns null for an empty section, and every call site skips a null.
+// Four consecutive "Nothing here." blocks stacked above the first real
+// content was the loudest single complaint about this card: chrome for the
+// work you do NOT have was crowding out the work you do.
 function buildSection(heading, tasks, ctx) {
+  if (tasks.length === 0) return null;
+
   const section = document.createElement("div");
   section.className = "tasks-section";
 
   const h = document.createElement("h3");
   h.className = "tasks-section-heading";
-  h.textContent = tasks.length ? `${heading} (${tasks.length})` : heading;
+  h.textContent = heading + " (" + tasks.length + ")";
   section.append(h);
-
-  if (tasks.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "tasks-empty";
-    empty.textContent = "Nothing here.";
-    section.append(empty);
-    return section;
-  }
 
   const list = document.createElement("ul");
   list.className = "tasks-list";
@@ -231,50 +229,131 @@ function buildSection(heading, tasks, ctx) {
   return section;
 }
 
-// Deferred from sort-tasks.js (Task 5): `projects` arrives unsorted -- the
-// module's contract is sectioning, not presentation. Grouped here by
-// project name (unlabeled tasks first, under "No project"), then title
-// within each group, so the block reads as a stable list rather than
-// whatever order the store happened to return.
-function buildProjectsSection(tasks, projectsById, ctx) {
+// Unlike the dated sections, this one ALWAYS renders even when empty: it
+// carries the "+ New project" control, which has to stay reachable when you
+// have no projects yet.
+function buildProjectsSection(tasks, projects, projectsById, ctx) {
   const section = document.createElement("div");
   section.className = "tasks-section";
 
-  const h = document.createElement("h3");
-  h.className = "tasks-section-heading";
-  h.textContent = tasks.length ? `Projects (${tasks.length})` : "Projects";
-  section.append(h);
+  const untagged = tasks.filter((t) => !t.project);
+  const tagged = tasks.filter((t) => t.project);
 
-  if (tasks.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "tasks-empty";
-    empty.textContent = "Nothing here.";
-    section.append(empty);
-    return section;
+  if (tasks.length > 0) {
+    const h = document.createElement("h3");
+    h.className = "tasks-section-heading";
+    h.textContent = "Projects (" + tasks.length + ")";
+    section.append(h);
   }
 
-  const groupName = (task) => (task.project && projectsById.get(task.project)) || "";
-  const sorted = [...tasks].sort((a, b) => {
-    const byGroup = groupName(a).localeCompare(groupName(b));
-    return byGroup !== 0 ? byGroup : a.title.localeCompare(b.title);
-  });
-
-  let currentGroup;
-  let list = null;
-  for (const task of sorted) {
-    const group = groupName(task);
-    if (group !== currentGroup) {
-      currentGroup = group;
-      const groupLabel = document.createElement("div");
-      groupLabel.className = "projects-group-name";
-      groupLabel.textContent = group || "No project";
-      section.append(groupLabel);
-      list = document.createElement("ul");
-      list.className = "tasks-list";
-      section.append(list);
+  // Untagged tasks render as bare rows ABOVE the first project group, with
+  // no heading of their own. They are not a category called "No project" --
+  // they are just tasks that have not been filed anywhere yet.
+  if (untagged.length > 0) {
+    const list = document.createElement("ul");
+    list.className = "tasks-list";
+    list.dataset.projectId = "";
+    for (const task of [...untagged].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
+      list.append(buildRow(task, ctx));
     }
-    list.append(buildRow(task, ctx));
+    section.append(list);
   }
+
+  // Groups render in the projects' own "order" field, not alphabetically, so
+  // the arrangement survives a rename and can later be set by dragging.
+  // Infinity for a missing order keeps never-ordered projects last, where a
+  // 0 default would jump them to the top.
+  const ordered = [...projects].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+  const byProject = new Map();
+  for (const task of tagged) {
+    if (!byProject.has(task.project)) byProject.set(task.project, []);
+    byProject.get(task.project).push(task);
+  }
+
+  for (const project of ordered) {
+    const rows = byProject.get(project.id);
+    if (!rows || rows.length === 0) continue;
+
+    const groupLabel = document.createElement("div");
+    groupLabel.className = "projects-group-name";
+    groupLabel.textContent = project.name; // textContent only -- never innerHTML.
+    section.append(groupLabel);
+
+    const list = document.createElement("ul");
+    list.className = "tasks-list";
+    list.dataset.projectId = project.id;
+    for (const task of rows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
+      list.append(buildRow(task, ctx));
+    }
+    section.append(list);
+  }
+
+  // Orphans: a task whose project id no longer resolves. removeProject
+  // deliberately leaves the stale id on its tasks rather than deleting them,
+  // so without this branch they would disappear from the card entirely while
+  // still existing in the store and syncing.
+  const orphans = tagged.filter((t) => !projectsById.has(t.project));
+  if (orphans.length > 0) {
+    const groupLabel = document.createElement("div");
+    groupLabel.className = "projects-group-name";
+    groupLabel.textContent = "Unknown project";
+    section.append(groupLabel);
+
+    const list = document.createElement("ul");
+    list.className = "tasks-list";
+    for (const task of orphans) list.append(buildRow(task, ctx));
+    section.append(list);
+  }
+
+  // Sits after the last group. No window.prompt anywhere in this app: it is
+  // a blocking browser dialog that cannot be styled and looks nothing like
+  // the rest of the UI. The button swaps itself for an inline form instead,
+  // the same shape the rename and add forms already use.
+  const newProject = document.createElement("button");
+  newProject.type = "button";
+  newProject.className = "tasks-new-project";
+  newProject.textContent = "+ New project";
+  newProject.addEventListener("click", () => {
+    const form = document.createElement("form");
+    form.className = "tasks-new-project-form";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "tasks-add-input";
+    input.placeholder = "Project name";
+    input.maxLength = 80;
+    input.required = true;
+    input.setAttribute("aria-label", "New project name");
+
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "tasks-add-submit";
+    save.textContent = "Add";
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "tasks-add-cancel";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => form.replaceWith(newProject));
+
+    form.append(input, save, cancel);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const name = input.value.trim();
+      if (!name) return;
+      save.disabled = true;
+      try {
+        await ctx.model.addProject(name);
+        await ctx.refresh();
+      } finally {
+        save.disabled = false;
+      }
+    });
+
+    newProject.replaceWith(form);
+    input.focus();
+  });
+  section.append(newProject);
 
   return section;
 }
@@ -297,17 +376,28 @@ export async function mountTasks(el, model) {
 
     const baseCtx = { model, today, projectsById, refresh };
 
-    body.append(buildSection("Overdue", sections.overdue, { ...baseCtx, sectionKey: "overdue" }));
-    body.append(buildSection("Due today", sections.dueToday, { ...baseCtx, sectionKey: "dueToday" }));
-
     // scheduledToday: sorted by title in the view (deferred here from
     // Task 5, per the brief -- sectionTasks's contract is sectioning only).
     const scheduledTodaySorted = [...sections.scheduledToday].sort((a, b) => a.title.localeCompare(b.title));
-    body.append(buildSection("Scheduled today", scheduledTodaySorted, { ...baseCtx, sectionKey: "scheduledToday" }));
 
-    body.append(buildSection("Upcoming", sections.upcoming, { ...baseCtx, sectionKey: "upcoming" }));
+    for (const [heading, list, key] of [
+      ["Overdue", sections.overdue, "overdue"],
+      ["Due today", sections.dueToday, "dueToday"],
+      ["Scheduled today", scheduledTodaySorted, "scheduledToday"],
+      ["Upcoming", sections.upcoming, "upcoming"],
+    ]) {
+      // buildSection returns null for an empty list. Skipping the null is
+      // what removes the stacked "Nothing here." blocks.
+      const node = buildSection(heading, list, { ...baseCtx, sectionKey: key });
+      if (node) body.append(node);
+    }
 
-    body.append(buildProjectsSection(sections.projects, projectsById, { ...baseCtx, sectionKey: "projects" }));
+    body.append(
+      buildProjectsSection(sections.projects, projects, projectsById, {
+        ...baseCtx,
+        sectionKey: "projects",
+      }),
+    );
   }
 
   const addSection = buildAddSection(model, refresh);

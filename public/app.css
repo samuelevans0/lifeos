@@ -668,11 +668,32 @@ body {
 
 .tasks-list { list-style: none; display: grid; gap: 0.6rem; }
 
-.tasks-empty {
-  font-family: var(--mono);
-  font-size: 0.72rem;
+/* "+ New project" sits after the last project group, and swaps itself for
+   an inline form when clicked. Deliberately quieter than a submit button --
+   it is an occasional action sitting at the bottom of a list you scroll
+   past constantly, so it reads as a dashed affordance rather than a call to
+   action competing with the task rows above it. */
+.tasks-new-project {
+  width: 100%;
+  background: transparent;
+  border: 1px dashed var(--line);
+  border-radius: 0.35rem;
   color: var(--dim);
-  padding: 0.15rem 0;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.5rem;
+  margin-top: 0.75rem;
+}
+.tasks-new-project:hover { border-color: var(--accent); color: var(--ink); }
+
+.tasks-new-project-form {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
 }
 
 .tasks-error {
