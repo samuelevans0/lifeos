@@ -22,6 +22,7 @@
 //     three days after you last did). Swapping them produces a task that
 //     either drifts forward every late completion, or one that never moves.
 import { sectionTasks } from "./sort-tasks.js";
+import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
 import { nextOccurrence } from "./repeat.js";
 
 function toRecord(row) {
@@ -114,6 +115,14 @@ export async function completeTask(store, task, today) {
     scheduled: body.scheduled ? next : null,
   });
   return "rescheduled";
+}
+
+// Two tasks' order values are only comparable within one sibling group:
+// same project AND same parent. A subtask of A and a subtask of B can both
+// legitimately sit at order 0, and that means nothing across the two.
+function sameGroup(a, b) {
+  return (a.project ?? null) === (b.project ?? null)
+      && (a.parentId ?? null) === (b.parentId ?? null);
 }
 
 export function createTasksModel(store) {
@@ -267,6 +276,92 @@ export function createTasksModel(store) {
     // Projects are labels, not containers (spec §2.5): a task's existence
     // never depends on the label existing. The view treats an id that no
     // longer resolves to any project the same as "no project."
+    // Persists a manual position as a fraction between the row's new
+    // neighbours -- ONE record written per drag. See client/core/order.js
+    // for why a renumber would be wrong on a synced, local-first app.
+    async reorder(id, beforeId, afterId) {
+      const tasks = await readTasks();
+      const moved = tasks.find((t) => t.id === id);
+      if (!moved) return;
+
+      const orderOf = (list, otherId) =>
+        otherId === null || otherId === undefined
+          ? null
+          : (list.find((t) => t.id === otherId)?.order ?? null);
+
+      let next;
+      try {
+        next = orderBetween(orderOf(tasks, beforeId), orderOf(tasks, afterId));
+      } catch (err) {
+        if (!(err instanceof OrderPrecisionError)) throw err;
+
+        // Gap exhausted. Respread THIS sibling group only, then retry once.
+        // Roughly 30 consecutive drops into the same gap are needed to get
+        // here, so this is a correctness backstop rather than a hot path.
+        const siblings = tasks.filter((t) => sameGroup(t, moved));
+        for (const { id: sid, order } of renormalize(siblings)) {
+          const row = tasks.find((t) => t.id === sid);
+          const { id: _drop, ...body } = row;
+          await store.put("task", sid, { ...body, order });
+        }
+
+        const fresh = await readTasks();
+        next = orderBetween(orderOf(fresh, beforeId), orderOf(fresh, afterId));
+      }
+
+      const { id: _drop, ...body } = moved;
+      await store.put("task", id, { ...body, order: next });
+    },
+
+    // Dragging a task onto a project group is how assignment happens -- the
+    // add form no longer has a project field at all. Lands at the end of the
+    // target group.
+    async moveToProject(taskId, projectId) {
+      const tasks = await readTasks();
+      const moved = tasks.find((t) => t.id === taskId);
+      if (!moved) return;
+      // A subtask belongs to its parent, not to a project directly.
+      if (moved.parentId) return;
+
+      const target = projectId || null;
+      const siblings = tasks.filter(
+        (t) => t.id !== taskId && !t.parentId && (t.project ?? null) === target,
+      );
+      const last = siblings.reduce((max, t) => Math.max(max, t.order ?? 0), -1);
+
+      const { id: _drop, ...body } = moved;
+      await store.put("task", taskId, { ...body, project: target, order: last + 1 });
+    },
+
+    // Same fractional scheme as reorder, over the project records.
+    async reorderProject(id, beforeId, afterId) {
+      const projects = await readProjects();
+      const moved = projects.find((p) => p.id === id);
+      if (!moved) return;
+
+      const orderOf = (list, otherId) =>
+        otherId === null || otherId === undefined
+          ? null
+          : (list.find((p) => p.id === otherId)?.order ?? null);
+
+      let next;
+      try {
+        next = orderBetween(orderOf(projects, beforeId), orderOf(projects, afterId));
+      } catch (err) {
+        if (!(err instanceof OrderPrecisionError)) throw err;
+        for (const { id: pid, order } of renormalize(projects)) {
+          const row = projects.find((p) => p.id === pid);
+          const { id: _drop, ...body } = row;
+          await store.put("project", pid, { ...body, order });
+        }
+        const fresh = await readProjects();
+        next = orderBetween(orderOf(fresh, beforeId), orderOf(fresh, afterId));
+      }
+
+      const { id: _drop, ...body } = moved;
+      await store.put("project", id, { ...body, order: next });
+    },
+
     async removeProject(id) {
       await store.remove(id);
     },

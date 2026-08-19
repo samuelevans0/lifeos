@@ -1,4 +1,5 @@
 import { buildTaskForm, currentToday } from "./task-form.js";
+import { makeSortable } from "./dnd.js";
 
 // ---------------------------------------------------------------------------
 // View. No business logic: every decision here reads a field the model
@@ -205,9 +206,90 @@ function buildRow(task, ctx) {
       await refresh();
     });
 
+    // Only on top-level rows: nesting is one level, enforced in the model
+    // too, so a subtask never offers to grow children of its own.
+    if (!task.parentId) {
+      addItem("Add subtask", () => {
+        const form = document.createElement("form");
+        form.className = "subtask-add-form";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "tasks-add-input";
+        input.placeholder = "Subtask title";
+        input.maxLength = 200;
+        input.required = true;
+        input.setAttribute("aria-label", `Add a subtask to ${task.title}`);
+
+        const save = document.createElement("button");
+        save.type = "submit";
+        save.className = "tasks-add-submit";
+        save.textContent = "Add";
+
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "tasks-add-cancel";
+        cancel.textContent = "Cancel";
+        cancel.addEventListener("click", () => form.remove());
+
+        form.append(input, save, cancel);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const title = input.value.trim();
+          if (!title) return;
+          save.disabled = true;
+          try {
+            // Title only. Dates and notes are set afterwards through Edit,
+            // which already works because a subtask is a normal task record.
+            const siblings = ctx.subtasksByParent.get(task.id) || [];
+            const last = siblings.reduce((max, c) => Math.max(max, c.order ?? 0), -1);
+            await model.add({ title, parentId: task.id, order: last + 1 });
+            await refresh();
+          } finally {
+            save.disabled = false;
+          }
+        });
+
+        row.append(form);
+        input.focus();
+      });
+    }
+
     menuWrap.append(menuButton, menu);
 
     row.append(checkbox, info, menuWrap);
+
+    // Children render nested under their parent, wherever the parent
+    // renders. They deliberately appear NOWHERE else: sectionTasks excludes
+    // anything with a parentId, so an overdue subtask does not surface in
+    // Overdue. That is the owner's explicit choice.
+    const children = ctx.subtasksByParent.get(task.id) || [];
+    if (children.length > 0) {
+      const done = children.filter((c) => c.completedAt).length;
+
+      const count = document.createElement("span");
+      count.className = "subtask-count";
+      count.textContent = `${done}/${children.length}`;
+      meta.append(count);
+      if (!info.contains(meta)) info.append(meta);
+
+      const list = document.createElement("ul");
+      list.className = "subtask-list";
+      list.dataset.parentId = task.id;
+      for (const child of children) list.append(buildRow(child, ctx));
+
+      // Group is scoped per parent, so a subtask cannot be dragged out of
+      // its own parent into another task's checklist or into a project.
+      makeSortable(list, {
+        group: `subtasks:${task.id}`,
+        onReorder: async (movedId, beforeId, afterId) => {
+          await model.reorder(movedId, beforeId, afterId);
+          await refresh();
+        },
+      });
+
+      row.append(list);
+    }
   }
 
   renderContent();
@@ -263,6 +345,19 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
     for (const task of [...untagged].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
       list.append(buildRow(task, ctx));
     }
+    // Also the drop target for un-filing: dragging a task out of a project
+    // and onto this list clears its project.
+    makeSortable(list, {
+      group: "tasks",
+      onReorder: async (movedId, beforeId, afterId) => {
+        await ctx.model.reorder(movedId, beforeId, afterId);
+        await ctx.refresh();
+      },
+      onDropInto: async (movedId) => {
+        await ctx.model.moveToProject(movedId, null);
+        await ctx.refresh();
+      },
+    });
     section.append(list);
   }
 
@@ -277,14 +372,23 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
     byProject.get(task.project).push(task);
   }
 
+  // Each group is one wrapper element so the GROUPS can be dragged among
+  // themselves, not just the rows inside them.
+  const groups = document.createElement("div");
+  groups.className = "project-groups";
+
   for (const project of ordered) {
     const rows = byProject.get(project.id);
     if (!rows || rows.length === 0) continue;
 
+    const group = document.createElement("div");
+    group.className = "project-group";
+    group.dataset.id = project.id;
+
     const groupLabel = document.createElement("div");
     groupLabel.className = "projects-group-name";
     groupLabel.textContent = project.name; // textContent only -- never innerHTML.
-    section.append(groupLabel);
+    group.append(groupLabel);
 
     const list = document.createElement("ul");
     list.className = "tasks-list";
@@ -292,8 +396,34 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
     for (const task of rows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
       list.append(buildRow(task, ctx));
     }
-    section.append(list);
+    group.append(list);
+
+    // Rows reorder within this project, and a row dragged in from another
+    // group is reassigned to it.
+    makeSortable(list, {
+      group: "tasks",
+      onReorder: async (movedId, beforeId, afterId) => {
+        await ctx.model.reorder(movedId, beforeId, afterId);
+        await ctx.refresh();
+      },
+      onDropInto: async (movedId, projectId) => {
+        await ctx.model.moveToProject(movedId, projectId);
+        await ctx.refresh();
+      },
+    });
+
+    groups.append(group);
   }
+
+  makeSortable(groups, {
+    group: "projects",
+    onReorder: async (movedId, beforeId, afterId) => {
+      await ctx.model.reorderProject(movedId, beforeId, afterId);
+      await ctx.refresh();
+    },
+  });
+
+  section.append(groups);
 
   // Orphans: a task whose project id no longer resolves. removeProject
   // deliberately leaves the stale id on its tasks rather than deleting them,
@@ -376,12 +506,29 @@ export async function mountTasks(el, model) {
 
   async function refresh() {
     const today = currentToday();
-    const [sections, projects] = await Promise.all([model.sections(today), model.projects()]);
+    const [sections, projects, allTasks] = await Promise.all([
+      model.sections(today),
+      model.projects(),
+      model.load(),
+    ]);
     const projectsById = new Map(projects.map((p) => [p.id, p.name]));
 
     body.textContent = "";
 
-    const baseCtx = { model, today, projectsById, refresh };
+    // Built once per render rather than each row querying the store: the
+    // rows are rendered synchronously and a per-row async lookup would make
+    // every parent paint before its children exist.
+    const subtasksByParent = new Map();
+    for (const t of allTasks) {
+      if (!t.parentId || t.completedAt) continue;
+      if (!subtasksByParent.has(t.parentId)) subtasksByParent.set(t.parentId, []);
+      subtasksByParent.get(t.parentId).push(t);
+    }
+    for (const list of subtasksByParent.values()) {
+      list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    }
+
+    const baseCtx = { model, today, projectsById, refresh, subtasksByParent };
 
     // scheduledToday: sorted by title in the view (deferred here from
     // Task 5, per the brief -- sectionTasks's contract is sectioning only).

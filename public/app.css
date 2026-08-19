@@ -701,6 +701,38 @@ body {
 
 .tasks-list { list-style: none; display: grid; gap: 0.6rem; }
 
+.project-groups { display: grid; gap: 0.1rem; }
+.project-group { cursor: grab; }
+.project-group:active { cursor: grabbing; }
+.task-row.dragging, .project-group.dragging { opacity: 0.4; }
+[data-dnd-group] > .task-row { cursor: grab; }
+[data-dnd-group] > .task-row:active { cursor: grabbing; }
+
+/* Subtasks, nested under their parent row. The left rule is what carries
+   the hierarchy -- indentation alone reads as an accident at this row
+   height. */
+.subtask-list {
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.45rem 0 0.1rem 1.6rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--line);
+}
+
+.subtask-count {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  color: var(--dim);
+}
+
+.subtask-add-form {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.4rem;
+  margin: 0.45rem 0 0.1rem 1.6rem;
+}
+
 /* "+ New project" sits after the last project group, and swaps itself for
    an inline form when clicked. Deliberately quieter than a submit button --
    it is an occasional action sitting at the bottom of a list you scroll

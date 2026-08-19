@@ -472,3 +472,95 @@ describe("subtasks", () => {
     expect(kids.map((k) => k.id)).toEqual([first, second]);
   });
 });
+
+describe("manual ordering", () => {
+  it("places a reordered task between its new neighbours", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ title: "A", order: 0 });
+    const b = await model.add({ title: "B", order: 1 });
+    const c = await model.add({ title: "C", order: 2 });
+
+    await model.reorder(c, a, b); // drop C between A and B
+
+    const rows = await model.load();
+    const orderOf = (id) => rows.find((r) => r.id === id).order;
+    expect(orderOf(c)).toBeGreaterThan(orderOf(a));
+    expect(orderOf(c)).toBeLessThan(orderOf(b));
+  });
+
+  it("writes exactly ONE record per reorder", async () => {
+    // The whole point of fractional ordering: a renumber would touch every
+    // sibling and, on two devices offline, produce a merge LWW cannot
+    // resolve.
+    const { model, store } = await freshModel();
+    const a = await model.add({ title: "A", order: 0 });
+    const b = await model.add({ title: "B", order: 1 });
+    const c = await model.add({ title: "C", order: 2 });
+
+    // Compared by BODY, not updated_at: three writes inside one millisecond
+    // share a timestamp, so a timestamp check reports "nothing moved" even
+    // when everything did.
+    const snap = (rows) => new Map(rows.map((r) => [r.id, JSON.stringify(r.body)]));
+    const before = snap(await store.list("task"));
+    await model.reorder(c, a, b);
+    const after = snap(await store.list("task"));
+
+    const changed = [...after].filter(([id, body]) => before.get(id) !== body).map(([id]) => id);
+    expect(changed).toEqual([c]);
+  });
+
+  it("renormalizes only the moved task's own sibling group", async () => {
+    const { model, store } = await freshModel();
+    const p1 = await model.addProject("One");
+    const p2 = await model.addProject("Two");
+    const a = await model.add({ title: "A", project: p1, order: 1 });
+    const b = await model.add({ title: "B", project: p1, order: 1 + 1e-12 });
+    const other = await model.add({ title: "C", project: p2, order: 1 });
+
+    // The gap between A and B is unusable, forcing the renormalize path.
+    await model.reorder(b, a, null);
+
+    const rows = await model.load();
+    // The other project's task must be untouched by p1's respread.
+    expect(rows.find((r) => r.id === other).order).toBe(1);
+  });
+
+  it("moveToProject files a task at the end of the target group", async () => {
+    const { model } = await freshModel();
+    const p = await model.addProject("Home");
+    await model.add({ title: "existing", project: p, order: 5 });
+    const moved = await model.add({ title: "moved" });
+
+    await model.moveToProject(moved, p);
+
+    const rows = await model.load();
+    const row = rows.find((r) => r.id === moved);
+    expect(row.project).toBe(p);
+    expect(row.order).toBe(6);
+  });
+
+  it("moveToProject with null un-files a task", async () => {
+    const { model } = await freshModel();
+    const p = await model.addProject("Home");
+    const t = await model.add({ title: "T", project: p });
+
+    await model.moveToProject(t, null);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === t).project).toBeNull();
+  });
+
+  it("refuses to file a SUBTASK into a project", async () => {
+    // A subtask belongs to its parent. Letting it carry a project too would
+    // put it in two places in the tree at once.
+    const { model } = await freshModel();
+    const p = await model.addProject("Home");
+    const parent = await model.add({ title: "P" });
+    const child = await model.add({ title: "C", parentId: parent });
+
+    await model.moveToProject(child, p);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === child).project).toBeNull();
+  });
+});

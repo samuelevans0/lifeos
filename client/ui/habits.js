@@ -1,4 +1,5 @@
 import { currentToday } from "../core/habits-model.js";
+import { makeSortable } from "./dnd.js";
 
 // ---------------------------------------------------------------------------
 // View. No business logic: every decision here reads a field mountHabits was
@@ -286,29 +287,6 @@ function buildRow(habit, model, refresh) {
 
   row.append(control, info, menuWrap);
 
-  // Drag to reorder: HTML5 DnD, wired entirely with addEventListener (no
-  // inline handler attributes). Dropping computes the full target order
-  // from the list's current DOM order and persists it via model.reorder.
-  row.addEventListener("dragstart", (event) => {
-    event.dataTransfer.setData("text/plain", habit.id);
-    event.dataTransfer.effectAllowed = "move";
-    row.classList.add("dragging");
-  });
-  row.addEventListener("dragend", () => row.classList.remove("dragging"));
-  row.addEventListener("dragover", (event) => event.preventDefault());
-  row.addEventListener("drop", async (event) => {
-    event.preventDefault();
-    const draggedId = event.dataTransfer.getData("text/plain");
-    if (!draggedId || draggedId === habit.id || !row.parentElement) return;
-    const ids = Array.from(row.parentElement.children).map((li) => li.dataset.id);
-    const from = ids.indexOf(draggedId);
-    const to = ids.indexOf(habit.id);
-    if (from === -1 || to === -1) return;
-    ids.splice(to, 0, ids.splice(from, 1)[0]);
-    await model.reorder(ids);
-    await refresh();
-  });
-
   return row;
 }
 
@@ -454,6 +432,18 @@ export async function mountHabits(el, model) {
       list.append(empty);
     } else {
       for (const habit of state.habits) list.append(buildRow(habit, model, refresh));
+
+      // Wired on the CONTAINER, once, rather than on every row -- the same
+      // shared module the Tasks card uses (client/ui/dnd.js). Nothing here
+      // works on a phone: HTML5 drag has no touch equivalent, and the
+      // pointer-events rewrite that fixes it is deferred.
+      makeSortable(list, {
+        group: "habits",
+        onReorder: async (movedId, beforeId, afterId) => {
+          await model.reorder(movedId, beforeId, afterId);
+          await refresh();
+        },
+      });
     }
   }
 

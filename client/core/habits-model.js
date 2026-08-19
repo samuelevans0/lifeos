@@ -22,6 +22,7 @@
 // streak number, the checkbox) while the grid alone painted that day
 // amber, three parts of one card disagreeing about the same day.
 import { computeStreaks, isComplete, isPaused } from "./streak.js";
+import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
 import { addDays, compare, todayCivil } from "./civil.js";
 
 const GRID_DAYS = 30;
@@ -185,15 +186,37 @@ export function createHabitsModel(store) {
       return id;
     },
 
-    async reorder(ids) {
+    // Was: take the whole list in its new order and renumber every row that
+    // moved. That wrote N records per drag and, on two devices reordering
+    // offline, produced interleavings last-write-wins could not merge.
+    // Now the same fractional scheme the Tasks card uses -- one record per
+    // drag (client/core/order.js).
+    async reorder(id, beforeId, afterId) {
       const { habits } = await readAll();
-      const byId = new Map(habits.map((h) => [h.id, h]));
-      for (let index = 0; index < ids.length; index++) {
-        const habit = byId.get(ids[index]);
-        if (!habit || habit.order === index) continue;
-        const { id, ...body } = habit;
-        await store.put("habit", id, { ...body, order: index });
+      const moved = habits.find((h) => h.id === id);
+      if (!moved) return;
+
+      const orderOf = (list, otherId) =>
+        otherId === null || otherId === undefined
+          ? null
+          : (list.find((h) => h.id === otherId)?.order ?? null);
+
+      let next;
+      try {
+        next = orderBetween(orderOf(habits, beforeId), orderOf(habits, afterId));
+      } catch (err) {
+        if (!(err instanceof OrderPrecisionError)) throw err;
+        for (const { id: hid, order } of renormalize(habits)) {
+          const row = habits.find((h) => h.id === hid);
+          const { id: _drop, ...body } = row;
+          await store.put("habit", hid, { ...body, order });
+        }
+        const { habits: fresh } = await readAll();
+        next = orderBetween(orderOf(fresh, beforeId), orderOf(fresh, afterId));
       }
+
+      const { id: _drop, ...body } = moved;
+      await store.put("habit", id, { ...body, order: next });
     },
 
     async pause(id, reason, from, to = null) {
