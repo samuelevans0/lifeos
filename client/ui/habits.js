@@ -175,68 +175,116 @@ function buildRow(habit, model, refresh) {
   // no in-app remedy.
   //
   // It shipped with no confirmation, defended by analogy to tasks.js's
-  // Delete button. That analogy was wrong, and this round corrects it:
-  // Delete removes one scoped row from one list, while Archive changes what
-  // the app's headline number MEANS from that day forward -- and this
-  // button sits directly beneath Edit in a two-button column, one row-height
-  // away from the control the owner reaches for most. So it is two-step:
-  // the first click arms it and relabels it, the second commits. That
-  // follows the codebase's own confirmation idiom (backup.js's import is
-  // "Review import" then a separate "Confirm import") without a
-  // window.confirm, which nothing in this app uses.
-  const actions = document.createElement("div");
-  actions.className = "habit-actions";
+  // Delete button. That analogy was wrong: Delete removes one scoped row,
+  // while Archive changes what the app's headline number MEANS from that day
+  // forward. So it is two-step -- the first click arms and relabels, the
+  // second commits -- following the codebase's own idiom (backup.js's
+  // "Review import" then "Confirm import") without a window.confirm, which
+  // nothing in this app uses.
+  //
+  // Both controls now live in one overflow menu rather than a stacked
+  // two-button column. That column was the single biggest contributor to row
+  // height, and at 390px it squeezed this row's badge, streak text and 30-day
+  // grid into a wrapped mess. The two-step survives the move intact: the
+  // Archive item manages its own close, so arming it does NOT dismiss the
+  // menu, and closing the menu by any route disarms it -- the same
+  // "attention elapsed, not a clock elapsed" rule the old blur handler had.
+  const menuWrap = document.createElement("div");
+  menuWrap.className = "row-menu";
 
-  const archiveButton = document.createElement("button");
+  const menuButton = document.createElement("button");
+  menuButton.type = "button";
+  menuButton.className = "row-menu-button";
+  menuButton.textContent = "⋯"; // MIDLINE HORIZONTAL ELLIPSIS
+  menuButton.setAttribute("aria-label", `Actions for ${habit.name}`);
+  menuButton.setAttribute("aria-expanded", "false");
+  menuButton.setAttribute("aria-haspopup", "true");
+
+  const menu = document.createElement("ul");
+  menu.className = "row-menu-items";
+  menu.hidden = true;
 
   let armed = false;
+  const archiveItem = document.createElement("button");
+
   function disarmArchive() {
     if (!armed) return;
     armed = false;
-    archiveButton.textContent = "Archive";
-    archiveButton.classList.remove("habit-action-armed");
-    archiveButton.setAttribute("aria-label", `Archive ${habit.name}`);
+    archiveItem.textContent = "Archive";
+    archiveItem.classList.remove("habit-action-armed");
+    archiveItem.setAttribute("aria-label", `Archive ${habit.name}`);
   }
 
-  const editButton = document.createElement("button");
-  editButton.type = "button";
-  editButton.className = "habit-action";
-  editButton.textContent = "Edit";
-  editButton.setAttribute("aria-label", `Rename ${habit.name}`);
-  editButton.addEventListener("click", () => {
-    // Reaching for the other button is an unambiguous "not that" -- the
-    // misclick this two-step exists for is precisely Edit-then-Archive.
+  function closeMenu() {
+    menu.hidden = true;
+    menuButton.setAttribute("aria-expanded", "false");
     disarmArchive();
+  }
+
+  const editItem = document.createElement("button");
+  editItem.type = "button";
+  editItem.className = "row-menu-item";
+  editItem.textContent = "Edit";
+  editItem.setAttribute("aria-label", `Rename ${habit.name}`);
+  editItem.addEventListener("click", (event) => {
+    event.stopPropagation();
+    // Reaching for the other control is an unambiguous "not that" -- the
+    // misclick this two-step exists for is precisely Edit-then-Archive.
+    closeMenu();
     renderRenameForm();
   });
 
-  archiveButton.type = "button";
-  archiveButton.className = "habit-action";
-  archiveButton.textContent = "Archive";
-  archiveButton.setAttribute("aria-label", `Archive ${habit.name}`);
-  // Arming times out by attention, not by clock: look away (tab out, click
-  // anything else) and it goes back to "Archive". A timer would either be
-  // too short to read or long enough to have been forgotten about.
-  archiveButton.addEventListener("blur", disarmArchive);
-  archiveButton.addEventListener("click", async () => {
+  archiveItem.type = "button";
+  archiveItem.className = "row-menu-item";
+  archiveItem.textContent = "Archive";
+  archiveItem.setAttribute("aria-label", `Archive ${habit.name}`);
+  archiveItem.addEventListener("click", async (event) => {
+    event.stopPropagation();
     if (!armed) {
       armed = true;
-      archiveButton.textContent = "Confirm";
-      archiveButton.classList.add("habit-action-armed");
-      archiveButton.setAttribute("aria-label", `Confirm archiving ${habit.name}`);
-      return;
+      archiveItem.textContent = "Confirm archive";
+      archiveItem.classList.add("habit-action-armed");
+      archiveItem.setAttribute("aria-label", `Confirm archiving ${habit.name}`);
+      return; // deliberately does NOT close -- the second click is the commit
     }
-    archiveButton.disabled = true;
-    // currentToday(), not new Date(): archivedOn is the date the habit stops
-    // being required, and every other civil date in this card comes from the
-    // same one definition (client/core/civil.js via currentToday).
-    await model.archive(habit.id, currentToday());
-    await refresh();
+    archiveItem.disabled = true;
+    try {
+      // currentToday(), not new Date(): archivedOn is the date the habit stops
+      // being required, and every other civil date in this card comes from the
+      // same one definition (client/core/civil.js via currentToday).
+      await model.archive(habit.id, currentToday());
+      await refresh();
+    } finally {
+      archiveItem.disabled = false;
+    }
   });
 
-  actions.append(editButton, archiveButton);
+  for (const item of [editItem, archiveItem]) {
+    const li = document.createElement("li");
+    li.append(item);
+    menu.append(li);
+  }
 
-  row.append(control, info, actions);
+  menuButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = menu.hidden;
+    for (const other of document.querySelectorAll(".row-menu-items")) {
+      if (other !== menu) other.hidden = true;
+    }
+    for (const other of document.querySelectorAll(".row-menu-button")) {
+      if (other !== menuButton) other.setAttribute("aria-expanded", "false");
+    }
+    if (opening) {
+      menu.hidden = false;
+      menuButton.setAttribute("aria-expanded", "true");
+    } else {
+      closeMenu();
+    }
+  });
+
+  menuWrap.append(menuButton, menu);
+
+  row.append(control, info, menuWrap);
 
   // Drag to reorder: HTML5 DnD, wired entirely with addEventListener (no
   // inline handler attributes). Dropping computes the full target order

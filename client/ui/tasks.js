@@ -115,14 +115,61 @@ function buildRow(task, ctx) {
     }
     if (meta.childNodes.length > 0) info.append(meta);
 
-    const actions = document.createElement("div");
-    actions.className = "task-actions";
+    // One overflow control, not a stacked Edit/Delete column. That column
+    // was ~90px of chrome on every row and is what made the list show four
+    // tasks where it should show ten -- the owner's first complaint after
+    // using the app for a day. It also squeezed the habit row at 390px.
+    const menuWrap = document.createElement("div");
+    menuWrap.className = "row-menu";
 
-    const editButton = document.createElement("button");
-    editButton.type = "button";
-    editButton.className = "task-action";
-    editButton.textContent = "Edit";
-    editButton.addEventListener("click", async () => {
+    const menuButton = document.createElement("button");
+    menuButton.type = "button";
+    menuButton.className = "row-menu-button";
+    menuButton.textContent = "⋯"; // MIDLINE HORIZONTAL ELLIPSIS
+    menuButton.setAttribute("aria-label", `Actions for ${task.title}`);
+    menuButton.setAttribute("aria-expanded", "false");
+    menuButton.setAttribute("aria-haspopup", "true");
+
+    const menu = document.createElement("ul");
+    menu.className = "row-menu-items";
+    menu.hidden = true;
+
+    function closeMenu() {
+      menu.hidden = true;
+      menuButton.setAttribute("aria-expanded", "false");
+    }
+
+    function addItem(label, onClick) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "row-menu-item";
+      b.textContent = label;
+      b.addEventListener("click", (event) => {
+        event.stopPropagation();
+        closeMenu();
+        onClick();
+      });
+      li.append(b);
+      menu.append(li);
+    }
+
+    menuButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const opening = menu.hidden;
+      // Close any other row's open menu first: two menus open at once reads
+      // as a rendering bug, and the second click to dismiss is friction.
+      for (const other of document.querySelectorAll(".row-menu-items")) {
+        if (other !== menu) other.hidden = true;
+      }
+      for (const other of document.querySelectorAll(".row-menu-button")) {
+        if (other !== menuButton) other.setAttribute("aria-expanded", "false");
+      }
+      menu.hidden = !opening;
+      menuButton.setAttribute("aria-expanded", String(opening));
+    });
+
+    addItem("Edit", async () => {
       // Re-read the task's current fields via load() rather than reusing
       // the closed-over `task` from the last refresh() -- the row's own
       // in-memory copy could be one edit stale if another change landed
@@ -146,18 +193,14 @@ function buildRow(task, ctx) {
       titleInput.focus();
     });
 
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "task-action";
-    deleteButton.textContent = "Delete";
-    deleteButton.addEventListener("click", async () => {
+    addItem("Delete", async () => {
       await model.remove(task.id);
       await refresh();
     });
 
-    actions.append(editButton, deleteButton);
+    menuWrap.append(menuButton, menu);
 
-    row.append(checkbox, info, actions);
+    row.append(checkbox, info, menuWrap);
   }
 
   renderContent();

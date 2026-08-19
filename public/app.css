@@ -286,26 +286,61 @@ body {
 }
 .habit-row.dragging { opacity: 0.4; }
 
-/* Archive/rename controls (final whole-branch review, item 3) -- same
-   visual language as .task-actions/.task-action so the Habits and Tasks
-   cards read as one app. */
-.habit-actions { display: flex; flex-direction: column; gap: 0.3rem; }
+/* One overflow control per row, replacing the stacked two-button column
+   that both cards used to carry. That column cost ~90px of height on every
+   single row -- the list showed four tasks where it should show ten -- and
+   at 390px it squeezed the habit row's badge, streak text and 30-day grid
+   into a wrapped block. Absolutely positioned so opening a menu never
+   reflows the row beneath it. */
+.row-menu { position: relative; flex: none; }
 
-.habit-action {
-  background: var(--bg);
-  border: 1px solid var(--line);
+.row-menu-button {
+  background: transparent;
+  border: 1px solid transparent;
   color: var(--dim);
+  cursor: pointer;
+  width: 1.75rem;
+  height: 1.75rem;
   border-radius: 0.3rem;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0;
+}
+.row-menu-button:hover { color: var(--ink); border-color: var(--line); }
+.row-menu-button[aria-expanded="true"] { color: var(--ink); border-color: var(--line); }
+.row-menu-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.row-menu-items {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  margin: 0.15rem 0 0;
+  padding: 0.25rem;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  min-width: 8.5rem;
+}
+
+.row-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: var(--ink);
   font-family: var(--mono);
   font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  padding: 0.5rem 0.7rem;
-  min-height: 2.25rem;
-  cursor: pointer;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.25rem;
 }
-.habit-action:hover { border-color: var(--accent); color: var(--ink); }
-.habit-action:disabled { opacity: 0.5; cursor: default; }
+.row-menu-item:hover { background: var(--line); }
+.row-menu-item:disabled { opacity: 0.5; cursor: default; }
 
 /* Archive, armed and waiting for its second click. Amber rather than the
    accent colour, matching .settings-badge's use of --warn for "this state
@@ -689,24 +724,6 @@ body {
 }
 
 .task-repeat-badge { color: var(--accent); border-color: var(--accent); }
-
-.task-actions { display: flex; flex-direction: column; gap: 0.3rem; }
-
-.task-action {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  color: var(--dim);
-  border-radius: 0.3rem;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.5rem 0.7rem;
-  min-height: 2.25rem;
-  min-width: 3.5rem;
-  cursor: pointer;
-}
-.task-action:hover { border-color: var(--accent); color: var(--ink); }
 
 .projects-group-name {
   font-family: var(--mono);
