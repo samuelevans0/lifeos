@@ -33,6 +33,22 @@
   font-display: swap;
 }
 
+/* IBM Plex Sans SemiBold, same provenance/subset as the 400 face above.
+   Static weight, own @font-face -- not folded into a range with the 400
+   file, same reasoning as the comment above: a range on a static file lies
+   about what that one resource contains. The six buttons in this file that
+   ask for font-weight: 600 through var(--sans) (.auth-submit,
+   .habits-rename-submit, .habits-add-submit, .tasks-add-submit,
+   .settings-submit, .settings-danger) now resolve to this genuine
+   SemiBold cut instead of the browser's synthetic bold of the Regular
+   face. */
+@font-face {
+  font-family: "SamuelOS UI";
+  src: url("/fonts/ui-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
 

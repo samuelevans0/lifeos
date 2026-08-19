@@ -255,7 +255,7 @@ function buildDebriefSection(fetchImpl, store, initial) {
   enabledRow.className = "settings-toggle-row";
   const enabledInput = document.createElement("input");
   enabledInput.type = "checkbox";
-  enabledInput.className = "settings-checkbox";
+  enabledInput.className = "settings-checkbox check";
   enabledInput.checked = initial.debriefEnabled;
   const enabledText = document.createElement("span");
   enabledText.textContent = "Send the morning debrief";
