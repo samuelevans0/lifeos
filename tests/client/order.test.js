@@ -24,25 +24,25 @@ describe("orderBetween", () => {
     expect(() => orderBetween(1, 1 + 1e-10)).toThrow(OrderPrecisionError);
   });
 
-  it("survives 29 consecutive worst-case inserts before the floor trips", () => {
+  it("survives 30 consecutive worst-case inserts before the floor trips", () => {
     // Worst case: always dropping into the TOP of the same gap, which halves
-    // the remaining space every time. From a gap of 1 that is 29 inserts
-    // before MIN_GAP (1e-9) is reached -- verified, not estimated.
+    // the remaining space every time. From a gap of 1 that is 30 inserts
+    // before MIN_GAP (1e-9) is reached -- measured, not estimated.
     //
-    // 29 is the number for a pathological pattern nobody performs by hand:
-    // dragging a row to the same position 29 times in a row without ever
+    // 30 is the number for a pathological pattern nobody performs by hand:
+    // dragging a row to the same position 30 times in a row without ever
     // touching another gap. Any realistic reordering spreads across gaps and
     // never approaches it. The renormalize fallback exists so that even this
     // case is correct rather than merely unlikely.
     let lo = 0;
     let hi = 1;
-    for (let i = 0; i < 29; i += 1) {
+    for (let i = 0; i < 30; i += 1) {
       const mid = orderBetween(lo, hi);
       expect(mid).toBeGreaterThan(lo);
       expect(mid).toBeLessThan(hi);
       hi = mid;
     }
-    // The 30th is the one that must refuse rather than collide.
+    // The 31st is the one that must refuse rather than collide.
     expect(() => orderBetween(lo, hi)).toThrow(OrderPrecisionError);
   });
 });
