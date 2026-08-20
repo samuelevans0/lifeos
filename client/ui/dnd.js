@@ -4,8 +4,8 @@
 // implementation at all -- on a phone the row appears to lift (that is the
 // browser's own text-selection drag) and dropping does nothing.
 //
-// Three bugs the first pointer version shipped, all found by a whole-branch
-// review and all fixed here, because each is easy to reintroduce:
+// Bugs earlier versions shipped, all found by using the app rather than by a
+// test, and all easy to reintroduce:
 //
 //   1. NESTED CONTAINERS. tasks.js nests sortables three deep (project-groups
 //      > tasks-list > task-row > subtask-list). A bubble-phase pointerdown on
@@ -24,6 +24,22 @@
 //      live during the gesture, so aborting has to put the row back --
 //      pointercancel is routine on iOS.
 //
+//   4. AN EMPTY LIST HAD NO HIT AREA. A `ul` with no children and no padding
+//      is zero pixels tall, so elementFromPoint over an empty project found
+//      the label beneath it and never the list -- there was no way to drop
+//      the first task into a new project. Containers now carry a placeholder
+//      child (data-dnd-placeholder) that gives an empty list real height;
+//      rowsOf ignores it, and insertions go BEFORE it so a dropped row lands
+//      above the "drop a task here" box rather than under it.
+//
+//   5. THE ROW DID NOT FOLLOW THE FINGER. It stayed in the list and jumped a
+//      slot at a time, which is the snapping that made dragging feel broken
+//      even where it worked. The row is now translated to stay under the
+//      pointer and the rows it displaces slide out of its way (FLIP).
+//      Nothing about the drop logic changed: the DOM still reorders live, and
+//      the transform is re-based against the row's new layout position after
+//      every move, so the row cannot drift out from under the finger.
+//
 // The module never touches the store and never computes an order value. It
 // reports where a row landed; the caller derives the fractional order
 // (client/core/order.js) and persists it.
@@ -34,6 +50,16 @@ const MOVE_THRESHOLD_PX = 4;
 // subtask) rather than "beside it". The outer bands stay reorder, so nesting
 // is deliberate and never happens by accident while shuffling.
 const NEST_BAND = 0.34;
+// How long a displaced row takes to slide to its new place, and how long the
+// dragged row takes to settle into its slot on release. Short enough to keep
+// up with a fast reshuffle, long enough to read as movement.
+const SHIFT_MS = 170;
+const SETTLE_MS = 130;
+// Auto-scroll: how close to a scrollable edge the pointer has to get, and how
+// far it then moves per frame. Without this a phone can only ever drop onto
+// what happened to be on screen when the drag started.
+const EDGE_PX = 64;
+const SCROLL_PX = 12;
 
 // container element -> its handlers. A WeakMap so a re-rendered container is
 // collected rather than leaked.
@@ -49,6 +75,13 @@ export function neighboursInList(ids, movedId) {
 
 function rowsOf(container) {
   return [...container.children].filter((el) => el.dataset && el.dataset.id);
+}
+
+function placeholderOf(container) {
+  for (const el of container.children) {
+    if (el.dataset && el.dataset.dndPlaceholder !== undefined) return el;
+  }
+  return null;
 }
 
 function containerAt(x, y, group) {
@@ -71,6 +104,98 @@ function clearNestTarget() {
   active.nestTarget = null;
 }
 
+// ---------------------------------------------------------------------------
+// Motion
+// ---------------------------------------------------------------------------
+
+// Keep the dragged row under the pointer. The row stays in the document flow,
+// so its layout position changes every time the DOM reorders around it; the
+// translation is therefore recomputed from the live rect rather than
+// accumulated, which is what stops it drifting after a re-parent.
+function follow(x, y) {
+  const { row } = active;
+  const rect = row.getBoundingClientRect(); // includes the current transform
+  const layoutX = rect.left - active.tx;
+  const layoutY = rect.top - active.ty;
+  active.tx = x - active.grabX - layoutX;
+  active.ty = y - active.grabY - layoutY;
+  row.style.transform = `translate3d(${active.tx}px, ${active.ty}px, 0)`;
+}
+
+// FLIP: measure every other row, let `mutate` move things, then animate each
+// row from where it was to where it now is. Web Animations rather than a CSS
+// transition, so nothing competes with the dragged row's own transform and no
+// class has to be cleaned up afterwards.
+function animateShift(mutate) {
+  const nodes = [];
+  for (const container of document.querySelectorAll("[data-dnd-group]")) {
+    for (const el of rowsOf(container)) if (el !== active.row) nodes.push(el);
+  }
+  const before = nodes.map((n) => n.getBoundingClientRect());
+
+  mutate();
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    if (typeof node.animate !== "function") continue;
+    const after = node.getBoundingClientRect();
+    const dx = before[i].left - after.left;
+    const dy = before[i].top - after.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    node.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+      { duration: SHIFT_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+    );
+  }
+}
+
+// The nearest ancestor that can actually scroll. On a phone .card-body is
+// overflow-y: visible and the window scrolls instead, so both are handled.
+function scrollableAncestor(el) {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const overflow = getComputedStyle(node).overflowY;
+    if ((overflow === "auto" || overflow === "scroll")
+      && node.scrollHeight > node.clientHeight + 1) return node;
+  }
+  return null;
+}
+
+// Returns true if anything moved, so the caller knows to re-evaluate the drop
+// position against the new layout.
+function autoScroll(y) {
+  const box = active.scroller;
+  if (box) {
+    const rect = box.getBoundingClientRect();
+    const up = y < rect.top + EDGE_PX && box.scrollTop > 0;
+    const down = y > rect.bottom - EDGE_PX
+      && box.scrollTop < box.scrollHeight - box.clientHeight - 1;
+    if (up || down) {
+      box.scrollTop += up ? -SCROLL_PX : SCROLL_PX;
+      return true;
+    }
+  }
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  if (y < EDGE_PX && window.scrollY > 0) {
+    window.scrollBy(0, -SCROLL_PX);
+    return true;
+  }
+  if (y > window.innerHeight - EDGE_PX && window.scrollY < max - 1) {
+    window.scrollBy(0, SCROLL_PX);
+    return true;
+  }
+  return false;
+}
+
+function frame() {
+  if (!active || !active.started) return;
+  if (autoScroll(active.lastY)) updateDrag(active.lastX, active.lastY);
+  active.raf = requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------------------
+// Gesture
+// ---------------------------------------------------------------------------
+
 function teardown() {
   document.removeEventListener("pointermove", onPointerMove);
   document.removeEventListener("pointerup", onPointerUp);
@@ -80,9 +205,12 @@ function teardown() {
 
 function stopDrag(commit) {
   if (!active) return;
-  const { row, originContainer, originNextSibling, group, pointerId, started, nestTarget } = active;
+  const {
+    row, originContainer, originNextSibling, pointerId, started, nestTarget, tx, ty,
+  } = active;
 
   clearTimeout(active.timer);
+  if (active.raf) cancelAnimationFrame(active.raf);
   teardown();
   try { row.releasePointerCapture(pointerId); } catch { /* never captured */ }
   clearNestTarget();
@@ -91,6 +219,17 @@ function stopDrag(commit) {
 
   active = null;
   if (!started) return;
+
+  // Settle into the slot rather than teleporting into it. Clearing the
+  // transform outright is the one snap the drag would still have, and it
+  // lands at the moment the gesture ends where it is most visible.
+  row.style.transform = "";
+  if ((tx || ty) && typeof row.animate === "function") {
+    row.animate(
+      [{ transform: `translate3d(${tx}px, ${ty}px, 0)` }, { transform: "none" }],
+      { duration: SETTLE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+    );
+  }
 
   if (!commit) {
     // Put the row back. Rows move in the DOM live, so abandoning a drag
@@ -134,33 +273,40 @@ function blockScroll(event) {
 function beginDrag() {
   if (!active || active.started) return;
   active.started = true;
+
+  const rect = active.row.getBoundingClientRect();
+  // Measured from where the finger actually is, not from pointerdown: a mouse
+  // drag only starts after 4px of movement, and grabbing at the press point
+  // would jerk the row by that much on the first frame.
+  active.grabX = active.lastX - rect.left;
+  active.grabY = active.lastY - rect.top;
+  active.scroller = scrollableAncestor(active.row);
+
+  // Capture BEFORE .dragging lands, because .dragging sets
+  // pointer-events: none and a browser that consults hit-testing when
+  // granting capture would refuse it.
+  try { active.row.setPointerCapture(active.pointerId); } catch { /* not capturable */ }
   active.row.classList.add("dragging");
   document.body.classList.add("dnd-active");
-  try { active.row.setPointerCapture(active.pointerId); } catch { /* not capturable */ }
+
+  follow(active.lastX, active.lastY);
+  active.raf = requestAnimationFrame(frame);
 }
 
-function onPointerMove(event) {
-  if (!active) return;
-
-  if (!active.started) {
-    const moved = Math.hypot(event.clientX - active.startX, event.clientY - active.startY);
-    if (active.pointerType === "touch") {
-      // Movement before the long press elapsed is a scroll, not a drag.
-      if (moved > MOVE_THRESHOLD_PX) { stopDrag(false); return; }
-      return;
-    }
-    if (moved > MOVE_THRESHOLD_PX) beginDrag();
-    if (!active || !active.started) return;
-  }
-
+// Everything that depends on where the pointer is: the row's own position,
+// whether it is hovering a nest target, and which slot it currently occupies.
+// Called from pointermove AND from the auto-scroll frame loop, because
+// holding still at the edge of the screen has to keep working.
+function updateDrag(x, y) {
   const { row, group } = active;
+  follow(x, y);
 
   // Hovering the middle of another row nests into it, if that row's list
   // accepts nesting.
-  const over = rowAt(event.clientX, event.clientY, group);
+  const over = rowAt(x, y, group);
   if (over && over !== row && !row.contains(over)) {
     const box = over.getBoundingClientRect();
-    const ratio = (event.clientY - box.top) / box.height;
+    const ratio = (y - box.top) / box.height;
     const handlers = registry.get(over.parentElement);
     if (handlers && handlers.onNestInto && ratio > NEST_BAND && ratio < 1 - NEST_BAND) {
       if (active.nestTarget !== over) {
@@ -173,7 +319,7 @@ function onPointerMove(event) {
   }
   clearNestTarget();
 
-  const target = containerAt(event.clientX, event.clientY, group);
+  const target = containerAt(x, y, group);
   if (!target || target === row) return;
   if (row.contains(target)) return; // never drop a row inside itself
 
@@ -185,10 +331,37 @@ function onPointerMove(event) {
   for (const candidate of rowsOf(target)) {
     if (candidate === row) continue;
     const box = candidate.getBoundingClientRect();
-    if (event.clientY < box.top + box.height / 2) { reference = candidate; break; }
+    if (y < box.top + box.height / 2) { reference = candidate; break; }
   }
-  if (reference) target.insertBefore(row, reference);
-  else target.append(row);
+  // No reference means the end of the list -- but before the placeholder, so
+  // a row dropped into an empty project lands above its "drop a task here"
+  // box instead of stranded underneath it. insertBefore(row, null) appends.
+  if (!reference) reference = placeholderOf(target);
+  if (reference === row) return;
+  // Already exactly there. Without this the FLIP would re-run every frame.
+  if (row.parentElement === target && row.nextSibling === reference) return;
+
+  animateShift(() => target.insertBefore(row, reference));
+  follow(x, y); // the row's own slot moved too; stay under the finger
+}
+
+function onPointerMove(event) {
+  if (!active) return;
+  active.lastX = event.clientX;
+  active.lastY = event.clientY;
+
+  if (!active.started) {
+    const moved = Math.hypot(event.clientX - active.startX, event.clientY - active.startY);
+    if (active.pointerType === "touch") {
+      // Movement before the long press elapsed is a scroll, not a drag.
+      if (moved > MOVE_THRESHOLD_PX) stopDrag(false);
+      return;
+    }
+    if (moved > MOVE_THRESHOLD_PX) beginDrag();
+    return;
+  }
+
+  updateDrag(event.clientX, event.clientY);
 }
 
 function onPointerUp() { stopDrag(true); }
@@ -222,6 +395,14 @@ export function makeSortable(container, handlers) {
         pointerType: event.pointerType,
         startX: event.clientX,
         startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        grabX: 0,
+        grabY: 0,
+        tx: 0,
+        ty: 0,
+        scroller: null,
+        raf: 0,
         started: false,
         nestTarget: null,
         timer: null,

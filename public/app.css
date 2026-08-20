@@ -695,8 +695,30 @@ body {
 
 .task-title-done { color: var(--dim); text-decoration: line-through; }
 
-/* The heading is now a row: name on the left, delete on the right. */
+/* The heading is now a row: name on the left, its controls on the right. */
 .projects-group-name { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+
+.projects-group-actions { display: flex; align-items: center; gap: 0.15rem; flex: none; }
+
+/* Add a task straight into this project. A bare "+" rather than a labelled
+   button: it repeats on every group, so anything wordier would out-shout the
+   project names themselves. The tap target is padded well past the glyph. */
+.project-add {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0.2rem 0.45rem;
+}
+.project-add:hover { color: var(--accent); border-color: var(--line); }
+
+/* The full add-task form, opened by a project's "+" and mounted directly
+   under its heading so the task appears where you asked for it. */
+.project-add-form { margin-bottom: 0.7rem; }
 
 .project-delete {
   background: transparent;
@@ -713,8 +735,17 @@ body {
 .project-delete:hover { color: var(--ink); border-color: var(--line); }
 
 /* An empty project still renders, so a new one is visible and can receive
-   the first task dragged onto it. */
+   the first task. This is a LIST ITEM inside .tasks-list, not a sibling of
+   it: an empty ul has no height, so as a sibling it left the list with no
+   hit area and dropping into a new project was impossible. The min-height is
+   the drop target, so it has to stay comfortably bigger than a fingertip. */
 .project-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  min-height: 3rem;
   font-family: var(--mono);
   font-size: 0.65rem;
   color: var(--dim);
@@ -723,6 +754,26 @@ body {
   padding: 0.6rem;
   text-align: center;
 }
+
+/* Vanishes with its parent placeholder the moment the project has a task,
+   whether that task was typed here or dragged in. */
+.project-empty-add {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.3rem 0.55rem;
+}
+.project-empty-add:hover { border-color: var(--accent); color: var(--ink); }
+
+/* A list being dragged over reads as armed. */
+[data-dnd-group] .project-empty { transition: border-color 120ms, color 120ms; }
+body.dnd-active .project-empty { border-color: var(--accent); color: var(--ink); }
 
 /* Hovering the middle of a row while dragging nests into it. */
 .nest-target {
@@ -733,15 +784,29 @@ body {
 }
 .project-group { cursor: grab; }
 .project-group:active { cursor: grabbing; }
-/* Drag feedback for the pointer-events implementation. The row is
-   reordered in the DOM live during the gesture, so the only cue needed is
-   which row is in your hand. */
+
+/* The row in your hand. dnd.js translates it to stay under the pointer, so
+   this only has to make it read as lifted off the list and let the pointer
+   see through it.
+
+   pointer-events: none is load-bearing, not decoration: the row now sits
+   under the cursor for the whole gesture, and without this every
+   elementFromPoint hit-test would find the dragged row itself instead of
+   the list underneath it -- nothing would ever be a drop target.
+
+   The old rule faded the row to 0.55 because it stayed in the list and the
+   fade was the only signal. It follows the finger now, so it is opaque. */
 .dragging {
-  opacity: 0.55;
+  position: relative;
+  z-index: 20;
+  pointer-events: none;
+  cursor: grabbing;
+  will-change: transform;
   background: var(--panel);
   outline: 1px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: 3px;
   border-radius: 0.3rem;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
 }
 
 /* While a drag is running, kill text selection and the iOS long-press
@@ -751,6 +816,18 @@ body.dnd-active {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* Permanently on the rows themselves, not just during a drag. body.dnd-active
+   is added when the long press completes at 220ms, which is a race against
+   iOS's own selection/callout gesture on the same press -- and the callout
+   fires pointercancel, which aborts the drag. Losing text selection on a
+   task title costs nothing; losing the drag was the whole feature. */
+.task-row, .habit-row, .project-group {
+  -webkit-touch-callout: none;
+}
+@media (hover: none) {
+  .task-row, .habit-row, .projects-group-name { -webkit-user-select: none; user-select: none; }
 }
 
 [data-dnd-group] > .task-row,

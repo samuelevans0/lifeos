@@ -340,6 +340,38 @@ function buildSection(heading, tasks, ctx) {
   return section;
 }
 
+// Add a task straight into a project, without creating it loose and then
+// dragging it in. Opens the same full form the "Add a task..." box at the top
+// opens -- the only difference is that the project is decided by which "+"
+// you pressed rather than by a field, which is why the form still has no
+// project selector.
+//
+// The form is mounted between the project's heading and its list, so a new
+// task appears where you asked for it. Only one open at a time per group.
+function openProjectTaskForm(project, group, ctx) {
+  const existing = group.querySelector(".project-add-form");
+  if (existing) {
+    existing.querySelector("input, textarea")?.focus();
+    return;
+  }
+
+  let mounted = null;
+  const { form, titleInput } = buildTaskForm({
+    initial: {},
+    submitLabel: "Add",
+    onCancel: () => mounted?.remove(),
+    onDone: async (fields) => {
+      await ctx.model.add({ ...fields, project: project.id });
+      await ctx.refresh();
+    },
+  });
+  mounted = form;
+  form.classList.add("project-add-form");
+
+  group.querySelector(".projects-group-name").after(form);
+  titleInput.focus();
+}
+
 // Unlike the dated sections, this one ALWAYS renders even when empty: it
 // carries the "+ New project" control, which has to stay reachable when you
 // have no projects yet.
@@ -425,6 +457,20 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
     groupName.textContent = project.name; // textContent only -- never innerHTML.
     groupLabel.append(groupName);
 
+    const actions = document.createElement("div");
+    actions.className = "projects-group-actions";
+
+    // Filing by dragging is fine when the task already exists. Starting a
+    // task that belongs to a project should not require creating it loose
+    // at the top of the list and then dragging it down here.
+    const addHere = document.createElement("button");
+    addHere.type = "button";
+    addHere.className = "project-add";
+    addHere.textContent = "+";
+    addHere.setAttribute("aria-label", `Add a task to ${project.name}`);
+    addHere.addEventListener("click", () => openProjectTaskForm(project, group, ctx));
+    actions.append(addHere);
+
     // Two-step, like the habit archive: deleting a project is how an empty
     // one goes away, and a mis-tap should not silently unfile a column of
     // tasks. removeProject leaves the tasks themselves alone -- they fall
@@ -450,7 +496,8 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
       await ctx.model.removeProject(project.id);
       await ctx.refresh();
     });
-    groupLabel.append(del);
+    actions.append(del);
+    groupLabel.append(actions);
     group.append(groupLabel);
 
     const list = document.createElement("ul");
@@ -462,10 +509,30 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
     group.append(list);
 
     if (rows.length === 0) {
-      const empty = document.createElement("p");
+      // INSIDE the list, not after it. An empty `ul` is zero pixels tall, so
+      // while this sat next to the list as a sibling paragraph there was no
+      // hit area for the list at all and a task could never be dropped into
+      // a new project -- the drop zone said "drop a task here" and was not
+      // one. data-dnd-placeholder tells dnd.js to ignore it when reading the
+      // list's rows and to insert dropped rows above it. It disappears on
+      // its own the moment the project has a task, because this whole branch
+      // is skipped on the next render.
+      const empty = document.createElement("li");
       empty.className = "project-empty";
-      empty.textContent = "Drop a task here";
-      group.append(empty);
+      empty.dataset.dndPlaceholder = "";
+
+      const hint = document.createElement("span");
+      hint.textContent = "Drop a task here";
+      empty.append(hint);
+
+      const addFirst = document.createElement("button");
+      addFirst.type = "button";
+      addFirst.className = "project-empty-add";
+      addFirst.textContent = "+ New task";
+      addFirst.addEventListener("click", () => openProjectTaskForm(project, group, ctx));
+      empty.append(addFirst);
+
+      list.append(empty);
     }
 
     // Rows reorder within this project, and a row dragged in from another

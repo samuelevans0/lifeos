@@ -62,6 +62,9 @@ async function seed(cookie) {
     row("project", { name: "Alpha", order: 0 }, "v-proj-alpha"),
     row("project", { name: "Beta", order: 1 }, "v-proj-beta"),
     row("project", { name: "Empty", order: 2 }, "v-proj-empty"),
+    // A second empty one: the drop test fills "Empty", and the "+ New task"
+    // button only exists while a project has no tasks.
+    row("project", { name: "Spare", order: 3 }, "v-proj-spare"),
 
     row("task", { title: "unfiled-one", order: 0, project: null }, "v-u1"),
     row("task", { title: "unfiled-two", order: 1, project: null }, "v-u2"),
@@ -155,10 +158,83 @@ async function drag(page, fromSel, toSel, position = "center") {
   await new Promise((r) => setTimeout(r, 450));
 }
 
+// A real touch drag: press, HOLD past the long-press threshold (a moving
+// finger is a scroll, which is the whole point of the threshold), then move
+// in steps, then lift.
+async function touchDrag(page, fromSel, toSel) {
+  await page.$eval(toSel, (el) => el.scrollIntoView({ block: "center" }));
+  await new Promise((r) => setTimeout(r, 300));
+
+  const a = await (await page.$(fromSel))?.boundingBox();
+  const b = await (await page.$(toSel))?.boundingBox();
+  if (!a || !b) throw new Error(`missing ${!a ? fromSel : toSel}`);
+
+  const vh = page.viewport().height;
+  for (const [label, box] of [["source", a], ["target", b]]) {
+    if (box.y < 0 || box.y + box.height > vh) {
+      throw new Error(`${label} row is outside the viewport (y=${Math.round(box.y)})`);
+    }
+  }
+
+  const sx = a.x + a.width / 2;
+  const sy = a.y + a.height / 2;
+  const tx = b.x + b.width / 2;
+  const ty = b.y + b.height / 2;
+
+  const touch = await page.touchscreen.touchStart(sx, sy);
+  const move = (x, y) => (touch?.move ? touch.move(x, y) : page.touchscreen.touchMove(x, y));
+  const end = () => (touch?.end ? touch.end() : page.touchscreen.touchEnd());
+
+  await new Promise((r) => setTimeout(r, 400)); // past LONG_PRESS_MS (220)
+  for (let i = 1; i <= 14; i += 1) {
+    await move(sx + (tx - sx) * (i / 14), sy + (ty - sy) * (i / 14));
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await end();
+  await new Promise((r) => setTimeout(r, 500));
+}
+
+// Start a touch drag, park the finger in the bottom edge band, and report how
+// far the page scrolled on its own. Returns pixels moved.
+async function holdAtBottomEdge(page, rowSel) {
+  // Centre the row first. Grabbing whatever happens to be at the bottom of
+  // the screen presses on the sticky dock instead of the row, and the drag
+  // then never arms at all -- which is what a first run of this check
+  // actually measured.
+  await page.$eval(rowSel, (el) => el.scrollIntoView({ block: "center" }));
+  await new Promise((r) => setTimeout(r, 300));
+
+  const box = await (await page.$(rowSel))?.boundingBox();
+  if (!box) throw new Error(`missing ${rowSel}`);
+  const vh = page.viewport().height;
+
+  // Read the baseline BEFORE the finger reaches the edge band. Auto-scroll
+  // starts on the very next frame, so sampling after the move can easily
+  // read a page that has already travelled -- or already hit the bottom, at
+  // which point the delta is a truthful zero for an untruthful reason.
+  const before = await page.evaluate(() => window.scrollY);
+
+  const touch = await page.touchscreen.touchStart(box.x + box.width / 2, box.y + box.height / 2);
+  const move = (x, y) => (touch?.move ? touch.move(x, y) : page.touchscreen.touchMove(x, y));
+  const end = () => (touch?.end ? touch.end() : page.touchscreen.touchEnd());
+
+  await new Promise((r) => setTimeout(r, 400)); // arm the drag
+  const armed = await page.evaluate(() => document.body.classList.contains("dnd-active"));
+  if (!armed) throw new Error("the long press did not arm a drag -- nothing was being dragged");
+
+  await move(box.x + box.width / 2, vh - 24); // inside EDGE_PX of the bottom
+  await new Promise((r) => setTimeout(r, 600)); // hold still and let it run
+  const after = await page.evaluate(() => window.scrollY);
+  await end();
+  await new Promise((r) => setTimeout(r, 400));
+  return after - before;
+}
+
 const cookie = await auth();
 await seed(cookie);
 
 const browser = await puppeteer.launch({ headless: true });
+let phoneContext = null;
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 1600 });
 await page.setCookie({ ...cookie, domain: "localhost", path: "/" });
@@ -193,11 +269,37 @@ try {
   check("dropping a task onto a task makes it a subtask",
     kids.includes("v-u2"), `children ${kids.join()}`);
 
-  // ---- 4. Empty project renders and can receive a drop ----
-  const emptyExists = await page.$('[data-id="v-proj-empty"]');
-  check("an empty project still renders", Boolean(emptyExists));
+  // ---- 4. Empty project renders AND can actually receive a drop ----
+  //
+  // The previous version of this check asserted only that the group
+  // rendered, and that is exactly why the bug shipped: an empty `ul` is zero
+  // pixels tall, so the "Drop a task here" box sat outside the sortable
+  // container and nothing could ever be dropped into a new project. A drop
+  // zone that renders is not a drop zone. Perform the drop.
+  check("an empty project still renders", Boolean(await page.$('[data-id="v-proj-empty"]')));
 
-  // ---- 5. Subtask checkbox shows state and toggles ----
+  await drag(page, '[data-id="v-a2"]', '[data-project-id="v-proj-empty"] .project-empty', "center");
+  const emptyIds = await idsIn(page, '[data-project-id="v-proj-empty"] > li[data-id]');
+  check("a task can be dropped INTO an empty project",
+    emptyIds.includes("v-a2"), `empty project now ${emptyIds.join() || "(none)"}`);
+
+  const placeholderGone = await page.$('[data-project-id="v-proj-empty"] .project-empty');
+  check("the drop zone disappears once the project has a task", placeholderGone === null);
+
+  // ---- 5. "+ New task" on an empty project files the task into it ----
+  await page.click('[data-project-id="v-proj-spare"] .project-empty-add');
+  await page.waitForSelector('.project-add-form input.tasks-add-input');
+  await page.type('.project-add-form input.tasks-add-input', "typed-into-spare");
+  await page.click('.project-add-form button[type="submit"]');
+  await new Promise((r) => setTimeout(r, 500));
+  const spareTitles = await page.$$eval(
+    '[data-project-id="v-proj-spare"] > li[data-id] .task-title',
+    (els) => els.map((e) => e.textContent),
+  );
+  check("+ New task on an empty project files the task into it",
+    spareTitles.includes("typed-into-spare"), `spare now ${spareTitles.join() || "(none)"}`);
+
+  // ---- 6. Subtask checkbox shows state and toggles ----
   await page.click('[data-id="v-k1"] input.check');
   await new Promise((r) => setTimeout(r, 400));
   const checkedAfter = await page.$eval('[data-id="v-k1"] input.check', (el) => el.checked);
@@ -208,13 +310,67 @@ try {
   const uncheckedAfter = await page.$eval('[data-id="v-k1"] input.check', (el) => el.checked);
   check("a subtask can be unchecked again", uncheckedAfter === false);
 
-  // ---- 6. Order survives a reload (it was persisted, not just moved in DOM) ----
+  // ---- 7. The heading "+" opens the same form on a project WITH tasks ----
+  // Last, because it deliberately leaves the form open; the reload below
+  // clears it.
+  await page.click('[data-id="v-proj-beta"] .project-add');
+  await new Promise((r) => setTimeout(r, 250));
+  const headingForm = await page.$('[data-id="v-proj-beta"] .project-add-form');
+  check("the heading + opens an add form scoped to that project", Boolean(headingForm));
+
+  // ---- 8. Order survives a reload (it was persisted, not just moved in DOM) ----
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForSelector('[data-project-id="v-proj-alpha"]');
   const alphaReloaded = await idsIn(page, '[data-project-id="v-proj-alpha"] > li');
   check("the new order survives a reload (Critical 3: order was null)",
     alphaReloaded[0] === "v-a3", `after reload ${alphaReloaded.join()}`);
+
+  // =========================================================================
+  // TOUCH. Everything above drives a mouse, and a mouse is not the platform
+  // this app is used on. Touch drag has now shipped broken twice while the
+  // mouse path worked, so it gets its own pass with real touch events: a
+  // long press to arm, then a move, on an emulated phone.
+  // =========================================================================
+  await seed(cookie); // the pass above rearranged the fixture
+
+  // Its own browser context, so it gets an empty IndexedDB and pulls the
+  // re-seeded fixture from the server rather than inheriting the state the
+  // desktop pass left behind in the shared origin. A phone is a fresh
+  // device; the harness should model it as one.
+  phoneContext = await browser.createBrowserContext();
+  const phone = await phoneContext.newPage();
+  // Tall on purpose. 860px is the app's mobile breakpoint, so 390 wide gets
+  // the phone layout; the height only has to fit the fixture, because
+  // reaching an off-screen target is the NEXT check's job, not this one's.
+  await phone.setViewport({ width: 390, height: 1400, hasTouch: true, isMobile: true });
+  await phone.setCookie({ ...cookie, domain: "localhost", path: "/" });
+  await phone.goto(ORIGIN, { waitUntil: "networkidle0" });
+  await phone.reload({ waitUntil: "networkidle0" });
+  // Wait for the PLACEHOLDER, not just the project: the group renders from
+  // whatever IndexedDB already holds, and the empty state only appears once
+  // the sync pull has landed the re-seeded fixture.
+  await phone.waitForSelector('[data-project-id="v-proj-empty"] .project-empty', { timeout: 15000 });
+
+  await touchDrag(phone, '[data-id="v-a1"]', '[data-project-id="v-proj-empty"] .project-empty');
+  const touchEmpty = await idsIn(phone, '[data-project-id="v-proj-empty"] > li[data-id]');
+  check("TOUCH: a task can be dropped into an empty project",
+    touchEmpty.includes("v-a1"), `empty project now ${touchEmpty.join() || "(none)"}`);
+
+  // Auto-scroll. On a real phone the drop target is usually off screen when
+  // the drag starts, so holding at the bottom edge has to scroll the page --
+  // without it the reachable target set is one screenful and the feature is
+  // decorative.
+  await phone.setViewport({ width: 390, height: 700, hasTouch: true, isMobile: true });
+  await phone.reload({ waitUntil: "networkidle0" });
+  await phone.waitForSelector(".task-row");
+  await phone.evaluate(() => window.scrollTo(0, 0));
+  await new Promise((r) => setTimeout(r, 200));
+
+  const scrolled = await holdAtBottomEdge(phone, ".task-row");
+  check("TOUCH: holding at the bottom edge scrolls the page while dragging",
+    scrolled > 0, `scrollY moved ${scrolled}px`);
 } finally {
+  if (phoneContext) await phoneContext.close();
   await browser.close();
 }
 
