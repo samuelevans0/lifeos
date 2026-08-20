@@ -13,6 +13,12 @@ import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
 import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
+import {
+  handleCalendarFeedGet,
+  handleCalendarFeedPost,
+  handleCalendarFeedDelete,
+  handleCalendarFeedRefresh,
+} from "./api/calendar.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -93,6 +99,13 @@ async function route(request, env, ctx) {
   if (path === "/api/debrief-settings" && method === "POST") return handleDebriefSettingsPost(request, env);
   if (path === "/api/push/subscribe" && method === "POST") return handlePushSubscribe(request, env);
   if (path === "/api/push/vapid-key" && method === "GET") return handleVapidPublicKey(request, env);
+  // Phase 3. All four are session-gated by the block above -- deliberately
+  // absent from OPEN_PATHS, and tests/server/calendar-api.test.js enumerates
+  // each method to pin that.
+  if (path === "/api/calendar-feed" && method === "GET") return handleCalendarFeedGet(request, env);
+  if (path === "/api/calendar-feed" && method === "POST") return handleCalendarFeedPost(request, env);
+  if (path === "/api/calendar-feed" && method === "DELETE") return handleCalendarFeedDelete(request, env);
+  if (path === "/api/calendar-feed/refresh" && method === "POST") return handleCalendarFeedRefresh(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 
