@@ -510,19 +510,29 @@ describe("manual ordering", () => {
   });
 
   it("renormalizes only the moved task's own sibling group", async () => {
+    // The previous version of this test asserted the renormalize path and
+    // never entered it: it dropped at a list END, and orderBetween(x, null)
+    // simply returns x+1 without ever consulting the gap. The branch had
+    // ZERO coverage while appearing to be pinned. To reach it the drop must
+    // land BETWEEN two neighbours whose gap is already exhausted.
     const { model, store } = await freshModel();
     const p1 = await model.addProject("One");
     const p2 = await model.addProject("Two");
     const a = await model.add({ title: "A", project: p1, order: 1 });
     const b = await model.add({ title: "B", project: p1, order: 1 + 1e-12 });
-    const other = await model.add({ title: "C", project: p2, order: 1 });
+    const c = await model.add({ title: "C", project: p1, order: 5 });
+    const other = await model.add({ title: "Other", project: p2, order: 1 });
 
-    // The gap between A and B is unusable, forcing the renormalize path.
-    await model.reorder(b, a, null);
+    await model.reorder(c, a, b); // between a and b -- gap is 1e-12, unusable
 
     const rows = await model.load();
-    // The other project's task must be untouched by p1's respread.
-    expect(rows.find((r) => r.id === other).order).toBe(1);
+    const orderOf = (id) => rows.find((r) => r.id === id).order;
+
+    // The group was respread, and C actually landed between A and B.
+    expect(orderOf(c)).toBeGreaterThan(orderOf(a));
+    expect(orderOf(c)).toBeLessThan(orderOf(b));
+    // The OTHER project was not touched by p1's respread.
+    expect(orderOf(other)).toBe(1);
   });
 
   it("moveToProject files a task at the end of the target group", async () => {
@@ -562,5 +572,109 @@ describe("manual ordering", () => {
 
     const rows = await model.load();
     expect(rows.find((r) => r.id === child).project).toBeNull();
+  });
+});
+
+describe("order is always a real number", () => {
+  it("gives every new task a position instead of null", async () => {
+    // The Critical: every task Phase 1 and 1.1 created had order: null, so
+    // all siblings tied and orderBetween read a null neighbour as "no
+    // neighbour" -- dragging a row to the bottom landed it at the top.
+    const { model } = await freshModel();
+    const a = await model.add({ title: "A" });
+    const b = await model.add({ title: "B" });
+    const rows = await model.load();
+    expect(typeof rows.find((r) => r.id === a).order).toBe("number");
+    expect(rows.find((r) => r.id === b).order)
+      .toBeGreaterThan(rows.find((r) => r.id === a).order);
+  });
+
+  it("numbers a legacy group with null orders on the first drag", async () => {
+    const { model, store } = await freshModel();
+    const a = await model.add({ title: "A" });
+    const b = await model.add({ title: "B" });
+    const c = await model.add({ title: "C" });
+
+    // Simulate live data written before `order` existed. createdAt is given
+    // DISTINCT values on purpose: the heal falls back to it when orders tie,
+    // and without that this test would depend on IndexedDB iteration order,
+    // which is nondeterministic with random UUID keys. (It was written that
+    // way first and passed roughly two runs in three.)
+    const stamps = { [a]: 1000, [b]: 2000, [c]: 3000 };
+    for (const id of [a, b, c]) {
+      const row = await store.get(id);
+      await store.put("task", id, { ...row.body, order: null, createdAt: stamps[id] });
+    }
+
+    await model.reorder(c, null, a); // drag C to the top
+
+    const rows = await model.load();
+    const orderOf = (id) => rows.find((r) => r.id === id).order;
+
+    // Every row now carries a real, distinct position.
+    const orders = [a, b, c].map(orderOf);
+    for (const o of orders) expect(typeof o).toBe("number");
+    expect(new Set(orders).size).toBe(3);
+
+    // The heal ordered by createdAt, and C then moved to the front.
+    expect(orderOf(c)).toBeLessThan(orderOf(a));
+    expect(orderOf(a)).toBeLessThan(orderOf(b));
+  });
+});
+
+describe("nesting by drag", () => {
+  it("nestUnder makes a task a subtask and clears its project", async () => {
+    const { model } = await freshModel();
+    const proj = await model.addProject("Home");
+    const parent = await model.add({ title: "Parent" });
+    const child = await model.add({ title: "Child", project: proj });
+
+    await model.nestUnder(child, parent);
+
+    const row = (await model.load()).find((r) => r.id === child);
+    expect(row.parentId).toBe(parent);
+    // It belongs to its parent now; carrying a project too would put it in
+    // two places in the tree at once.
+    expect(row.project).toBeNull();
+  });
+
+  it("refuses to nest a task that already has children", async () => {
+    const { model } = await freshModel();
+    const a = await model.add({ title: "A" });
+    const b = await model.add({ title: "B" });
+    await model.add({ title: "A-child", parentId: a });
+
+    await model.nestUnder(a, b); // would make a three-deep tree
+
+    expect((await model.load()).find((r) => r.id === a).parentId).toBeFalsy();
+  });
+
+  it("unnest promotes a subtask back to top level, into a project", async () => {
+    const { model } = await freshModel();
+    const proj = await model.addProject("Home");
+    const parent = await model.add({ title: "Parent" });
+    const child = await model.add({ title: "Child", parentId: parent });
+
+    await model.unnest(child, proj);
+
+    const row = (await model.load()).find((r) => r.id === child);
+    expect(row.parentId).toBeNull();
+    expect(row.project).toBe(proj);
+  });
+});
+
+describe("deleting a parent", () => {
+  it("deletes its children rather than orphaning them invisibly", async () => {
+    // sectionTasks skips anything with a parentId and the view only draws
+    // children under a rendered parent, so an orphan is a record nothing can
+    // ever show or delete again.
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "P" });
+    const child = await model.add({ title: "C", parentId: parent });
+
+    await model.remove(parent);
+
+    const rows = await model.load();
+    expect(rows.find((r) => r.id === child)).toBeUndefined();
   });
 });

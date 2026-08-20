@@ -139,4 +139,24 @@ describe("sectionTasks", () => {
     expect(where["d"]).toBe("upcoming");
     expect(where["e"]).toBe("projects");
   });
+
+  it("scheduled-today beats a FUTURE due date -- it is what you meant to do today", () => {
+    // Branching on due first made this land in upcoming, so a task you
+    // planned to start today disappeared from today's list because it also
+    // had a deadline later in the week. Spec section 4.1 rule 5 before 6.
+    const out = sectionTasks([t("a", { scheduled: TODAY, due: "2026-08-14" })], TODAY);
+    expect(ids(out.scheduledToday)).toEqual(["a"]);
+    expect(ids(out.upcoming)).toEqual([]);
+  });
+
+  it("a PAST scheduled date with a future due date still rolls forward to today", () => {
+    const out = sectionTasks([t("a", { scheduled: "2026-08-01", due: "2026-08-14" })], TODAY);
+    expect(ids(out.scheduledToday)).toEqual(["a"]);
+  });
+
+  it("overdue still beats a scheduled date that has arrived", () => {
+    const out = sectionTasks([t("a", { scheduled: TODAY, due: "2026-08-01" })], TODAY);
+    expect(ids(out.overdue)).toEqual(["a"]);
+    expect(ids(out.scheduledToday)).toEqual([]);
+  });
 });

@@ -281,11 +281,8 @@ body {
   grid-template-columns: auto 1fr auto;
   gap: 0.75rem;
   align-items: start;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--line);
   cursor: grab;
 }
-.habit-row.dragging { opacity: 0.4; }
 
 /* One overflow control per row, replacing the stacked two-button column
    that both cards used to carry. That column cost ~90px of height on every
@@ -351,6 +348,8 @@ body {
 .habit-action-armed:hover { border-color: var(--warn); color: var(--warn); }
 
 .habits-rename-form { display: grid; gap: 0.4rem; }
+.habits-edit-quantity { display: grid; grid-template-columns: 5rem 1fr; gap: 0.4rem; }
+.habits-edit-note { font-family: var(--mono); font-size: 0.6rem; color: var(--dim); }
 
 .habits-rename-input {
   background: var(--bg);
@@ -693,6 +692,45 @@ body {
 }
 
 .project-groups { display: grid; }
+
+.task-title-done { color: var(--dim); text-decoration: line-through; }
+
+/* The heading is now a row: name on the left, delete on the right. */
+.projects-group-name { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+
+.project-delete {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.15rem 0.35rem;
+  border-radius: 0.25rem;
+}
+.project-delete:hover { color: var(--ink); border-color: var(--line); }
+
+/* An empty project still renders, so a new one is visible and can receive
+   the first task dragged onto it. */
+.project-empty {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  color: var(--dim);
+  border: 1px dashed var(--line);
+  border-radius: 0.3rem;
+  padding: 0.6rem;
+  text-align: center;
+}
+
+/* Hovering the middle of a row while dragging nests into it. */
+.nest-target {
+  outline: 1px dashed var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .project-group { cursor: grab; }
 .project-group:active { cursor: grabbing; }
 /* Drag feedback for the pointer-events implementation. The row is
@@ -786,13 +824,14 @@ body.dnd-active {
   padding: 1rem 0;
 }
 
+/* No per-row rule. A line under every task and habit turned a short list
+   into a ledger; the only separation that carries meaning is between
+   projects, which .projects-group-name draws. */
 .task-row {
   display: grid;
   grid-template-columns: auto 1fr auto;
   gap: 0.6rem;
   align-items: start;
-  padding-bottom: 0.6rem;
-  border-bottom: 1px solid var(--line);
 }
 
 /* .check (public/app.css, shared block) draws the box and checkmark and

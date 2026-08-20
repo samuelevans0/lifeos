@@ -120,6 +120,9 @@ export async function completeTask(store, task, today) {
 // Two tasks' order values are only comparable within one sibling group:
 // same project AND same parent. A subtask of A and a subtask of B can both
 // legitimately sit at order 0, and that means nothing across the two.
+// Two tasks' order values are only comparable within one sibling group:
+// same project AND same parent. A subtask of A and a subtask of B can both
+// legitimately sit at order 0, and that means nothing across the two.
 function sameGroup(a, b) {
   return (a.project ?? null) === (b.project ?? null)
       && (a.parentId ?? null) === (b.parentId ?? null);
@@ -129,6 +132,32 @@ export function createTasksModel(store) {
   async function readTasks() {
     const rows = await store.list("task");
     return rows.map(toRecord);
+  }
+
+  // The order a new row should take at the end of a group.
+  async function nextOrderIn(project, parentId) {
+    const tasks = await readTasks();
+    const siblings = tasks.filter(
+      (t) => (t.project ?? null) === (project ?? null) && (t.parentId ?? null) === (parentId ?? null),
+    );
+    return siblings.reduce((max, t) => Math.max(max, t.order ?? 0), -1) + 1;
+  }
+
+  // Every task this app created before today has order: null. Rather than a
+  // migration that rewrites the store on read, a group heals itself the
+  // first time you drag inside it: if any sibling is missing an order, the
+  // whole group is numbered from its current displayed order first.
+  async function healGroup(tasks, moved) {
+    const siblings = tasks.filter((t) => sameGroup(t, moved));
+    if (siblings.every((t) => typeof t.order === "number")) return false;
+    const ordered = [...siblings].sort(
+      (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.createdAt ?? 0) - (b.createdAt ?? 0),
+    );
+    for (let i = 0; i < ordered.length; i += 1) {
+      const { id, ...body } = ordered[i];
+      await store.put("task", id, { ...body, order: i });
+    }
+    return true;
   }
 
   async function readProjects() {
@@ -176,7 +205,12 @@ export function createTasksModel(store) {
         scheduled: fields.scheduled || null,
         project: fields.project || null,
         parentId,
-        order: fields.order ?? null,
+        // A real position, never null. Every task Phase 1 and Phase 1.1
+        // created had order: null, which made all siblings tie -- dragging a
+        // row to the bottom landed it at the top, because orderBetween read
+        // a null neighbour as "no neighbour". New rows land at the end of
+        // their own group.
+        order: fields.order ?? (await nextOrderIn(fields.project ?? null, parentId)),
         repeat,
         completedAt: null,
         createdAt: Date.now(),
@@ -250,8 +284,47 @@ export function createTasksModel(store) {
       await store.put("task", id, { ...row.body, completedAt: null });
     },
 
+    // Deleting a parent deletes its checklist. Without this the children
+    // survive as records that nothing can ever render again -- sectionTasks
+    // skips anything with a parentId, and the view only draws children
+    // beneath a parent that is itself rendered. They would be invisible and
+    // undeletable, exactly the trap removeProject's "Unknown project" group
+    // was written to avoid.
     async remove(id) {
+      for (const child of await this.subtasksOf(id)) await store.remove(child.id);
       await store.remove(id);
+    },
+
+    // Drag a task onto another task to make it a subtask of it.
+    async nestUnder(taskId, parentId) {
+      if (taskId === parentId) return;
+      const tasks = await readTasks();
+      const moved = tasks.find((t) => t.id === taskId);
+      const parent = tasks.find((t) => t.id === parentId);
+      if (!moved || !parent) return;
+      // One level only: a task that already has children cannot become a
+      // child itself, and a subtask cannot take children.
+      if (parent.parentId) return;
+      if (tasks.some((t) => t.parentId === taskId)) return;
+
+      const order = await nextOrderIn(null, parentId);
+      const { id: _drop, ...body } = moved;
+      // A subtask carries no project of its own -- it belongs to its parent
+      // -- and no repeat rule, since the parent's rollover resets it.
+      await store.put("task", taskId, {
+        ...body, parentId, project: null, repeat: null, order,
+      });
+    },
+
+    // Drag a subtask out of its parent to promote it back to a top-level
+    // task, optionally into a project.
+    async unnest(taskId, projectId = null) {
+      const tasks = await readTasks();
+      const moved = tasks.find((t) => t.id === taskId);
+      if (!moved || !moved.parentId) return;
+      const order = await nextOrderIn(projectId, null);
+      const { id: _drop, ...body } = moved;
+      await store.put("task", taskId, { ...body, parentId: null, project: projectId, order });
     },
 
     async sections(today) {
@@ -280,9 +353,17 @@ export function createTasksModel(store) {
     // neighbours -- ONE record written per drag. See client/core/order.js
     // for why a renumber would be wrong on a synced, local-first app.
     async reorder(id, beforeId, afterId) {
-      const tasks = await readTasks();
-      const moved = tasks.find((t) => t.id === id);
+      let tasks = await readTasks();
+      let moved = tasks.find((t) => t.id === id);
       if (!moved) return;
+
+      // Legacy rows carry no order at all; number the group before trying to
+      // find a midpoint in it.
+      if (await healGroup(tasks, moved)) {
+        tasks = await readTasks();
+        moved = tasks.find((t) => t.id === id);
+        if (!moved) return;
+      }
 
       const orderOf = (list, otherId) =>
         otherId === null || otherId === undefined

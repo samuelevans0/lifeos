@@ -4,9 +4,12 @@ import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
 
 describe("syncStatusLabel", () => {
-  it("names each status", () => {
+  it("names every status that is worth naming, and stays silent when idle", () => {
+    // The steady state says NOTHING. A permanent "Synced" over a dashboard
+    // that is almost always synced is chrome the owner reads past, and he
+    // asked for it gone. The states that mean something still speak.
+    expect(syncStatusLabel("idle")).toBe("");
     expect(syncStatusLabel("syncing")).toBe("Syncing…");
-    expect(syncStatusLabel("idle")).toBe("Synced");
     expect(syncStatusLabel("offline")).toBe("Offline");
     expect(syncStatusLabel("error")).toBe("Sync failed");
   });
@@ -14,8 +17,13 @@ describe("syncStatusLabel", () => {
   it("does not claim success for an unrecognised status", () => {
     // A default of "Synced" would tell the owner his data is safe when the
     // engine is in a state nobody anticipated. Anything but that.
-    expect(syncStatusLabel("wat")).not.toBe("Synced");
-    expect(syncStatusLabel(undefined)).not.toBe("Synced");
+    expect(syncStatusLabel("wat")).toBe("Sync unknown");
+    expect(syncStatusLabel(undefined)).toBe("Sync unknown");
+    // An inherited key must not resolve to a function.
+    expect(syncStatusLabel("toString")).toBe("Sync unknown");
+    // And an unknown status must never fall back to the SILENT idle label,
+    // which would hide a broken sync behind a clean-looking header.
+    expect(syncStatusLabel("wat")).not.toBe("");
   });
 });
 

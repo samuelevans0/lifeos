@@ -374,3 +374,60 @@ describe("load(): 30-day history grid", () => {
     expect(neighbor.status).toBe("paused");
   });
 });
+
+describe("editing a quantity habit after creation", () => {
+  it("raising the goal does NOT retroactively un-complete earned days", async () => {
+    // The rule Samuel set: "if a streak was counted on a day, it counts in
+    // the future until the streak is broken." isComplete used to compare
+    // against the habit's CURRENT target, so raising a goal from 8 to 10
+    // silently wiped every past day that hit 8, and the streak with them.
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 8 }, "2026-08-01");
+    await model.setQuantity(id, "2026-08-09", 8);
+    await model.setQuantity(id, "2026-08-10", 8);
+    expect((await model.streaks("2026-08-10")).perHabit[id]).toBe(2);
+
+    await model.editHabit(id, { target: 10 }, "2026-08-11");
+
+    // Both earned days survive the goal going up.
+    expect(await model.isDone(id, "2026-08-09")).toBe(true);
+    expect(await model.isDone(id, "2026-08-10")).toBe(true);
+    expect((await model.streaks("2026-08-10")).perHabit[id]).toBe(2);
+  });
+
+  it("lowering the goal does NOT retroactively grant missed days", async () => {
+    // The same stamp, in the other direction. Without it, dropping a goal to
+    // 1 would resurrect months of misses -- exactly the streak restoration
+    // Samuel ruled out by name.
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 8 }, "2026-08-01");
+    await model.setQuantity(id, "2026-08-09", 3); // a miss at the time
+
+    await model.editHabit(id, { target: 1 }, "2026-08-10");
+
+    expect(await model.isDone(id, "2026-08-09")).toBe(false);
+  });
+
+  it("re-stamps TODAY, because today is not history yet", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 8 }, "2026-08-01");
+    await model.setQuantity(id, "2026-08-10", 8);
+    expect(await model.isDone(id, "2026-08-10")).toBe(true);
+
+    await model.editHabit(id, { target: 10 }, "2026-08-10");
+
+    // 8 no longer meets today's goal of 10.
+    expect(await model.isDone(id, "2026-08-10")).toBe(false);
+  });
+
+  it("updates the unit and clamps a target below 1", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 8 }, "2026-08-01");
+
+    await model.editHabit(id, { unit: "litres", target: 0 }, "2026-08-10");
+
+    const row = await store.get(id);
+    expect(row.body.unit).toBe("litres");
+    expect(row.body.target).toBe(1); // streak.js relies on target >= 1
+  });
+});

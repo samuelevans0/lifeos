@@ -2,8 +2,26 @@ import { addDays, compare } from "./civil.js";
 
 const MAX_LOOKBACK_DAYS = 3650;
 
+// A day's verdict is decided ON that day and never revisited.
+//
+// This used to compare the entry's value against the habit's CURRENT target,
+// so raising a goal from 8 to 10 silently un-completed every past day that
+// hit 8 and wiped the streak that went with them. Same shape as the archive
+// bug ([[Archiving must be symmetric with creating]]): a historical fact
+// being re-judged by present configuration.
+//
+// It cuts both ways deliberately. LOWERING a target does not retroactively
+// grant days either, which is the "don't let me restore streaks" rule the
+// owner set by name -- otherwise dropping a goal to 1 would resurrect months
+// of misses at a stroke.
+//
+// metTarget is stamped by the model when the entry is written. Entries
+// from before it existed have no stamp and fall back to the old comparison,
+// which is the best available answer for a day whose verdict was never
+// recorded.
 export function isComplete(habit, entry) {
   if (!entry) return false;
+  if (typeof entry.metTarget === "boolean") return entry.metTarget;
   const value = Number(entry.value) || 0;
   // Quantity habits are expected to carry target >= 1; habit creation (Task 14) enforces this contract.
   if (habit.kind === "quantity") return value >= (Number(habit.target) || 1);

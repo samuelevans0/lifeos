@@ -19,7 +19,7 @@ const NAME = "Samuel";
 
 const SYNC_LABELS = {
   syncing: "Syncing…",
-  idle: "Synced",
+  idle: "",
   offline: "Offline",
   error: "Sync failed",
 };
@@ -29,7 +29,12 @@ const SYNC_LABELS = {
 // function can give. An unrecognised status gets its own label instead of
 // silently borrowing the success one.
 export function syncStatusLabel(status) {
-  return SYNC_LABELS[status] || "Sync unknown";
+  // hasOwn, not `||`: the idle label is deliberately the EMPTY STRING, and
+  // `||` treats that as absent and falls through to "Sync unknown" -- a
+  // steady, healthy app would have reported an error state forever.
+  // hasOwn rather than `in` for the same class of reason: `"toString" in
+  // SYNC_LABELS` is true and would return a function.
+  return Object.hasOwn(SYNC_LABELS, status) ? SYNC_LABELS[status] : "Sync unknown";
 }
 
 // The pure lifecycle decision, extracted the same way Task 13 extracted

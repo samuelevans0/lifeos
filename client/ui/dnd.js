@@ -1,96 +1,130 @@
 // Drag-and-drop for tasks, subtasks, projects and habits.
 //
-// Built on POINTER EVENTS, not HTML5 drag-and-drop. HTML5 dnd has no touch
-// implementation at all: on a phone the row appears to lift (that is the
-// browser's own text-selection drag) and dropping does nothing, which is
-// exactly what shipping the HTML5 version produced on the owner's iPhone --
-// his primary device. Pointer events give one code path for mouse and touch.
+// Built on POINTER EVENTS, not HTML5 drag-and-drop, which has no touch
+// implementation at all -- on a phone the row appears to lift (that is the
+// browser's own text-selection drag) and dropping does nothing.
 //
-// Two things make touch different from mouse and both are handled below:
+// Three bugs the first pointer version shipped, all found by a whole-branch
+// review and all fixed here, because each is easy to reintroduce:
 //
-//   1. A drag must not start on a plain swipe, or the list becomes
-//      impossible to scroll. Touch therefore requires a LONG PRESS; mouse
-//      starts after a few pixels of movement, so a click still clicks.
-//   2. Once a touch drag is running, the page will happily scroll underneath
-//      it unless touchmove is preventDefault-ed. touch-action alone cannot
-//      do this, because it has to be set before the gesture begins and would
-//      kill scrolling outright.
+//   1. NESTED CONTAINERS. tasks.js nests sortables three deep (project-groups
+//      > tasks-list > task-row > subtask-list). A bubble-phase pointerdown on
+//      each row meant every ancestor's listener also fired and overwrote the
+//      inner one, so the OUTERMOST always won: pressing a task inside a
+//      project dragged the whole project. Fixed by stopPropagation on
+//      pointerdown -- which the HTML5 version had and the rewrite dropped.
 //
-// The module still never touches the store and never computes an order
-// value: it reorders the DOM live for feedback, then reports the row's final
-// neighbours. The caller derives the fractional order
+//   2. HANDLERS CAME FROM THE ORIGIN CONTAINER while the id passed was the
+//      DESTINATION's. A list's handler therefore ran for rows leaving it, not
+//      arriving. Fixed by looking handlers up on the container the row landed
+//      in, via the registry below -- a container knows what its own id means;
+//      the container the row came from does not.
+//
+//   3. A CANCELLED DRAG LEFT THE ROW WHERE IT WAS DROPPED. Rows are reordered
+//      live during the gesture, so aborting has to put the row back --
+//      pointercancel is routine on iOS.
+//
+// The module never touches the store and never computes an order value. It
+// reports where a row landed; the caller derives the fractional order
 // (client/core/order.js) and persists it.
 
 const LONG_PRESS_MS = 220;
-const MOUSE_THRESHOLD_PX = 4;
+const MOVE_THRESHOLD_PX = 4;
+// A drop in the vertical middle of a row means "into this row" (make it a
+// subtask) rather than "beside it". The outer bands stay reorder, so nesting
+// is deliberate and never happens by accident while shuffling.
+const NEST_BAND = 0.34;
 
-// Only one drag can be in flight, so this is module state rather than a
-// closure per row.
+// container element -> its handlers. A WeakMap so a re-rendered container is
+// collected rather than leaked.
+const registry = new WeakMap();
+
 let active = null;
 
-// Given a list's ids and the moved row's id, the rows either side of it.
-// Pure, and the only decision in this module worth pinning with a test.
 export function neighboursInList(ids, movedId) {
   const index = ids.indexOf(movedId);
   if (index === -1) return { beforeId: null, afterId: null };
-  return {
-    beforeId: ids[index - 1] ?? null,
-    afterId: ids[index + 1] ?? null,
-  };
+  return { beforeId: ids[index - 1] ?? null, afterId: ids[index + 1] ?? null };
 }
 
 function rowsOf(container) {
   return [...container.children].filter((el) => el.dataset && el.dataset.id);
 }
 
-// The container under the pointer that will accept this drag, if any.
-function acceptingContainerAt(x, y, group) {
+function containerAt(x, y, group) {
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
-  const container = el.closest(`[data-dnd-group="${group}"]`);
-  return container || null;
+  return el.closest(`[data-dnd-group="${group}"]`);
 }
 
-// Where the dragged row belongs among a container's rows, by midpoint.
-function insertBefore(container, y, dragged) {
-  for (const row of rowsOf(container)) {
-    if (row === dragged) continue;
-    const box = row.getBoundingClientRect();
-    if (y < box.top + box.height / 2) return row;
-  }
-  return null;
+function rowAt(x, y, group) {
+  const el = document.elementFromPoint(x, y);
+  if (!el) return null;
+  const row = el.closest("[data-id]");
+  if (!row || !row.parentElement) return null;
+  return row.parentElement.dataset.dndGroup === group ? row : null;
 }
 
-function stopDrag(commit) {
-  if (!active) return;
-  const { row, originContainer, handlers, pointerId } = active;
+function clearNestTarget() {
+  if (!active || !active.nestTarget) return;
+  active.nestTarget.classList.remove("nest-target");
+  active.nestTarget = null;
+}
 
+function teardown() {
   document.removeEventListener("pointermove", onPointerMove);
   document.removeEventListener("pointerup", onPointerUp);
   document.removeEventListener("pointercancel", onPointerCancel);
   document.removeEventListener("touchmove", blockScroll);
-  clearTimeout(active.timer);
-  try { row.releasePointerCapture(pointerId); } catch { /* already released */ }
+}
 
+function stopDrag(commit) {
+  if (!active) return;
+  const { row, originContainer, originNextSibling, group, pointerId, started, nestTarget } = active;
+
+  clearTimeout(active.timer);
+  teardown();
+  try { row.releasePointerCapture(pointerId); } catch { /* never captured */ }
+  clearNestTarget();
   row.classList.remove("dragging");
   document.body.classList.remove("dnd-active");
 
-  const container = row.parentElement;
-  const started = active.started;
   active = null;
+  if (!started) return;
 
-  if (!commit || !started || !container) return;
-
-  const ids = rowsOf(container).map((r) => r.dataset.id);
-  const { beforeId, afterId } = neighboursInList(ids, row.dataset.id);
-
-  if (container !== originContainer && handlers.onDropInto) {
-    // Moved between lists: the caller files it AND positions it, so the row
-    // stays where it was dropped rather than jumping to the end.
-    handlers.onDropInto(row.dataset.id, container.dataset.projectId ?? null, beforeId, afterId);
+  if (!commit) {
+    // Put the row back. Rows move in the DOM live, so abandoning a drag
+    // without this leaves it visibly in the wrong list with nothing written.
+    originContainer.insertBefore(row, originNextSibling);
     return;
   }
-  handlers.onReorder(row.dataset.id, beforeId, afterId);
+
+  const movedId = row.dataset.id;
+
+  // Dropped ONTO a row: make it that row's child.
+  if (nestTarget && nestTarget.dataset.id !== movedId) {
+    originContainer.insertBefore(row, originNextSibling); // let the re-render place it
+    const handlers = registry.get(nestTarget.parentElement);
+    if (handlers && handlers.onNestInto) handlers.onNestInto(movedId, nestTarget.dataset.id);
+    return;
+  }
+
+  const container = row.parentElement;
+  if (!container) return;
+
+  const ids = rowsOf(container).map((r) => r.dataset.id);
+  const { beforeId, afterId } = neighboursInList(ids, movedId);
+
+  // Handlers come from the container the row LANDED in, never the one it
+  // left -- see note 2 at the top of this file.
+  const handlers = registry.get(container);
+  if (!handlers) return;
+
+  if (container !== originContainer && handlers.onDropInto) {
+    handlers.onDropInto(movedId, beforeId, afterId, container);
+    return;
+  }
+  if (handlers.onReorder) handlers.onReorder(movedId, beforeId, afterId);
 }
 
 function blockScroll(event) {
@@ -111,22 +145,48 @@ function onPointerMove(event) {
   if (!active.started) {
     const moved = Math.hypot(event.clientX - active.startX, event.clientY - active.startY);
     if (active.pointerType === "touch") {
-      // Moving before the long press has elapsed means this is a scroll,
-      // not a drag. Give the gesture back to the browser.
-      if (moved > MOUSE_THRESHOLD_PX) { stopDrag(false); return; }
-    } else if (moved > MOUSE_THRESHOLD_PX) {
-      beginDrag();
+      // Movement before the long press elapsed is a scroll, not a drag.
+      if (moved > MOVE_THRESHOLD_PX) { stopDrag(false); return; }
+      return;
     }
+    if (moved > MOVE_THRESHOLD_PX) beginDrag();
     if (!active || !active.started) return;
   }
 
-  const { row, handlers } = active;
-  const target = acceptingContainerAt(event.clientX, event.clientY, handlers.group);
-  if (!target) return;
-  // A container that does not accept foreign rows only reorders its own.
+  const { row, group } = active;
+
+  // Hovering the middle of another row nests into it, if that row's list
+  // accepts nesting.
+  const over = rowAt(event.clientX, event.clientY, group);
+  if (over && over !== row && !row.contains(over)) {
+    const box = over.getBoundingClientRect();
+    const ratio = (event.clientY - box.top) / box.height;
+    const handlers = registry.get(over.parentElement);
+    if (handlers && handlers.onNestInto && ratio > NEST_BAND && ratio < 1 - NEST_BAND) {
+      if (active.nestTarget !== over) {
+        clearNestTarget();
+        active.nestTarget = over;
+        over.classList.add("nest-target");
+      }
+      return;
+    }
+  }
+  clearNestTarget();
+
+  const target = containerAt(event.clientX, event.clientY, group);
+  if (!target || target === row) return;
+  if (row.contains(target)) return; // never drop a row inside itself
+
+  const handlers = registry.get(target);
+  if (!handlers) return;
   if (target !== row.parentElement && !handlers.onDropInto) return;
 
-  const reference = insertBefore(target, event.clientY, row);
+  let reference = null;
+  for (const candidate of rowsOf(target)) {
+    if (candidate === row) continue;
+    const box = candidate.getBoundingClientRect();
+    if (event.clientY < box.top + box.height / 2) { reference = candidate; break; }
+  }
   if (reference) target.insertBefore(row, reference);
   else target.append(row);
 }
@@ -134,38 +194,45 @@ function onPointerMove(event) {
 function onPointerUp() { stopDrag(true); }
 function onPointerCancel() { stopDrag(false); }
 
-export function makeSortable(container, { group, onReorder, onDropInto }) {
-  container.dataset.dndGroup = group;
+export function makeSortable(container, handlers) {
+  container.dataset.dndGroup = handlers.group;
+  registry.set(container, handlers);
 
   for (const row of rowsOf(container)) {
     row.addEventListener("pointerdown", (event) => {
-      // Never hijack a real control. Without this, pressing a checkbox or
-      // opening the row menu on touch would start a drag instead.
+      // Never hijack a real control -- without this, pressing a checkbox or
+      // opening the row menu would start a drag.
       if (event.target.closest("button, input, textarea, select, a, form")) return;
       if (event.button !== undefined && event.button !== 0) return;
+
+      // THE FIX FOR NESTED SORTABLES: the innermost row owns this gesture.
+      // Without it every ancestor container's listener also fires and the
+      // outermost one wins.
+      event.stopPropagation();
+
       if (active) stopDrag(false);
 
       active = {
         row,
+        group: handlers.group,
         originContainer: container,
-        handlers: { group, onReorder, onDropInto },
+        // Captured so a cancelled drag can put the row back exactly.
+        originNextSibling: row.nextSibling,
         pointerId: event.pointerId,
         pointerType: event.pointerType,
         startX: event.clientX,
         startY: event.clientY,
         started: false,
+        nestTarget: null,
         timer: null,
       };
 
       document.addEventListener("pointermove", onPointerMove);
       document.addEventListener("pointerup", onPointerUp);
       document.addEventListener("pointercancel", onPointerCancel);
-      // passive:false so preventDefault actually suppresses the scroll.
       document.addEventListener("touchmove", blockScroll, { passive: false });
 
-      if (event.pointerType === "touch") {
-        active.timer = setTimeout(beginDrag, LONG_PRESS_MS);
-      }
+      if (event.pointerType === "touch") active.timer = setTimeout(beginDrag, LONG_PRESS_MS);
     });
   }
 }

@@ -14,7 +14,6 @@ import { makeSortable } from "./dnd.js";
 function buildRow(habit, model, refresh) {
   const row = document.createElement("li");
   row.className = "habit-row";
-  row.draggable = true;
   row.dataset.id = habit.id;
 
   const control = document.createElement("div");
@@ -107,6 +106,9 @@ function buildRow(habit, model, refresh) {
     info.append(nameRow, streak);
   }
 
+  // Edit form. A quantity habit gets its goal and unit here too -- both were
+  // set-once at creation, so a typo in a unit or a goal you outgrew meant
+  // deleting the habit and losing its history to fix it.
   function renderRenameForm() {
     info.textContent = "";
 
@@ -120,6 +122,39 @@ function buildRow(habit, model, refresh) {
     input.required = true;
     input.maxLength = 80;
     input.setAttribute("aria-label", `Rename ${habit.name}`);
+    form.append(input);
+
+    let targetInput = null;
+    let unitInput = null;
+
+    if (habit.kind === "quantity") {
+      const row = document.createElement("div");
+      row.className = "habits-edit-quantity";
+
+      targetInput = document.createElement("input");
+      targetInput.type = "number";
+      targetInput.className = "habits-rename-input";
+      targetInput.min = "1";
+      targetInput.step = "1";
+      targetInput.value = String(habit.target ?? 1);
+      targetInput.setAttribute("aria-label", `Daily goal for ${habit.name}`);
+
+      unitInput = document.createElement("input");
+      unitInput.type = "text";
+      unitInput.className = "habits-rename-input";
+      unitInput.maxLength = 24;
+      unitInput.placeholder = "unit";
+      unitInput.value = habit.unit || "";
+      unitInput.setAttribute("aria-label", `Unit for ${habit.name}`);
+
+      row.append(targetInput, unitInput);
+      form.append(row);
+
+      const note = document.createElement("p");
+      note.className = "habits-edit-note";
+      note.textContent = "Past days keep the goal they were completed under.";
+      form.append(note);
+    }
 
     const actions = document.createElement("div");
     actions.className = "habits-rename-actions";
@@ -136,7 +171,7 @@ function buildRow(habit, model, refresh) {
     cancel.addEventListener("click", () => renderInfo());
 
     actions.append(save, cancel);
-    form.append(input, actions);
+    form.append(actions);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -144,7 +179,13 @@ function buildRow(habit, model, refresh) {
       if (!trimmed) return;
       save.disabled = true;
       try {
-        await model.rename(habit.id, trimmed);
+        const fields = { name: trimmed };
+        if (targetInput) fields.target = targetInput.value;
+        if (unitInput) fields.unit = unitInput.value;
+        // currentToday(), never new Date(): today is re-stamped against the
+        // new goal and every other civil date in this card comes from the
+        // same one definition.
+        await model.editHabit(habit.id, fields, currentToday());
         await refresh();
       } finally {
         save.disabled = false;

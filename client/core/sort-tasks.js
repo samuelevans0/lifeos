@@ -30,21 +30,29 @@ export function sectionTasks(tasks, today) {
     if (task.parentId) continue;
     if (task.completedAt) continue;
 
-    // A due date is a deadline and outranks a scheduled date.
+    // Overdue and due-today outrank everything.
     if (task.due) {
       const c = compare(task.due, today);
       if (c < 0) { out.overdue.push(task); continue; }
       if (c === 0) { out.dueToday.push(task); continue; }
-      out.upcoming.push(task);
+    }
+
+    // Rule 5 BEFORE rule 6, per the spec. Branching on `due` first -- which
+    // this did -- made a future due date silently outrank "I planned to
+    // start this today", so a task scheduled for today with a deadline on
+    // Friday vanished from today's list into Upcoming. A scheduled date that
+    // has arrived is the more urgent fact: it is what you meant to do today.
+    // A past scheduled date still rolls forward rather than going overdue.
+    if (task.scheduled && compare(task.scheduled, today) <= 0) {
+      out.scheduledToday.push(task);
       continue;
     }
 
-    // A scheduled date never goes overdue: a past one rolls forward to
-    // today. A FUTURE one is hidden entirely until its day arrives.
-    if (task.scheduled) {
-      if (compare(task.scheduled, today) <= 0) out.scheduledToday.push(task);
-      continue;
-    }
+    // A future due date is worth surfacing even with nothing scheduled.
+    if (task.due) { out.upcoming.push(task); continue; }
+
+    // A purely future scheduled date is hidden until its day.
+    if (task.scheduled) continue;
 
     out.projects.push(task);
   }

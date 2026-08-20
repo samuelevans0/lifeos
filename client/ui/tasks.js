@@ -76,10 +76,19 @@ function buildRow(task, ctx) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "task-checkbox check";
-    checkbox.setAttribute("aria-label", `Complete ${task.title}`);
+    // Subtasks stay on screen after completing, so the box has to SHOW its
+    // state and toggle back. Top-level tasks leave the list when completed,
+    // which is why this was never noticed: the checkbox was write-only and
+    // ticking a subtask only moved the parent's "1/2" counter.
+    checkbox.checked = Boolean(task.completedAt);
+    checkbox.setAttribute(
+      "aria-label",
+      task.completedAt ? `Reopen ${task.title}` : `Complete ${task.title}`,
+    );
     checkbox.addEventListener("change", async () => {
       checkbox.disabled = true;
-      await model.complete(task.id, today);
+      if (task.completedAt) await model.uncomplete(task.id);
+      else await model.complete(task.id, today);
       await refresh();
     });
 
@@ -87,7 +96,7 @@ function buildRow(task, ctx) {
     info.className = "task-info";
 
     const title = document.createElement("div");
-    title.className = "task-title";
+    title.className = task.completedAt ? "task-title task-title-done" : "task-title";
     title.textContent = task.title; // textContent only -- never innerHTML.
     info.append(title);
 
@@ -280,10 +289,23 @@ function buildRow(task, ctx) {
 
       // Group is scoped per parent, so a subtask cannot be dragged out of
       // its own parent into another task's checklist or into a project.
+      // Same group as every other task list, so a subtask can be dragged
+      // OUT of its parent and a task can be dragged IN. Scoping the group
+      // per-parent (as this first did) made both impossible.
+      list.dataset.parentId = task.id;
       makeSortable(list, {
-        group: `subtasks:${task.id}`,
+        group: "tasks",
         onReorder: async (movedId, beforeId, afterId) => {
           await model.reorder(movedId, beforeId, afterId);
+          await refresh();
+        },
+        onDropInto: async (movedId, beforeId, afterId) => {
+          await model.nestUnder(movedId, task.id);
+          await model.reorder(movedId, beforeId, afterId);
+          await refresh();
+        },
+        onNestInto: async (movedId, targetId) => {
+          await model.nestUnder(movedId, targetId);
           await refresh();
         },
       });
@@ -353,9 +375,15 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
         await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
       },
-      onDropInto: async (movedId, _projectId, beforeId, afterId) => {
+      // Dropping here un-files: out of a project, or out of a parent.
+      onDropInto: async (movedId, beforeId, afterId) => {
+        await ctx.model.unnest(movedId, null);
         await ctx.model.moveToProject(movedId, null);
         await ctx.model.reorder(movedId, beforeId, afterId);
+        await ctx.refresh();
+      },
+      onNestInto: async (movedId, targetId) => {
+        await ctx.model.nestUnder(movedId, targetId);
         await ctx.refresh();
       },
     });
@@ -378,9 +406,13 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
   const groups = document.createElement("div");
   groups.className = "project-groups";
 
+  // Every project renders, INCLUDING empty ones. Skipping empty groups
+  // meant creating a project appeared to do nothing at all, and left no
+  // target to drag the first task onto -- so a new project could never
+  // receive one. An empty project shows a drop zone and can be deleted from
+  // its own menu; it does not silently vanish.
   for (const project of ordered) {
-    const rows = byProject.get(project.id);
-    if (!rows || rows.length === 0) continue;
+    const rows = byProject.get(project.id) || [];
 
     const group = document.createElement("div");
     group.className = "project-group";
@@ -388,31 +420,77 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
 
     const groupLabel = document.createElement("div");
     groupLabel.className = "projects-group-name";
-    groupLabel.textContent = project.name; // textContent only -- never innerHTML.
+
+    const groupName = document.createElement("span");
+    groupName.textContent = project.name; // textContent only -- never innerHTML.
+    groupLabel.append(groupName);
+
+    // Two-step, like the habit archive: deleting a project is how an empty
+    // one goes away, and a mis-tap should not silently unfile a column of
+    // tasks. removeProject leaves the tasks themselves alone -- they fall
+    // back to unfiled.
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "project-delete";
+    del.textContent = "Delete";
+    let armed = false;
+    del.addEventListener("blur", () => {
+      armed = false;
+      del.textContent = "Delete";
+      del.classList.remove("habit-action-armed");
+    });
+    del.addEventListener("click", async () => {
+      if (!armed) {
+        armed = true;
+        del.textContent = "Confirm";
+        del.classList.add("habit-action-armed");
+        return;
+      }
+      del.disabled = true;
+      await ctx.model.removeProject(project.id);
+      await ctx.refresh();
+    });
+    groupLabel.append(del);
     group.append(groupLabel);
 
     const list = document.createElement("ul");
     list.className = "tasks-list";
     list.dataset.projectId = project.id;
-    for (const task of rows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
+    for (const task of rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))) {
       list.append(buildRow(task, ctx));
     }
     group.append(list);
 
+    if (rows.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "project-empty";
+      empty.textContent = "Drop a task here";
+      group.append(empty);
+    }
+
     // Rows reorder within this project, and a row dragged in from another
     // group is reassigned to it.
+    // Handlers now belong to the DESTINATION container: dnd.js looks them
+    // up on the list the row landed in, because only that list knows what
+    // its own project id means. The previous version read handlers off the
+    // ORIGIN and passed the destination's id, so a list's handler ran for
+    // rows leaving it and every drop discarded the real target.
     makeSortable(list, {
       group: "tasks",
       onReorder: async (movedId, beforeId, afterId) => {
         await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
       },
-      onDropInto: async (movedId, projectId, beforeId, afterId) => {
-        // File it, then position it. Two writes, but moveToProject alone
-        // appends to the end -- the row would visibly jump away from where
-        // it was just dropped.
-        await ctx.model.moveToProject(movedId, projectId);
+      onDropInto: async (movedId, beforeId, afterId) => {
+        // File it, then position it. moveToProject alone appends to the end,
+        // so the row would visibly jump away from where it was dropped.
+        await ctx.model.unnest(movedId, project.id);
+        await ctx.model.moveToProject(movedId, project.id);
         await ctx.model.reorder(movedId, beforeId, afterId);
+        await ctx.refresh();
+      },
+      onNestInto: async (movedId, targetId) => {
+        await ctx.model.nestUnder(movedId, targetId);
         await ctx.refresh();
       },
     });

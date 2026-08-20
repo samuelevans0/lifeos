@@ -157,7 +157,42 @@ export function createHabitsModel(store) {
 
     async setQuantity(id, today, value) {
       const clamped = Math.max(0, Math.trunc(Number(value)) || 0);
-      await store.put("habit_entry", entryId(id, today), { habitId: id, date: today, value: clamped });
+      const { habits } = await readAll();
+      const habit = habits.find((h) => h.id === id);
+      const target = Math.max(1, Number(habit?.target) || 1);
+      // Stamp the verdict now, so changing the target later cannot rewrite
+      // this day. See isComplete in client/core/streak.js.
+      await store.put("habit_entry", entryId(id, today), {
+        habitId: id, date: today, value: clamped, metTarget: clamped >= target,
+      });
+    },
+
+    // Edit a quantity habit's goal and unit after creation. Past days keep
+    // the verdict they were given (streak.js's isComplete reads the stamp),
+    // so raising a goal never costs an earned streak. TODAY is re-stamped,
+    // because today is not history yet -- if the new goal is higher than
+    // what is logged so far, today is genuinely not done.
+    async editHabit(id, fields, today) {
+      const row = await store.get(id);
+      if (!row) return;
+      const body = { ...row.body };
+      if (fields.name !== undefined) body.name = String(fields.name).trim();
+      if (fields.unit !== undefined) body.unit = String(fields.unit).trim();
+      if (fields.target !== undefined) {
+        body.target = Math.max(1, Math.trunc(Number(fields.target)) || 1);
+      }
+      await store.put("habit", id, body);
+
+      if (body.kind === "quantity" && today) {
+        const { entries } = await readAll();
+        const entry = findEntry(entries, id, today);
+        if (entry) {
+          const value = Number(entry.value) || 0;
+          await store.put("habit_entry", entryId(id, today), {
+            habitId: id, date: today, value, metTarget: value >= body.target,
+          });
+        }
+      }
     },
 
     // createdOn is stamped from the caller's `today` -- never `new Date()`
