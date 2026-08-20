@@ -58,3 +58,32 @@ CREATE TABLE debrief_state (
                             -- without it, a dead pinger and "nothing was
                             -- due today" are indistinguishable from outside.
 );
+
+-- Phase 3. Plaintext columns, NOT a record, for the same reason debrief_state
+-- exists: the Worker itself has to read this to fetch the feed, and
+-- records.body is opaque to the server everywhere except src/debrief.js. A
+-- record here would break that discipline outright.
+--
+-- Keyed by id rather than CHECK (id = 1) even though the API allows only one
+-- feed today. A singleton constraint would have to be migrated away on a live
+-- database the day a second feed is wanted; a spare primary key costs nothing.
+CREATE TABLE calendar_feeds (
+  id               TEXT    PRIMARY KEY,
+  url              TEXT    NOT NULL,
+  label            TEXT    NOT NULL DEFAULT 'Subscribed',
+  etag             TEXT,
+  last_modified    TEXT,
+  events_json      TEXT    NOT NULL DEFAULT '[]',
+  unsupported_json TEXT    NOT NULL DEFAULT '[]',
+  expanded_from    TEXT,
+  expanded_to      TEXT,
+  event_count      INTEGER NOT NULL DEFAULT 0,
+  skipped_count    INTEGER NOT NULL DEFAULT 0,
+  -- Two timestamps, not one. "No events this week" and "404ing since Tuesday"
+  -- are indistinguishable from the dashboard otherwise, which is the same
+  -- failure the debrief's last_tick_at heartbeat exists to prevent.
+  last_attempt_at  INTEGER,
+  last_success_at  INTEGER,
+  last_error       TEXT,
+  created_at       INTEGER NOT NULL
+);
