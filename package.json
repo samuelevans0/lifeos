@@ -11,7 +11,8 @@
     "build:sw": "esbuild client/sw.js --bundle --format=iife --outfile=public/sw.js",
     "build": "npm run build:worker && npm run build:app && npm run build:sw",
     "deploy:pages": "npm run build && wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true",
-    "vapid": "node scripts/generate-vapid.mjs"
+    "vapid": "node scripts/generate-vapid.mjs",
+    "verify:drag": "node scripts/verify-drag.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.18.0",
