@@ -328,19 +328,19 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
   const untagged = tasks.filter((t) => !t.project);
   const tagged = tasks.filter((t) => t.project);
 
-  if (tasks.length > 0) {
-    const h = document.createElement("h3");
-    h.className = "tasks-section-heading";
-    h.textContent = "Projects (" + tasks.length + ")";
-    section.append(h);
-  }
+  // No "Projects (n)" heading. The project names are the headings that
+  // matter, and a count of every undated task was never a number worth
+  // reading -- it just pushed the first real row further down.
 
   // Untagged tasks render as bare rows ABOVE the first project group, with
   // no heading of their own. They are not a category called "No project" --
   // they are just tasks that have not been filed anywhere yet.
   if (untagged.length > 0) {
     const list = document.createElement("ul");
-    list.className = "tasks-list";
+    // Carries the same rule the project headings do. Without it these rows
+    // run straight on from the last dated section and read as part of it --
+    // which they are not; they are unfiled work.
+    list.className = "tasks-list tasks-list-unfiled";
     list.dataset.projectId = "";
     for (const task of [...untagged].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
       list.append(buildRow(task, ctx));
@@ -353,8 +353,9 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
         await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
       },
-      onDropInto: async (movedId) => {
+      onDropInto: async (movedId, _projectId, beforeId, afterId) => {
         await ctx.model.moveToProject(movedId, null);
+        await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
       },
     });
@@ -406,8 +407,12 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
         await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
       },
-      onDropInto: async (movedId, projectId) => {
+      onDropInto: async (movedId, projectId, beforeId, afterId) => {
+        // File it, then position it. Two writes, but moveToProject alone
+        // appends to the end -- the row would visibly jump away from where
+        // it was just dropped.
         await ctx.model.moveToProject(movedId, projectId);
+        await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
       },
     });

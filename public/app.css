@@ -4,48 +4,27 @@
   --ok: #8fd460; --bad: #ff6b57; --warn: #ffb454;
   --accent: #7fd4c1;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --sans: "SamuelOS UI", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --dock-h: 4.5rem;
 }
 
-@font-face {
-  font-family: "SamuelOS Display";
-  src: url("/fonts/display.woff2") format("woff2");
-  font-weight: 700;
-  font-display: block;
-}
+/* ONE variable face for the entire app, weight axis 300-700.
+   Replaces three static files (Space Grotesk Bold + two IBM Plex Sans cuts)
+   with a single 22KB download, so every weight the CSS asks for is a real
+   design rather than a browser-synthesised one -- including the 600 that six
+   submit buttons use.
 
-/* IBM Plex Sans, Latin subset, Regular only (single static weight -- see
-   public/fonts/ui.woff2). font-weight is pinned to 400, not a 400 600
-   range: a range declared over a static file tells the browser this one
-   face genuinely covers 600 already, so it renders 600 requests at the
-   Regular design instead of synthesizing a bold -- the opposite of what a
-   heavier weight is asked for. Elements that request 600 (e.g.
-   .habits-rename-submit) fall back to the browser's synthetic bold of this
-   Regular face, same as they would with any other single-weight system
-   font. Self-hosted because this app's CSP (default-src 'self') blocks a
-   cross-origin font request outright -- it would silently fall back to
-   Segoe UI with no console error. */
-@font-face {
-  font-family: "SamuelOS UI";
-  src: url("/fonts/ui.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
+   Self-hosted, because this app's CSP (default-src 'self') blocks a
+   cross-origin font request outright and it would fall back silently with no
+   console error.
 
-/* IBM Plex Sans SemiBold, same provenance/subset as the 400 face above.
-   Static weight, own @font-face -- not folded into a range with the 400
-   file, same reasoning as the comment above: a range on a static file lies
-   about what that one resource contains. The six buttons in this file that
-   ask for font-weight: 600 through var(--sans) (.auth-submit,
-   .habits-rename-submit, .habits-add-submit, .tasks-add-submit,
-   .settings-submit, .settings-danger) now resolve to this genuine
-   SemiBold cut instead of the browser's synthetic bold of the Regular
-   face. */
+   font-display: swap, not block: body text must never be invisible while a
+   font loads. The greeting can afford block; body text cannot, and one face
+   now serves both. */
 @font-face {
-  font-family: "SamuelOS UI";
-  src: url("/fonts/ui-600.woff2") format("woff2");
-  font-weight: 600;
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk.woff2") format("woff2");
+  font-weight: 300 700;
   font-display: swap;
 }
 
@@ -62,7 +41,7 @@ body {
 #root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
 
 .greeting {
-  font-family: "SamuelOS Display", var(--sans);
+  font-family: var(--sans);
   font-weight: 700;
   font-size: clamp(2rem, 6vw, 4.5rem);
   letter-spacing: -0.02em;
@@ -208,7 +187,7 @@ body {
 }
 
 .auth-heading {
-  font-family: "SamuelOS Display", var(--sans);
+  font-family: var(--sans);
   font-weight: 700;
   font-size: 2rem;
   letter-spacing: -0.01em;
@@ -275,7 +254,7 @@ body {
 .habits-head { text-align: center; padding: 0.35rem 0 0.15rem; }
 
 .habits-number {
-  font-family: "SamuelOS Display", var(--sans);
+  font-family: var(--sans);
   font-weight: 700;
   font-size: clamp(2.25rem, 7vw, 3.25rem);
   line-height: 1;
@@ -291,7 +270,11 @@ body {
   margin-top: 0.35rem;
 }
 
-.habits-list { list-style: none; display: grid; gap: 0.85rem; }
+/* padding: 0 is load-bearing. The global reset zeroes margin but NOT
+   padding, and a <ul> ships with a 40px UA padding-inline-start -- which
+   indented every row on both cards for no reason, invisible on a wide screen
+   and glaring at 390px. */
+.habits-list { list-style: none; display: grid; gap: 0.85rem; padding: 0; }
 
 .habit-row {
   display: grid;
@@ -699,14 +682,43 @@ body {
   padding-bottom: 0.3rem;
 }
 
-.tasks-list { list-style: none; display: grid; gap: 0.6rem; }
+.tasks-list { list-style: none; display: grid; gap: 0.6rem; padding: 0; }
 
-.project-groups { display: grid; gap: 0.1rem; }
+/* Unfiled tasks: no heading, but they still need separating from the dated
+   section above them, or they read as more of it. */
+.tasks-list-unfiled {
+  border-top: 1px solid var(--line);
+  padding-top: 0.9rem;
+  margin-top: 1.1rem;
+}
+
+.project-groups { display: grid; }
 .project-group { cursor: grab; }
 .project-group:active { cursor: grabbing; }
-.task-row.dragging, .project-group.dragging { opacity: 0.4; }
-[data-dnd-group] > .task-row { cursor: grab; }
-[data-dnd-group] > .task-row:active { cursor: grabbing; }
+/* Drag feedback for the pointer-events implementation. The row is
+   reordered in the DOM live during the gesture, so the only cue needed is
+   which row is in your hand. */
+.dragging {
+  opacity: 0.55;
+  background: var(--panel);
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
+/* While a drag is running, kill text selection and the iOS long-press
+   callout -- both otherwise fire on exactly the gesture that starts a
+   touch drag. */
+body.dnd-active {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-dnd-group] > .task-row,
+[data-dnd-group] > .habit-row { cursor: grab; }
+[data-dnd-group] > .task-row:active,
+[data-dnd-group] > .habit-row:active { cursor: grabbing; }
 
 /* Subtasks, nested under their parent row. The left rule is what carries
    the hierarchy -- indentation alone reads as an accident at this row
@@ -816,13 +828,29 @@ body {
 
 .task-repeat-badge { color: var(--accent); border-color: var(--accent); }
 
+/* A project used to be a small floating label with nothing tying it to the
+   rows beneath it, so its tasks did not read as belonging to it. Now it is a
+   heading with a full-width rule above and real space before it -- the rule
+   is what separates one group from the previous group's last row. */
 .projects-group-name {
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.7rem;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   color: var(--accent);
-  margin-top: 0.2rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.9rem;
+  margin-top: 1.1rem;
+  margin-bottom: 0.55rem;
+}
+
+/* The first group needs no rule: the section heading above it already
+   separates it, and two lines stacked reads as a mistake. */
+.project-group:first-child .projects-group-name {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0.6rem;
 }
 
 /* Settings (Task 16). Rendered as an overlay above the dashboard rather than
@@ -859,7 +887,7 @@ body {
 }
 
 .settings-title {
-  font-family: "SamuelOS Display", var(--sans);
+  font-family: var(--sans);
   font-weight: 700;
   font-size: 1.5rem;
   letter-spacing: -0.01em;

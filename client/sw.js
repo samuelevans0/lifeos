@@ -33,14 +33,10 @@ const SHELL_ASSETS = [
   "/app.css",
   "/app.js",
   "/manifest.webmanifest",
-  "/fonts/display.woff2",
-  // The two UI faces belong in the offline shell as much as the display one
-  // does: without them an offline cold start renders every row in the
-  // system fallback, which is the exact look Phase 1.1 set out to fix. The
-  // fetch handler below would cache them opportunistically on any later
-  // online visit, but "opportunistically" is not the same as "on install".
-  "/fonts/ui.woff2",
-  "/fonts/ui-600.woff2",
+  // One variable face now covers every weight in the app. An offline cold
+  // start without it renders every row in the system fallback, which is the
+  // look this rework existed to replace.
+  "/fonts/space-grotesk.woff2",
 ];
 
 // Shown when a push arrives with no usable {title, body} -- an absent or

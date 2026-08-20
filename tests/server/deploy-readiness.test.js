@@ -77,11 +77,39 @@ describe("deploy readiness", () => {
   // noindex" claim in README.md/docs/DEPLOY.md, and added (public/robots.txt)
   // since asserting a guarantee this file doesn't actually check would be
   // exactly the kind of silently-false claim this suite exists to prevent.
-  it("serves a disallow-all robots.txt, unauthenticated", async () => {
+  //
+  // The file is no longer a blanket disallow, and the difference is
+  // deliberate rather than a weakening. "Block the crawler" and "get this
+  // URL out of the index" are OPPOSITE instructions: a page blocked in
+  // robots.txt can still be indexed URL-only, because the crawler never
+  // fetches it and therefore never sees the noindex telling it not to. So
+  // search engines are allowed to fetch (and then obey noindex), while AI
+  // training and answer-engine crawlers -- to which noindex means nothing --
+  // are refused outright.
+  it("lets search engines fetch, so they can read the noindex", async () => {
     const res = await call("/robots.txt");
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).toContain("Disallow: /");
+    expect(body).toContain("User-agent: Googlebot");
+    expect(body).toContain("Allow: /");
+  });
+
+  it("refuses the AI training and answer-engine crawlers by name", async () => {
+    const body = await (await call("/robots.txt")).text();
+    for (const bot of [
+      "GPTBot", "ChatGPT-User", "OAI-SearchBot",
+      "ClaudeBot", "anthropic-ai",
+      "Google-Extended", "Applebot-Extended",
+      "PerplexityBot", "CCBot", "Bytespider", "meta-externalagent",
+    ]) {
+      expect(body).toContain(`User-agent: ${bot}`);
+    }
+  });
+
+  it("still ends with a catch-all disallow for everything unnamed", async () => {
+    const body = await (await call("/robots.txt")).text();
+    const tail = body.slice(body.lastIndexOf("User-agent: *"));
+    expect(tail).toContain("Disallow: /");
   });
 
   // health.test.js already proves an unknown /api path 401s/404s as JSON.

@@ -11,18 +11,6 @@ import { makeSortable } from "./dnd.js";
 // only, never `innerHTML`.
 // ---------------------------------------------------------------------------
 
-function buildGrid(history) {
-  const grid = document.createElement("div");
-  grid.className = "habit-grid";
-  for (const day of history) {
-    const cell = document.createElement("span");
-    cell.className = `habit-cell habit-cell-${day.status}`;
-    cell.title = day.date;
-    grid.append(cell);
-  }
-  return grid;
-}
-
 function buildRow(habit, model, refresh) {
   const row = document.createElement("li");
   row.className = "habit-row";
@@ -116,7 +104,7 @@ function buildRow(habit, model, refresh) {
     streak.className = "habit-streak";
     streak.textContent = habit.streak === 1 ? "1 day streak" : `${habit.streak} day streak`;
 
-    info.append(nameRow, streak, buildGrid(habit.history));
+    info.append(nameRow, streak);
   }
 
   function renderRenameForm() {

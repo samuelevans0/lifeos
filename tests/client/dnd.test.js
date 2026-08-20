@@ -1,50 +1,44 @@
 import { describe, it, expect } from "vitest";
-import { neighboursAfterDrop } from "../../client/ui/dnd.js";
+import { neighboursInList } from "../../client/ui/dnd.js";
 
-// The DOM half of dnd.js has no jsdom in this project (Task 13's convention),
-// so what is tested here is the pure decision it makes: given a list, a moved
-// row and a drop position, which two rows does it land between? Everything
-// the caller does afterwards -- the fractional order, the store write -- is
-// driven entirely by this answer.
-describe("neighboursAfterDrop", () => {
-  it("reports both neighbours for a drop in the middle", () => {
-    expect(neighboursAfterDrop(["a", "b", "c"], "a", 2))
-      .toEqual({ beforeId: "b", afterId: "c" });
-  });
-
-  it("reports a null before-neighbour at the top", () => {
-    expect(neighboursAfterDrop(["a", "b", "c"], "c", 0))
-      .toEqual({ beforeId: null, afterId: "a" });
-  });
-
-  it("reports a null after-neighbour at the bottom", () => {
-    expect(neighboursAfterDrop(["a", "b", "c"], "a", 3))
-      .toEqual({ beforeId: "c", afterId: null });
-  });
-
-  it("never makes the moved row its own neighbour", () => {
-    // The bug this pins: computing neighbours against the ORIGINAL list lets
-    // the moved row appear beside itself, and orderBetween(x, x) then throws
-    // on a zero gap.
-    for (let i = 0; i <= 3; i += 1) {
-      const out = neighboursAfterDrop(["a", "b", "c"], "b", i);
-      expect(out.beforeId).not.toBe("b");
-      expect(out.afterId).not.toBe("b");
-    }
-  });
-
-  it("keeps a row between the same neighbours when dropped back where it was", () => {
-    expect(neighboursAfterDrop(["a", "b", "c"], "b", 1))
+// dnd.js reorders the DOM live during the gesture, so by the time a drop
+// commits the row is already in its final position. The only decision left
+// is "which rows is it now between", which is what the caller turns into a
+// fractional order. That is this function, and it is the piece worth testing
+// without a DOM (this project deliberately has no jsdom).
+describe("neighboursInList", () => {
+  it("reports both neighbours in the middle", () => {
+    expect(neighboursInList(["a", "b", "c"], "b"))
       .toEqual({ beforeId: "a", afterId: "c" });
   });
 
-  it("handles a single-row list", () => {
-    expect(neighboursAfterDrop(["a"], "a", 0)).toEqual({ beforeId: null, afterId: null });
+  it("reports a null before-neighbour at the top", () => {
+    expect(neighboursInList(["a", "b", "c"], "a"))
+      .toEqual({ beforeId: null, afterId: "b" });
   });
 
-  it("handles a row dragged in from another list", () => {
-    // movedId is not in ids: nothing to exclude, nothing to shift.
-    expect(neighboursAfterDrop(["a", "b"], "x", 1))
-      .toEqual({ beforeId: "a", afterId: "b" });
+  it("reports a null after-neighbour at the bottom", () => {
+    expect(neighboursInList(["a", "b", "c"], "c"))
+      .toEqual({ beforeId: "b", afterId: null });
+  });
+
+  it("reports both null for the only row in a list", () => {
+    // orderBetween(null, null) returns 0 -- a valid first position.
+    expect(neighboursInList(["a"], "a")).toEqual({ beforeId: null, afterId: null });
+  });
+
+  it("never reports the moved row as its own neighbour", () => {
+    for (const id of ["a", "b", "c"]) {
+      const out = neighboursInList(["a", "b", "c"], id);
+      expect(out.beforeId).not.toBe(id);
+      expect(out.afterId).not.toBe(id);
+    }
+  });
+
+  it("returns nulls for a row that is not in the list", () => {
+    // Defensive: a commit racing a re-render must not throw or invent a
+    // neighbour, it must produce a position the caller can still write.
+    expect(neighboursInList(["a", "b"], "gone"))
+      .toEqual({ beforeId: null, afterId: null });
   });
 });

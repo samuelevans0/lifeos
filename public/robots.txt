@@ -1,2 +1,62 @@
+# SamuelOS is a private, single-user app. Nothing here is meant to be found.
+#
+# Two different rules on purpose, because "block the crawler" and "get the
+# URL out of the index" are opposite instructions:
+#
+#   Search engines are ALLOWED to fetch, so they can read the
+#   `X-Robots-Tag: noindex` header and the <meta name="robots"> tag and
+#   actively drop this URL. Blocking them with Disallow would be
+#   counter-productive -- a blocked page can still be indexed URL-only,
+#   because the crawler never fetches the page and so never sees the
+#   noindex telling it not to.
+#
+#   AI training and answer-engine crawlers are DISALLOWED outright. noindex
+#   means nothing to them; not fetching at all is the only instruction that
+#   does.
+#
+# None of this is enforcement. robots.txt is voluntary and a hostile
+# crawler ignores it. The real protection is that every route except the
+# login screen requires a session -- an unauthenticated fetch of any path
+# gets the password gate, never data.
+
+User-agent: Googlebot
+User-agent: Googlebot-Image
+User-agent: Bingbot
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /api/
+
+# OpenAI
+User-agent: GPTBot
+User-agent: ChatGPT-User
+User-agent: OAI-SearchBot
+Disallow: /
+
+# Anthropic
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: anthropic-ai
+Disallow: /
+
+# Google and Apple model training (separate from their search crawlers)
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+Disallow: /
+
+# Perplexity, Common Crawl (feeds many training sets), and the rest
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: Amazonbot
+User-agent: meta-externalagent
+User-agent: FacebookBot
+User-agent: Diffbot
+User-agent: Omgilibot
+User-agent: cohere-ai
+Disallow: /
+
+# Everything else: do not fetch.
 User-agent: *
 Disallow: /
