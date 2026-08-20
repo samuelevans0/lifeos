@@ -2,6 +2,7 @@ import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import worker from "../../src/index.js";
 import { generateVapidKeys } from "../../src/lib/webpush.js";
+import { getFeed, saveFeed, recordAttempt } from "../../src/db/calendar.js";
 
 // Deliberately mirrors gates.test.js's call() -- NOT auth.test.js's/settings.test.js's --
 // because it must NOT default an Origin header. /api/tick sits ahead of both
@@ -578,5 +579,94 @@ describe("/api/tick", () => {
     const payload = await decryptPushBody(captured, sub);
     expect(payload.title).toBe("GM, Samuel");
     expect(payload.body).toContain("1 overdue");
+  });
+});
+
+// --- Phase 3: the tick also keeps the subscribed calendar warm. ---
+// A top-level describe rather than a nested one, so it runs on real timers
+// and controls its own state. The feed refresh rides ctx.waitUntil, and
+// call()'s waitOnExecutionContext is what makes it complete before these
+// assertions run.
+describe("calendar feed refresh on tick", () => {
+  const soon = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
+  const ICS = [
+    "BEGIN:VCALENDAR", "VERSION:2.0",
+    "BEGIN:VEVENT", "UID:c@x", "SUMMARY:From the feed",
+    `DTSTART;VALUE=DATE:${soon}`, "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM calendar_feeds").run();
+    await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare("DELETE FROM push_subscriptions").run();
+    // Disabled, so the tick takes its shortest path and these tests are about
+    // the feed rather than about push.
+    await setDebriefState({ debrief_enabled: 0 });
+    await saveFeed(env.DB, { id: "f1", url: "https://x.test/a.ics", label: "Sub", createdAt: 1 });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("refreshes a feed whose last attempt is over 30 minutes old", async () => {
+    await recordAttempt(env.DB, { id: "f1", atMs: Date.now() - 40 * 60 * 1000 });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(ICS, { status: 200 })));
+
+    const res = await tick();
+    expect(res.status).toBe(204);
+
+    const feed = await getFeed(env.DB);
+    expect(feed.eventCount).toBe(1);
+    expect(feed.events[0].title).toBe("From the feed");
+    expect(feed.lastError).toBeNull();
+  });
+
+  it("refreshes a feed that has never been fetched at all", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(ICS, { status: 200 })));
+    await tick();
+    expect((await getFeed(env.DB)).eventCount).toBe(1);
+  });
+
+  it("leaves a recently-fetched feed alone", async () => {
+    const recent = Date.now() - 60000;
+    await recordAttempt(env.DB, { id: "f1", atMs: recent });
+
+    let called = false;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      called = true;
+      return new Response(ICS, { status: 200 });
+    }));
+
+    await tick();
+
+    expect(called).toBe(false);
+    expect((await getFeed(env.DB)).lastAttemptAt).toBe(recent);
+  });
+
+  // The tick's real job is the 9 AM push. A calendar feed that throws must
+  // never be able to stop it, or to stop the heartbeat that proves a pinger
+  // is alive.
+  it("still completes the tick, and still records the heartbeat, when the feed throws", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("connection reset"); }));
+
+    const res = await tick();
+    expect(res.status).toBe(204);
+
+    const row = await debriefStateRow();
+    expect(row.last_tick_at).toBeTruthy();
+    expect((await getFeed(env.DB)).lastError).toContain("connection reset");
+  });
+
+  it("does nothing at all when no calendar is subscribed", async () => {
+    await env.DB.prepare("DELETE FROM calendar_feeds").run();
+    let called = false;
+    vi.stubGlobal("fetch", vi.fn(async () => { called = true; return new Response(ICS); }));
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    expect(called).toBe(false);
   });
 });

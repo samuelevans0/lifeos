@@ -9,10 +9,37 @@ import { getDebriefState, recordTick, recordTickResult } from "../db/debrief.js"
 import { listPushSubscriptions, removePushSubscription } from "../db/push.js";
 import { composeDebrief } from "../debrief.js";
 import { sendPush } from "../lib/webpush.js";
-import { todayCivil } from "../../client/core/civil.js";
+// From shared/, not client/core/ -- Phase 3 moved the module there and left a
+// re-export behind. Server code should reach for the real home.
+import { todayCivil } from "../../shared/civil.js";
+import { getFeed } from "../db/calendar.js";
+import { refreshFeed } from "./calendar.js";
 
 function errMsg(err) {
   return err && err.message ? err.message : String(err);
+}
+
+// How stale a subscribed calendar has to be before a tick bothers refetching
+// it. The tick fires every minute; this is what keeps that from becoming 1440
+// requests a day to someone else's calendar server.
+const FEED_STALE_MS = 30 * 60 * 1000;
+
+// Opportunistic, and run through ctx.waitUntil so it cannot delay the response
+// to a pinger firing once a minute. The tick's actual job is the 9 AM push,
+// and a calendar feed that hangs or 500s must never be able to stop it.
+//
+// refreshFeed records its own failures into calendar_feeds.last_error, where
+// Settings surfaces them -- so the catch here has somewhere to point rather
+// than being the empty catch that hides a failure entirely.
+async function refreshStaleFeed(env) {
+  try {
+    const feed = await getFeed(env.DB);
+    if (!feed) return;
+    if (feed.lastAttemptAt && Date.now() - feed.lastAttemptAt <= FEED_STALE_MS) return;
+    await refreshFeed(env);
+  } catch (err) {
+    console.error("calendar feed refresh failed during tick:", errMsg(err));
+  }
 }
 
 // Wall-clock "HH:MM" in `timezone` at instant `now`. Same Intl approach --
@@ -128,6 +155,10 @@ export async function handleTick(request, env, ctx) {
   // nothing recorded that a tick simply never arrived. Settings surfaces
   // this next to last_result.
   await recordTick(env.DB, now.getTime());
+
+  // Placed here, not at the end: every branch below can return 204 early, and
+  // hanging the feed refresh off one of them would mean it almost never ran.
+  ctx.waitUntil(refreshStaleFeed(env));
 
   let state;
   let subs;
