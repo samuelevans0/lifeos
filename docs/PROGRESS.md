@@ -3386,3 +3386,42 @@ final-fix-report.md`; this entry is the short version for the build log.
   `22c04a8` (habit archive + rename), `4c54026` (undated-repeat guard),
   `e5ae3e2` (day-boundary removal), `3181b53` (screenshot re-capture),
   `ba9e336` (records this section in `docs/PROGRESS.md`).
+
+---
+
+# Phase 3 — Calendar
+
+Spec `a749da5`, plan `a0cb1a9` (17 tasks). Branch `build-v1`.
+Own events plus one read-only subscribed `.ics` feed; month grid with an
+agenda beneath; a dashboard card; deploy when green.
+
+## Tasks 1-4 — the pure client core (451 tests)
+
+- **T1 `832f711`.** `client/core/civil.js` moved to `shared/civil.js` with a
+  one-line re-export left behind, because `src/lib/ics.js` expands recurrence
+  server-side and needs the same arithmetic -- two implementations of "the
+  second Tuesday of the month" is the drift `shared/merge.js` exists to
+  prevent. 404 tests passed unchanged across the move, which is what proved
+  it was a move and not a refactor.
+  Added `zonedToUtc`/`utcToZoned`. **The test caught a real defect in the
+  first implementation:** a plain two-pass re-basing converges on the WRONG
+  side of a spring-forward gap, resolving a nonexistent 02:30 backwards to
+  01:30 EST. Fixed by verifying each candidate -- rendering it back and
+  checking it reads as the wall clock that was asked for -- so the ambiguous
+  case takes the first occurrence and the nonexistent case resolves forward,
+  matching moment-timezone, Luxon and Temporal's "compatible" mode.
+- **T2 `bfbdee4`.** `calendar-grid.js`: six rows always, Monday first. Six rows
+  even when five would do, so the agenda underneath does not jump as you page
+  through the year.
+- **T3 `654c297`.** `expand.js`. **Two caps, not one, and the difference
+  matters:** `MAX_OCCURRENCES` (400) bounds what is collected;
+  `MAX_STEPS` (5000) bounds how far the walk goes. An event started three
+  years ago with a daily rule needs ~1,100 `nextOccurrence` steps just to
+  reach today's window, so a single 400-cap on steps would have made it
+  silently vanish from the calendar. Multi-day spans are found by widening
+  the search window by the span length rather than by a second code path.
+- **T4 `3635fa2`.** `events-model.js`. Guards block rather than normalise,
+  the line Phase 1.1 settled on: an end before a start, an end with no start,
+  an endDate before the date, a repeating multi-day event, and the empty
+  `weekdays` array that made a repeating task stop repeating forever. Both at
+  the model (structural) and, from T11, at the form (visible).
