@@ -1253,3 +1253,154 @@ body.dnd-active {
 .event-submit { background: var(--accent); color: var(--bg); border: none; font-weight: 600; }
 .event-cancel { background: transparent; color: var(--dim); border: 1px solid var(--line); }
 .event-submit:disabled { opacity: 0.5; cursor: default; }
+
+/* --- Phase 3: the Calendar dock app ------------------------------------ */
+.calendar-overlay {
+  position: fixed; inset: 0; z-index: 30;
+  background: rgba(16, 19, 18, 0.94);
+  overflow-y: auto;
+  padding: 1rem;
+}
+.calendar-panel {
+  max-width: 44rem; margin: 0 auto;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 0.4rem; padding: 1rem;
+}
+.calendar-header {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem;
+}
+.calendar-title {
+  font-family: var(--sans); font-weight: 700; font-size: 1.4rem;
+  letter-spacing: -0.01em;
+}
+.calendar-nav { display: flex; align-items: center; gap: 0.3rem; }
+.calendar-step, .calendar-today, .calendar-close {
+  font-family: var(--mono); font-size: 0.7rem;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  background: transparent; color: var(--dim);
+  border: 1px solid var(--line); border-radius: 0.2rem;
+  padding: 0.3rem 0.6rem; cursor: pointer;
+}
+.calendar-step { font-size: 1rem; line-height: 1; padding: 0.2rem 0.55rem; }
+.calendar-step:hover, .calendar-today:hover, .calendar-close:hover { color: var(--ink); }
+.calendar-notice {
+  font-family: var(--mono); font-size: 0.68rem; color: var(--warn);
+  margin-bottom: 0.6rem;
+}
+
+.calendar-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px; background: var(--line); border: 1px solid var(--line);
+  border-radius: 0.25rem; overflow: hidden;
+}
+.calendar-weekday {
+  font-family: var(--mono); font-size: 0.6rem;
+  text-transform: uppercase; letter-spacing: 0.14em; color: var(--dim);
+  background: var(--panel); text-align: center; padding: 0.35rem 0;
+}
+.calendar-day {
+  background: var(--bg); border: none; cursor: pointer;
+  min-height: 3.4rem; padding: 0.3rem 0.35rem;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem;
+  color: var(--ink); text-align: left;
+}
+.calendar-daynum {
+  font-family: var(--mono); font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-day-outside .calendar-daynum { color: var(--dim); }
+.calendar-day-today { outline: 1px solid var(--accent); outline-offset: -1px; }
+.calendar-day-selected { background: var(--panel); }
+.calendar-day-selected .calendar-daynum { color: var(--accent); }
+.calendar-bars { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.calendar-bar { height: 3px; border-radius: 1px; width: 100%; display: block; }
+.calendar-bar-event { background: var(--accent); }
+.calendar-bar-feed { background: var(--dim); }
+.calendar-bar-task { background: var(--warn); }
+.calendar-more { font-family: var(--mono); font-size: 0.55rem; color: var(--dim); }
+
+.calendar-agenda { margin-top: 1rem; }
+.calendar-agenda-head {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--line); padding-bottom: 0.4rem;
+}
+.calendar-agenda-title {
+  font-family: var(--mono); font-size: 0.7rem;
+  text-transform: uppercase; letter-spacing: 0.14em; color: var(--dim);
+}
+.calendar-add {
+  background: transparent; border: 1px solid var(--line); color: var(--dim);
+  font-family: var(--mono); font-size: 0.9rem; line-height: 1;
+  width: 1.9rem; height: 1.9rem; border-radius: 0.2rem; cursor: pointer;
+}
+.calendar-add:hover { color: var(--accent); border-color: var(--accent); }
+.calendar-rows { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.calendar-row {
+  display: flex; align-items: baseline; gap: 0.6rem;
+  padding: 0.45rem 0; border-bottom: 1px solid var(--line);
+}
+.calendar-row-time {
+  font-family: var(--mono); font-size: 0.72rem;
+  font-variant-numeric: tabular-nums; color: var(--dim);
+  flex: none; min-width: 6.5rem;
+}
+.calendar-row-body { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; }
+.calendar-row-title { font-size: 0.88rem; overflow-wrap: anywhere; }
+.calendar-row-place { font-family: var(--mono); font-size: 0.68rem; color: var(--dim); }
+.calendar-row-feed .calendar-row-title { color: var(--dim); }
+.calendar-tag {
+  font-family: var(--mono); font-size: 0.55rem;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--dim); border: 1px solid var(--line);
+  padding: 0.1rem 0.3rem; border-radius: 0.15rem; flex: none;
+}
+.calendar-row-actions { display: flex; gap: 0.3rem; flex: none; }
+.calendar-edit, .calendar-delete {
+  font-family: var(--mono); font-size: 0.6rem;
+  text-transform: uppercase; letter-spacing: 0.1em;
+  background: transparent; border: 1px solid var(--line);
+  color: var(--dim); padding: 0.2rem 0.4rem;
+  border-radius: 0.15rem; cursor: pointer;
+}
+.calendar-delete-armed { color: var(--bad); border-color: var(--bad); }
+.calendar-empty {
+  font-family: var(--mono); font-size: 0.72rem; color: var(--dim); padding: 0.6rem 0;
+}
+
+/* --- Phase 3: the Calendar dashboard card ------------------------------ */
+.calendar-card-rows { list-style: none; padding: 0; margin: 0; }
+.calendar-card-day {
+  font-family: var(--mono); font-size: 0.6rem;
+  text-transform: uppercase; letter-spacing: 0.14em; color: var(--dim);
+  margin: 0.7rem 0 0.25rem; padding-bottom: 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.calendar-card-day:first-child { margin-top: 0; }
+.calendar-card-row { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.28rem 0; }
+.calendar-card-time {
+  font-family: var(--mono); font-size: 0.7rem;
+  font-variant-numeric: tabular-nums; color: var(--dim);
+  flex: none; min-width: 2.9rem;
+}
+.calendar-card-title { font-size: 0.85rem; min-width: 0; overflow-wrap: anywhere; }
+.calendar-card-row-feed .calendar-card-title { color: var(--dim); }
+.calendar-card-row-task .calendar-card-time { color: var(--warn); }
+.calendar-card-empty, .calendar-card-more, .calendar-card-notice {
+  font-family: var(--mono); font-size: 0.68rem; color: var(--dim); padding: 0.3rem 0;
+}
+.calendar-card-notice { color: var(--warn); }
+
+/* --- Phase 3: the phone -------------------------------------------------
+   Seven columns at roughly 50px. Day number and up to three bars, no text --
+   a chip with a truncated label in a 50px cell is noise. */
+@media (max-width: 640px) {
+  .calendar-overlay { padding: 0.4rem; }
+  .calendar-panel { padding: 0.6rem; border-radius: 0.25rem; }
+  .calendar-title { font-size: 1.15rem; }
+  .calendar-day { min-height: 2.9rem; padding: 0.2rem; }
+  .calendar-daynum { font-size: 0.7rem; }
+  .calendar-row { flex-wrap: wrap; }
+  .calendar-row-time { min-width: 5rem; }
+  .calendar-row-actions { width: 100%; justify-content: flex-end; }
+}

@@ -1,0 +1,328 @@
+// The Calendar dock app. An OVERLAY, like Settings and for the same reason
+// (client/main.js's comment on settingsMount): re-rendering the shell tears
+// down the exact node wireSync()'s closures point at, and the sync-status
+// line silently stops updating from then on.
+//
+// Every string that reaches the DOM here goes through textContent. Feed
+// titles are written by whoever creates events in the subscribed calendar,
+// which makes them untrusted input by definition.
+
+import { monthGrid } from "../core/calendar-grid.js";
+import { buildAgendaIndex } from "../core/expand.js";
+import { createEventsModel } from "../core/events-model.js";
+import { createFeedClient } from "../core/feed.js";
+import { buildEventForm } from "./event-form.js";
+import { currentToday } from "./task-form.js";
+import { addDays, weekdayOf } from "../core/civil.js";
+
+const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const WEEKDAY_FULL = [
+  "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+];
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+const MAX_MARKERS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// The agenda's heading is the one line here he reads every time he opens
+// this, so it is a date a person says out loud, not the ISO string the code
+// happens to key on.
+function agendaHeading(date, today) {
+  const day = Number(date.slice(8, 10));
+  const month = MONTHS[Number(date.slice(5, 7)) - 1];
+  if (date === today) return `Today, ${day} ${month}`;
+  if (date === addDays(today, 1)) return `Tomorrow, ${day} ${month}`;
+  if (date === addDays(today, -1)) return `Yesterday, ${day} ${month}`;
+  return `${WEEKDAY_FULL[weekdayOf(date)]}, ${day} ${month}`;
+}
+
+function timeLabel(row) {
+  if (row.allDay) return "all-day";
+  return row.end ? `${row.start}-${row.end}` : row.start;
+}
+
+// "Last fetched three days ago, and the last attempt failed" is the only
+// thing that distinguishes a quiet calendar from a broken one.
+function stalenessLine(feed, offline) {
+  if (!feed) return null;
+  if (offline) return "Offline. Showing the last calendar that reached this device.";
+  if (feed.lastError) {
+    const when = feed.lastSuccessAt
+      ? new Date(feed.lastSuccessAt).toLocaleDateString()
+      : "never";
+    return `Subscribed calendar isn't updating: ${feed.lastError}. Last worked ${when}.`;
+  }
+  if (feed.lastSuccessAt && Date.now() - feed.lastSuccessAt > DAY_MS) {
+    return `Subscribed calendar last updated ${new Date(feed.lastSuccessAt).toLocaleString()}.`;
+  }
+  return null;
+}
+
+export function mountCalendar(root, { store, today = currentToday() } = {}) {
+  const eventsModel = createEventsModel(store);
+  const feedClient = createFeedClient({ store });
+
+  let year = Number(today.slice(0, 4));
+  let month = Number(today.slice(5, 7));
+  let selected = today;
+  let editing = null;
+  let adding = false;
+
+  let events = [];
+  let tasks = [];
+  let feed = null;
+  let offline = false;
+
+  const overlay = el("div", "calendar-overlay");
+  const panel = el("section", "calendar-panel");
+  overlay.append(panel);
+  root.append(overlay);
+
+  function close() {
+    location.hash = "";
+  }
+
+  function onKey(e) {
+    if (e.key === "Escape") close();
+  }
+  document.addEventListener("keydown", onKey);
+
+  async function loadLocal() {
+    events = await eventsModel.list();
+    tasks = (await store.list("task")).map((row) => ({ id: row.id, ...row.body }));
+  }
+
+  function step(delta) {
+    month += delta;
+    if (month < 1) { month = 12; year -= 1; }
+    if (month > 12) { month = 1; year += 1; }
+    render();
+  }
+
+  function buildHeader() {
+    const header = el("header", "calendar-header");
+    header.append(el("h2", "calendar-title", `${MONTHS[month - 1]} ${year}`));
+
+    const nav = el("div", "calendar-nav");
+
+    const prev = el("button", "calendar-step", "‹");
+    prev.type = "button";
+    prev.dataset.step = "prev";
+    prev.setAttribute("aria-label", "Previous month");
+    prev.addEventListener("click", () => step(-1));
+
+    const todayBtn = el("button", "calendar-today", "Today");
+    todayBtn.type = "button";
+    todayBtn.addEventListener("click", () => {
+      year = Number(today.slice(0, 4));
+      month = Number(today.slice(5, 7));
+      selected = today;
+      render();
+    });
+
+    const next = el("button", "calendar-step", "›");
+    next.type = "button";
+    next.dataset.step = "next";
+    next.setAttribute("aria-label", "Next month");
+    next.addEventListener("click", () => step(1));
+
+    const done = el("button", "calendar-close", "Close");
+    done.type = "button";
+    done.addEventListener("click", close);
+
+    nav.append(prev, todayBtn, next, done);
+    header.append(nav);
+    return header;
+  }
+
+  function buildGrid(weeks, index) {
+    const grid = el("div", "calendar-grid");
+    for (const day of WEEKDAYS) grid.append(el("div", "calendar-weekday", day));
+
+    const monthPrefix = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+
+    for (const week of weeks) {
+      for (const date of week) {
+        const cell = el("button", "calendar-day");
+        cell.type = "button";
+        cell.dataset.date = date;
+        if (date.slice(0, 7) !== monthPrefix) cell.classList.add("calendar-day-outside");
+        if (date === today) cell.classList.add("calendar-day-today");
+        if (date === selected) cell.classList.add("calendar-day-selected");
+
+        cell.append(el("span", "calendar-daynum", String(Number(date.slice(8, 10)))));
+
+        const rows = index.get(date) || [];
+        if (rows.length) {
+          const bars = el("span", "calendar-bars");
+          for (const row of rows.slice(0, MAX_MARKERS)) {
+            bars.append(el("span", `calendar-bar calendar-bar-${row.kind}`));
+          }
+          cell.append(bars);
+          if (rows.length > MAX_MARKERS) {
+            cell.append(el("span", "calendar-more", `+${rows.length - MAX_MARKERS}`));
+          }
+        }
+
+        cell.setAttribute(
+          "aria-label",
+          `${date}, ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`,
+        );
+        cell.addEventListener("click", () => {
+          selected = date;
+          adding = false;
+          editing = null;
+          render();
+        });
+
+        grid.append(cell);
+      }
+    }
+    return grid;
+  }
+
+  function buildRow(row) {
+    const item = el("li", `calendar-row calendar-row-${row.kind}`);
+    item.append(el("span", "calendar-row-time", timeLabel(row)));
+
+    const body = el("div", "calendar-row-body");
+    body.append(el("span", "calendar-row-title", row.title));
+    if (row.location) body.append(el("span", "calendar-row-place", row.location));
+    item.append(body);
+
+    if (row.kind === "feed") {
+      item.append(el("span", "calendar-tag", "SUB"));
+      return item;
+    }
+    if (row.kind === "task") {
+      item.append(el("span", "calendar-tag", "TASK"));
+      return item;
+    }
+
+    const edit = el("button", "calendar-edit", "Edit");
+    edit.type = "button";
+    edit.addEventListener("click", () => { editing = row.id; adding = false; render(); });
+
+    const del = el("button", "calendar-delete", "Delete");
+    del.type = "button";
+    // Two-step, matching the project delete in tasks.js: one tap arms, the
+    // next confirms. An unundoable action sitting next to Edit is not a place
+    // for a single tap.
+    let armed = false;
+    del.addEventListener("click", async () => {
+      if (!armed) {
+        armed = true;
+        del.textContent = "Sure?";
+        del.classList.add("calendar-delete-armed");
+        return;
+      }
+      await eventsModel.remove(row.id);
+      await loadLocal();
+      render();
+    });
+
+    const actions = el("div", "calendar-row-actions");
+    actions.append(edit, del);
+    item.append(actions);
+    return item;
+  }
+
+  function buildAgenda(index) {
+    const agenda = el("div", "calendar-agenda");
+
+    const head = el("div", "calendar-agenda-head");
+    head.append(el("h3", "calendar-agenda-title", agendaHeading(selected, today)));
+
+    const add = el("button", "calendar-add", "+");
+    add.type = "button";
+    add.setAttribute("aria-label", `Add an event on ${selected}`);
+    add.addEventListener("click", () => { adding = true; editing = null; render(); });
+    head.append(add);
+    agenda.append(head);
+
+    if (adding || editing) {
+      const existing = editing ? events.find((e) => e.id === editing) : null;
+      const { form, titleInput } = buildEventForm({
+        initial: existing || { date: selected },
+        submitLabel: editing ? "Save" : "Add",
+        onCancel: () => { adding = false; editing = null; render(); },
+        onDone: async (body) => {
+          if (editing) await eventsModel.update(editing, body);
+          else await eventsModel.add(body);
+          adding = false;
+          editing = null;
+          await loadLocal();
+          render();
+        },
+      });
+      agenda.append(form);
+      titleInput.focus();
+    }
+
+    const rows = index.get(selected) || [];
+    if (!rows.length && !adding && !editing) {
+      agenda.append(el("p", "calendar-empty", "Nothing on this day."));
+    }
+
+    const list = el("ul", "calendar-rows");
+    for (const row of rows) list.append(buildRow(row));
+    agenda.append(list);
+
+    return agenda;
+  }
+
+  function render() {
+    const weeks = monthGrid(year, month);
+    const index = buildAgendaIndex({
+      from: weeks[0][0],
+      to: weeks[5][6],
+      events,
+      tasks,
+      feedEvents: feed ? feed.events : [],
+    });
+
+    panel.textContent = "";
+    panel.append(buildHeader());
+
+    const notice = stalenessLine(feed, offline);
+    if (notice) panel.append(el("p", "calendar-notice", notice));
+
+    panel.append(buildGrid(weeks, index));
+    panel.append(buildAgenda(index));
+  }
+
+  // Paint from local data and the cache immediately -- this is a local-first
+  // app and the month must not be blank while a fetch is in flight. Then
+  // refresh from the server and repaint. Two triggers, not one: the lesson
+  // from the empty-dashboard-labelled-Synced bug.
+  (async () => {
+    await loadLocal();
+    const cached = await feedClient.cached();
+    feed = cached.feed;
+    render();
+
+    const fresh = await feedClient.load();
+    feed = fresh.feed;
+    offline = fresh.offline;
+    render();
+  })().catch((err) => {
+    console.error("calendar failed to load:", err);
+    panel.textContent = "";
+    panel.append(el("p", "calendar-empty", "Couldn't load the calendar. Reload to try again."));
+  });
+
+  return function unmount() {
+    document.removeEventListener("keydown", onKey);
+    root.textContent = "";
+  };
+}

@@ -14,6 +14,8 @@ import { mountHabits } from "./ui/habits.js";
 import { createTasksModel } from "./core/tasks-model.js";
 import { mountTasks } from "./ui/tasks.js";
 import { mountSettings } from "./ui/settings.js";
+import { mountCalendar } from "./ui/calendar.js";
+import { mountCalendarCard } from "./ui/calendar-card.js";
 
 const NAME = "Samuel";
 
@@ -171,9 +173,34 @@ function tasksCard() {
   };
 }
 
+function calendarCard() {
+  return {
+    id: "calendar",
+    title: "Calendar",
+    mount(el) {
+      // Same rejection-handling shape as the two cards above.
+      getStore()
+        .then((store) => mountCalendarCard(el, { store }))
+        .then((card) => cardRefreshers.set("calendar", card.refresh))
+        .catch((err) => {
+          console.error("calendar card failed to mount:", err);
+          el.textContent = "";
+          const message = document.createElement("p");
+          message.className = "calendar-card-empty";
+          message.textContent = "Couldn't load the calendar. Reload to try again.";
+          el.append(message);
+        });
+    },
+  };
+}
+
+// renderShell sets --cards from cards.length and .grid is already
+// repeat(var(--cards, 2), minmax(0, 1fr)), so a third column needs no layout
+// change here.
 const CARDS = [
   habitsCard(),
   tasksCard(),
+  calendarCard(),
 ];
 
 // Five slots per the Canva layout sketch: Notes, Calendar, Temp Mail, Timer,
@@ -182,7 +209,7 @@ const CARDS = [
 // Phase 1 with only Settings live").
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: false, phase: 4 },
-  { id: "calendar", label: "Calendar", icon: "CA", enabled: false, phase: 3 },
+  { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: false, phase: 5 },
   { id: "timer", label: "Timer", icon: "TR", enabled: false, phase: 6 },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
@@ -244,18 +271,75 @@ function closeSettings() {
   if (settingsMount) settingsMount.textContent = "";
 }
 
+// Phase 3's Calendar overlay, deliberately the same shape as Settings above:
+// one lazily-created persistent mount node, and an unmount() the caller must
+// invoke rather than just clearing textContent -- mountCalendar owns a
+// document-level Escape listener that clearing children cannot reach, which
+// is exactly the leak closeSettings() was fixed for.
+let calendarMount = null;
+let calendarUnmount = null;
+// Set SYNCHRONOUSLY, unlike calendarUnmount, which only lands once getStore()
+// resolves. Two calls in the same tick would both get past a
+// `if (calendarUnmount) return` guard and mount two overlays, leaking the
+// first one's document-level Escape listener.
+let calendarOpen = false;
+
+function ensureCalendarMount() {
+  if (!calendarMount) {
+    calendarMount = document.createElement("div");
+    document.body.append(calendarMount);
+  }
+  return calendarMount;
+}
+
+function openCalendar() {
+  if (calendarOpen) return;
+  calendarOpen = true;
+  const mountEl = ensureCalendarMount();
+  getStore()
+    .then((store) => {
+      calendarUnmount = mountCalendar(mountEl, { store });
+    })
+    .catch((err) => {
+      // Same rejection-handling shape as habitsCard()/tasksCard(): a failure
+      // here must not be a silent no-op with a permanently blank overlay.
+      console.error("calendar failed to mount:", err);
+      calendarUnmount = null;
+      mountEl.textContent = "";
+      const message = document.createElement("p");
+      message.className = "settings-error";
+      message.textContent = "Couldn't load the calendar. Reload to try again.";
+      mountEl.append(message);
+    });
+}
+
+function closeCalendar() {
+  calendarOpen = false;
+  if (calendarUnmount) {
+    calendarUnmount();
+    calendarUnmount = null;
+  }
+  if (calendarMount) calendarMount.textContent = "";
+}
+
 // The single source of truth for "is Settings open": the URL hash. Firing
 // on both a fresh load (shot.mjs navigates straight to "/#/settings", per
 // the task brief) and every later hashchange, so a direct link, the dock
 // tile, and the in-screen close button all funnel through one decision
 // instead of three independently-maintained ones.
-function syncSettingsWithHash() {
-  if (location.hash === "#/settings") openSettings();
-  else closeSettings();
+function syncOverlaysWithHash() {
+  // One decision for both overlays rather than two independently-maintained
+  // ones, for the reason the original comment gives: a direct link, a dock
+  // tile and an in-screen close button must all funnel through the same place.
+  if (location.hash === "#/settings") { closeCalendar(); openSettings(); return; }
+  if (location.hash === "#/calendar") { closeSettings(); openCalendar(); return; }
+  closeSettings();
+  closeCalendar();
 }
 
 function onNavigate(id) {
   if (id === "settings") location.hash = "#/settings";
+  if (id === "calendar") location.hash = "#/calendar";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's
@@ -372,12 +456,12 @@ function enterShell(offline) {
   // every later hash change.
   if (!settingsWired) {
     settingsWired = true;
-    window.addEventListener("hashchange", syncSettingsWithHash);
+    window.addEventListener("hashchange", syncOverlaysWithHash);
   }
   // Covers the direct-link case (shot.mjs navigating straight to
   // "/#/settings", per the task brief) as well as a relogin landing back on
   // a hash that was already "#/settings" when the session dropped.
-  syncSettingsWithHash();
+  syncOverlaysWithHash();
 
   if (!offline) {
     getStore()
