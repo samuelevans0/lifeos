@@ -1231,8 +1231,33 @@ body.dnd-active {
   outline-offset: 1px;
 }
 .event-times { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
-.event-repeat-row { display: grid; grid-template-columns: 1fr 5rem; gap: 0.4rem; }
-.event-repeat-row:has(.event-every[hidden]) { grid-template-columns: 1fr; }
+/* Phase 4: the event form builds the SAME repeat cluster the task form does
+   (client/ui/repeat-controls.js), so it needs the same four classes. Only the
+   names differ -- the two forms keep their own visual language, and neither
+   inherits the other's field widths. */
+.event-repeat-detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+.event-repeat-detail[hidden] { display: none; }
+.event-field-wide { grid-column: 1 / -1; }
+.event-weekdays { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.event-weekday-option {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  padding: 0.35rem 0.5rem;
+  cursor: pointer;
+}
+.event-weekday-option input { accent-color: var(--accent); }
 /* Explicit, because of the trap Tasks 14 and 15 both hit in Phase 1: an
    author rule that sets `display` beats the UA stylesheet's
    `[hidden] { display: none }` at equal specificity, and the element stays

@@ -3,24 +3,20 @@
 // directly, and the DOM builder just wires them up -- so a populate-then-
 // submit round trip is testable without a DOM environment.
 //
-// The repeat controls are IMPORTED from task-form.js, not reimplemented.
-// They are pure, they are already the one place that decides how a repeat
-// rule serialises, and a local copy is exactly the "chassis component or
-// local imitation?" mistake the Console build kept catching.
+// The repeat controls are IMPORTED from repeat-controls.js, not reimplemented.
+// They are the one place that decides how a repeat rule serialises, and a
+// local copy is exactly the "chassis component or local imitation?" mistake
+// the Console build kept catching.
+//
+// Phase 4 deleted EVENT_REPEAT_KINDS, which used to filter this form down to
+// four of the six kinds. The reasoning behind that filter was sound -- a kind
+// shipped without its control produces a rule with an empty weekdays array,
+// which is the shape that made a repeating task stop repeating forever -- but
+// the fix was to build the control, not to hide the kind.
 
-import { REPEAT_KINDS, repeatFormValues, repeatFromFormValues } from "./task-form.js";
+import { buildRepeatControls, repeatFormValues, repeatFromFormValues } from "./repeat-controls.js";
 import { RepeatValidationError } from "../core/tasks-model.js";
 import { assertValidEvent, EventValidationError } from "../core/events-model.js";
-
-// Only the kinds that need no input beyond an interval. "Specific weekdays"
-// and "the nth weekday of the month" each need their own control cluster, and
-// shipping the kind WITHOUT the control is how you get a rule with an empty
-// weekdays array -- the exact shape that made a repeating task stop repeating
-// forever in Phase 1.1. Tasks still offer all six; events offer four and are
-// correct about it.
-export const EVENT_REPEAT_KINDS = REPEAT_KINDS.filter(
-  (k) => k.value !== "weekdays" && k.value !== "monthlyNth",
-);
 
 export function eventFormValues(event = {}) {
   return {
@@ -156,30 +152,25 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
   notesInput.value = values.notes;
   notesField.append(notesInput);
 
-  const repeatField = fieldWrap("Repeats");
-  const repeatRow = document.createElement("div");
-  repeatRow.className = "event-repeat-row";
-  const repeatSelect = document.createElement("select");
-  repeatSelect.className = "event-select";
-  for (const kind of EVENT_REPEAT_KINDS) {
-    const option = document.createElement("option");
-    option.value = kind.value;
-    option.textContent = kind.label;
-    repeatSelect.append(option);
-  }
-  // A kind with no <option> would resolve to "" and silently drop the rule on
-  // save -- the DOM footgun Phase 1.1's review caught in task-form.js.
-  repeatSelect.value = EVENT_REPEAT_KINDS.some((k) => k.value === values.kind) ? values.kind : "";
-
-  const everyInput = document.createElement("input");
-  everyInput.type = "number";
-  everyInput.className = "event-input event-every";
-  everyInput.min = "1";
-  everyInput.value = String(values.n || 1);
-  everyInput.setAttribute("aria-label", "Repeat interval");
-
-  repeatRow.append(repeatSelect, everyInput);
-  repeatField.append(repeatRow);
+  // All six kinds, with the weekday and nth clusters that make two of them
+  // meaningful. showAnchor is false: repeatFromFormValues is called below with
+  // anchor forced to "date", because an event is never completed.
+  const repeat = buildRepeatControls({
+    initial: initial.repeat,
+    showAnchor: false,
+    classes: {
+      field: "event-field",
+      fieldWide: "event-field-wide",
+      label: "event-label",
+      select: "event-select",
+      input: "event-input",
+      error: "event-error",
+      weekdays: "event-weekdays",
+      weekdayOption: "event-weekday-option",
+      detail: "event-repeat-detail",
+    },
+  });
+  const repeatField = repeat.kindField;
 
   const status = document.createElement("p");
   status.className = "event-error";
@@ -204,21 +195,20 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
     // A repeating multi-day event is refused by the model, so take the
     // control away here rather than letting him fill the whole form and be
     // rejected on save.
-    repeatSelect.disabled = multiDayBox.checked;
-    if (multiDayBox.checked) repeatSelect.value = "";
-    // The interval only means anything once a kind is chosen. `hidden` rather
-    // than `disabled`: a visible number box next to "Does not repeat" reads
-    // as a control that is broken.
-    everyInput.hidden = repeatSelect.value === "";
+    repeat.select.disabled = multiDayBox.checked;
+    if (multiDayBox.checked) repeat.applyValues(repeatFormValues(null));
   }
   allDayBox.addEventListener("change", syncEnabled);
   multiDayBox.addEventListener("change", syncEnabled);
-  repeatSelect.addEventListener("change", syncEnabled);
   syncEnabled();
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     status.hidden = true;
+
+    // Read once: values() walks the DOM, and the spread below plus the
+    // repeatKind alias must describe the SAME reading of the controls.
+    const repeatValues = repeat.values();
 
     let body;
     try {
@@ -232,8 +222,8 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
         location: locationInput.value,
         allDay: allDayBox.checked,
         multiDay: multiDayBox.checked,
-        repeatKind: repeatSelect.value,
-        n: Number(everyInput.value) || 1,
+        ...repeatValues,
+        repeatKind: repeatValues.kind,
         createdAt: initial.createdAt,
       });
     } catch (err) {
@@ -256,7 +246,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
   form.append(
     titleField, dateField, allDayRow, timesField,
     multiDayRow, endDateField, locationField, notesField,
-    repeatField, status, actions,
+    repeatField, repeat.detail, status, actions,
   );
 
   return { form, titleInput };

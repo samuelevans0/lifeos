@@ -2,7 +2,8 @@
 // environment, which is this codebase's standing convention. The form itself
 // is driven for real in Task 15.
 import { describe, it, expect } from "vitest";
-import { eventFormValues, eventFromFormValues, EVENT_REPEAT_KINDS } from "../../client/ui/event-form.js";
+import { eventFormValues, eventFromFormValues } from "../../client/ui/event-form.js";
+import { REPEAT_KINDS } from "../../client/ui/repeat-controls.js";
 import { EventValidationError } from "../../client/core/events-model.js";
 
 const base = {
@@ -39,20 +40,21 @@ describe("eventFormValues", () => {
   });
 });
 
-describe("EVENT_REPEAT_KINDS", () => {
-  // Shipping a kind WITHOUT the control it needs is how you get a rule with
-  // an empty weekdays array -- the exact shape that made a repeating task
-  // stop repeating forever in Phase 1.1. Events offer four kinds and are
-  // correct about it; tasks still offer all six.
-  it("offers only the kinds that need no control beyond an interval", () => {
-    const values = EVENT_REPEAT_KINDS.map((k) => k.value);
-    expect(values).not.toContain("weekdays");
-    expect(values).not.toContain("monthlyNth");
-    expect(values).toEqual(expect.arrayContaining(["days", "weeks", "monthlyDate", "yearly"]));
+describe("the event form's repeat kinds", () => {
+  // INVERTED in Phase 4, deliberately. This suite used to assert that events
+  // offered only four of the six kinds. The reasoning was sound -- shipping a
+  // kind without the control it needs produces a rule with an empty weekdays
+  // array, the exact shape that made a repeating task stop repeating forever
+  // in Phase 1.1 -- but the fix was to build the control, not to hide the kind.
+  // repeat-controls.js now builds the weekday and nth clusters for both forms.
+  it("offers every kind repeat.js implements, same as tasks", () => {
+    const values = REPEAT_KINDS.map((k) => k.value);
+    expect(values).toContain("weekdays");
+    expect(values).toContain("monthlyNth");
   });
 
-  it("keeps the empty 'does not repeat' option", () => {
-    expect(EVENT_REPEAT_KINDS[0].value).toBe("");
+  it("keeps the empty 'does not repeat' option first", () => {
+    expect(REPEAT_KINDS[0].value).toBe("");
   });
 });
 
