@@ -40,6 +40,10 @@ body {
 
 #root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
 
+/* Set by client/main.js while any dock app is open. The apps are windows over
+   the dashboard; the dashboard must hold still underneath them. */
+body.app-open { overflow: hidden; }
+
 .greeting {
   font-family: var(--sans);
   font-weight: 700;
@@ -976,22 +980,25 @@ body.dnd-active {
 .settings-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(4, 6, 5, 0.72);
+  background: rgba(4, 6, 5, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   display: grid;
   place-items: center;
-  padding: 1.5rem;
+  padding: 1.25rem;
   z-index: 40;
 }
 
 .settings-panel {
   width: min(34rem, 100%);
-  max-height: min(42rem, 90vh);
+  max-height: 88dvh;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: 0.6rem;
   display: grid;
   grid-template-rows: auto 1fr;
   min-height: 0;
+  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5);
 }
 
 .settings-head {
@@ -1025,6 +1032,8 @@ body.dnd-active {
 
 .settings-body {
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 1.1rem 1.25rem 1.5rem;
   display: grid;
   gap: 1.4rem;
@@ -1200,9 +1209,16 @@ body.dnd-active {
   padding: 0.15rem 0;
 }
 
-@media (max-width: 860px) {
-  .settings-overlay { padding: 0; }
-  .settings-panel { width: 100%; height: 100%; max-height: 100%; border-radius: 0; }
+/* Below 480px a centred window with margins wastes the only screen space
+   there is, so both apps go full-bleed. Above it they stay windows -- a phone
+   in landscape and a small laptop are both better served by the window. */
+@media (max-width: 480px) {
+  .calendar-overlay, .settings-overlay { padding: 0; }
+  .calendar-panel, .settings-panel {
+    width: 100%; max-width: none;
+    height: 100dvh; max-height: 100dvh;
+    border-radius: 0; border: none;
+  }
 }
 
 /* --- Phase 3: the event form ------------------------------------------- */
@@ -1280,16 +1296,41 @@ body.dnd-active {
 .event-submit:disabled { opacity: 0.5; cursor: default; }
 
 /* --- Phase 3: the Calendar dock app ------------------------------------ */
+/* Phase 4: a window, not a page. The old rule made .calendar-overlay the
+   scroll container with a 94%-opaque backdrop and let the panel sit at the
+   top of it, which is why the Calendar read as a document rather than an app.
+   Settings shares this geometry -- one place decides what an app looks like. */
 .calendar-overlay {
   position: fixed; inset: 0; z-index: 30;
-  background: rgba(16, 19, 18, 0.94);
-  overflow-y: auto;
-  padding: 1rem;
+  display: grid; place-items: center;
+  padding: 1.25rem;
+  background: rgba(4, 6, 5, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .calendar-panel {
-  max-width: 44rem; margin: 0 auto;
+  width: min(46rem, 100%);
+  max-height: 88dvh;
   background: var(--panel); border: 1px solid var(--line);
-  border-radius: 0.4rem; padding: 1rem;
+  border-radius: 0.6rem;
+  display: grid; grid-template-rows: auto 1fr;
+  min-height: 0;
+  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5);
+}
+.calendar-head {
+  padding: 0.9rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+/* The ONLY scroll container inside the Calendar. overscroll-behavior stops a
+   flick at the end of the agenda from chaining through to the dashboard
+   underneath -- that is half of "no scrolling on mobile in all apps"; the
+   body.app-open lock in client/main.js is the other half. */
+.calendar-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+  padding: 0.85rem 1rem 1rem;
 }
 .calendar-header {
   display: flex; align-items: baseline; justify-content: space-between;
@@ -1420,8 +1461,8 @@ body.dnd-active {
    Seven columns at roughly 50px. Day number and up to three bars, no text --
    a chip with a truncated label in a 50px cell is noise. */
 @media (max-width: 640px) {
-  .calendar-overlay { padding: 0.4rem; }
-  .calendar-panel { padding: 0.6rem; border-radius: 0.25rem; }
+  .calendar-head { padding: 0.7rem 0.75rem 0.6rem; }
+  .calendar-body { padding: 0.7rem 0.75rem 0.9rem; }
   .calendar-title { font-size: 1.15rem; }
   .calendar-day { min-height: 2.9rem; padding: 0.2rem; }
   .calendar-daynum { font-size: 0.7rem; }

@@ -223,8 +223,28 @@ const DOCK = [
 // through Settings). One persistent mount point, created lazily and reused;
 // mounting/unmounting only ever touches this node's children, never the
 // dashboard underneath it.
+// Half of "no scrolling on mobile in all apps"; the other half is
+// overscroll-behavior on each panel's scroller (public/app.css). An app is a
+// window over the dashboard, and a window whose background scrolls under your
+// thumb is not a window.
+//
+// COUNTED, not boolean. syncOverlaysWithHash closes one overlay and opens the
+// other inside a single call, so a plain remove-on-close would unlock the page
+// while an app was still on screen. Clamped at zero so a stray close can't
+// drive it negative and then need two opens to lock again.
+let overlayDepth = 0;
+function setOverlayOpen(open) {
+  overlayDepth = Math.max(0, overlayDepth + (open ? 1 : -1));
+  document.body.classList.toggle("app-open", overlayDepth > 0);
+}
+
 let settingsMount = null;
 let settingsWired = false;
+// Mirrors calendarOpen below, and exists for the same reason plus one more:
+// syncOverlaysWithHash's fall-through branch calls closeSettings() on EVERY
+// hash change to "#", so without this the counter above would decrement once
+// per navigation whether or not Settings was ever open.
+let settingsOpen = false;
 // mountSettings() (client/ui/settings.js) returns an unmount() function that
 // releases the one listener a plain `settingsMount.textContent = ""` can't
 // reach -- a document-level Escape handler, not scoped to any node inside
@@ -244,6 +264,9 @@ function ensureSettingsMount() {
 }
 
 function openSettings() {
+  if (settingsOpen) return;
+  settingsOpen = true;
+  setOverlayOpen(true);
   const mountEl = ensureSettingsMount();
   getStore()
     .then((store) => {
@@ -264,6 +287,9 @@ function openSettings() {
 }
 
 function closeSettings() {
+  if (!settingsOpen) return;
+  settingsOpen = false;
+  setOverlayOpen(false);
   if (settingsUnmount) {
     settingsUnmount();
     settingsUnmount = null;
@@ -295,6 +321,7 @@ function ensureCalendarMount() {
 function openCalendar() {
   if (calendarOpen) return;
   calendarOpen = true;
+  setOverlayOpen(true);
   const mountEl = ensureCalendarMount();
   getStore()
     .then((store) => {
@@ -316,6 +343,7 @@ function openCalendar() {
 function closeCalendar() {
   const wasOpen = calendarOpen;
   calendarOpen = false;
+  if (wasOpen) setOverlayOpen(false);
   if (calendarUnmount) {
     calendarUnmount();
     calendarUnmount = null;

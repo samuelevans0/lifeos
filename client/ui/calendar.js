@@ -116,12 +116,28 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   const overlay = el("div", "calendar-overlay");
   const panel = el("section", "calendar-panel");
+  // Two rows, created once and refilled by render(). The header must stay put
+  // while the body scrolls -- a month you have to scroll back up to page is
+  // the difference between a window and a document.
+  const head = el("div", "calendar-head");
+  const body = el("div", "calendar-body");
+  panel.append(head, body);
   overlay.append(panel);
   root.append(overlay);
 
   function close() {
     location.hash = "";
   }
+
+  // Clicking the scrim (not the panel itself) closes, same convention as
+  // Escape -- both just clear the hash; syncOverlaysWithHash does the rest.
+  // `event.target === overlay` rather than `!panel.contains(target)`: a click
+  // that begins inside the panel and releases outside it must NOT close the
+  // app mid-edit, and only the identity check gets that right. Copied
+  // deliberately from settings.js, which has had it since Task 16.
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) close();
+  });
 
   function onKey(e) {
     if (e.key === "Escape") close();
@@ -331,14 +347,15 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
       feedEvents: feed ? feed.events : [],
     });
 
-    panel.textContent = "";
-    panel.append(buildHeader());
+    head.textContent = "";
+    head.append(buildHeader());
 
+    body.textContent = "";
     const notice = stalenessLine(feed, offline);
-    if (notice) panel.append(el("p", "calendar-notice", notice));
+    if (notice) body.append(el("p", "calendar-notice", notice));
 
-    panel.append(buildGrid(weeks, index));
-    panel.append(buildAgenda(index));
+    body.append(buildGrid(weeks, index));
+    body.append(buildAgenda(index));
   }
 
   // Paint from local data and the cache immediately -- this is a local-first
@@ -357,8 +374,9 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     render();
   })().catch((err) => {
     console.error("calendar failed to load:", err);
-    panel.textContent = "";
-    panel.append(el("p", "calendar-empty", "Couldn't load the calendar. Reload to try again."));
+    head.textContent = "";
+    body.textContent = "";
+    body.append(el("p", "calendar-empty", "Couldn't load the calendar. Reload to try again."));
   });
 
   return function unmount() {
