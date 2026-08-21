@@ -8,6 +8,7 @@
 import { addDays } from "../core/civil.js";
 import { buildAgendaIndex } from "../core/expand.js";
 import { createEventsModel } from "../core/events-model.js";
+import { createRemindersModel } from "../core/reminders-model.js";
 import { createFeedClient } from "../core/feed.js";
 import { currentToday } from "./task-form.js";
 
@@ -51,19 +52,20 @@ function dayHeading(date, today) {
 
 export function mountCalendarCard(root, { store }) {
   const eventsModel = createEventsModel(store);
+  const remindersModel = createRemindersModel(store);
   const feedClient = createFeedClient({ store });
 
   let feed = null;
   let offline = false;
 
-  function paint({ events, tasks, today }) {
+  function paint({ events, reminders, today }) {
     root.textContent = "";
 
     const index = buildAgendaIndex({
       from: today,
       to: addDays(today, DAYS_AHEAD),
       events,
-      tasks,
+      reminders,
       feedEvents: feed ? feed.events : [],
     });
 
@@ -99,8 +101,8 @@ export function mountCalendarCard(root, { store }) {
   async function readLocal() {
     const today = currentToday();
     const events = await eventsModel.list();
-    const tasks = (await store.list("task")).map((row) => ({ id: row.id, ...row.body }));
-    return { events, tasks, today };
+    const reminders = await remindersModel.list();
+    return { events, reminders, today };
   }
 
   // Two triggers, not one. A card that mounts once from local storage shows an

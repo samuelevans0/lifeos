@@ -82,7 +82,7 @@ function sortRows(rows) {
   });
 }
 
-export function buildAgendaIndex({ from, to, events = [], feedEvents = [], tasks = [] }) {
+export function buildAgendaIndex({ from, to, events = [], feedEvents = [], reminders = [] }) {
   const index = new Map();
 
   for (const event of events) {
@@ -129,31 +129,31 @@ export function buildAgendaIndex({ from, to, events = [], feedEvents = [], tasks
     }
   }
 
-  for (const task of tasks) {
-    if (task.completedAt) continue;
-    // Due beats scheduled: a deadline is the date that matters, and showing
-    // the same task on two days would be worse than showing it on one.
-    const date = task.due || task.scheduled;
-    if (!date) continue;
-    if (compare(date, from) < 0 || compare(date, to) > 0) continue;
-    // Phase 4: a task may carry a time, which makes it a timed row and sorts
-    // it among the day's real appointments rather than always to the top.
-    // `at` attaches to whichever date was just chosen above, so a task cannot
-    // read 14:00 on the timeline and midnight in the agenda.
-    pushRow(index, date, {
-      kind: "task",
-      id: task.id,
-      title: task.title,
-      allDay: !task.at,
-      start: task.at || null,
+  // REMINDERS, not tasks. Phase 5 took every dated field off a task -- the
+  // owner had never used one, and anything with a WHEN is a reminder now.
+  // So the thing a calendar shows alongside events is a reminder.
+  //
+  // A completed one is gone from the calendar: ticking the box is what
+  // removes it, and it has been ticked. An OVERDUE one is not completed, so
+  // it still renders on the day it was due -- it does not quietly vanish
+  // because its moment passed.
+  for (const reminder of reminders) {
+    if (reminder.completedAt) continue;
+    if (!reminder.due) continue;
+    if (compare(reminder.due, from) < 0 || compare(reminder.due, to) > 0) continue;
+    pushRow(index, reminder.due, {
+      kind: "reminder",
+      id: reminder.id,
+      title: reminder.title,
+      allDay: !reminder.at,
+      start: reminder.at || null,
       end: null,
       location: "",
-      notes: task.notes || "",
-      spanStart: date,
-      spanEnd: date,
+      notes: reminder.notes || "",
+      spanStart: reminder.due,
+      spanEnd: reminder.due,
     });
   }
-
   for (const rows of index.values()) sortRows(rows);
   return index;
 }

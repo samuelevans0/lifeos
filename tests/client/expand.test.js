@@ -92,31 +92,6 @@ describe("buildAgendaIndex", () => {
     expect(idx.get("2026-08-10")[0]).toMatchObject({ kind: "feed", title: "Standup" });
   });
 
-  it("places a task on its due date, and prefers due over scheduled", () => {
-    const idx = buildAgendaIndex({
-      ...window,
-      tasks: [{ id: "t1", title: "Rent", due: "2026-08-12", scheduled: "2026-08-15" }],
-    });
-    expect(idx.get("2026-08-12")[0]).toMatchObject({ kind: "task", title: "Rent" });
-    expect(idx.has("2026-08-15")).toBe(false);
-  });
-
-  it("falls back to a task's scheduled date when there is no due date", () => {
-    const idx = buildAgendaIndex({
-      ...window,
-      tasks: [{ id: "t1", title: "Plants", due: null, scheduled: "2026-08-15" }],
-    });
-    expect(idx.get("2026-08-15")[0].kind).toBe("task");
-  });
-
-  it("leaves completed tasks out", () => {
-    const idx = buildAgendaIndex({
-      ...window,
-      tasks: [{ id: "t1", title: "Done", due: "2026-08-12", completedAt: 1 }],
-    });
-    expect(idx.has("2026-08-12")).toBe(false);
-  });
-
   it("sorts all-day first, then by start time, then by title", () => {
     const idx = buildAgendaIndex({
       ...window,
@@ -136,62 +111,62 @@ describe("buildAgendaIndex", () => {
   });
 });
 
-// Phase 4: a task may carry a time, which makes it a timed row rather than an
-// all-day one. `at` attaches to whichever date the task shows on -- the same
-// due-beats-scheduled rule this file already applies -- so a task cannot read
-// 14:00 on one surface and midnight on another.
-describe("a task with a time", () => {
-  const window = { from: "2026-08-21", to: "2026-08-21" };
+// Reminders replaced tasks on the calendar in Phase 5: a task has no date any
+// more, so it is not on a calendar at all. A reminder is.
+describe("reminders on the calendar", () => {
+  const window = { from: "2026-08-21", to: "2026-08-23" };
 
-  it("places a task with a time as a timed row", () => {
+  it("places a reminder on its due date as a timed row when it has a time", () => {
     const index = buildAgendaIndex({
       ...window,
-      tasks: [{ id: "t1", title: "Call the dentist", scheduled: "2026-08-21", at: "14:00" }],
+      reminders: [{ id: "r1", title: "Crock pot", due: "2026-08-21", at: "07:30" }],
     });
     const [row] = index.get("2026-08-21");
+    expect(row.kind).toBe("reminder");
     expect(row.allDay).toBe(false);
-    expect(row.start).toBe("14:00");
+    expect(row.start).toBe("07:30");
   });
 
-  it("keeps a task without a time as an all-day row", () => {
+  it("places one without a time as an all-day row", () => {
     const index = buildAgendaIndex({
       ...window,
-      tasks: [{ id: "t2", title: "Sweep the garage", scheduled: "2026-08-21" }],
+      reminders: [{ id: "r2", title: "Wash the sleepmask", due: "2026-08-21" }],
     });
     expect(index.get("2026-08-21")[0].allDay).toBe(true);
-    expect(index.get("2026-08-21")[0].start).toBe(null);
   });
 
-  it("sorts a timed task among the day's timed rows", () => {
+  it("drops a ticked reminder -- the box is what removes it", () => {
     const index = buildAgendaIndex({
       ...window,
-      events: [{
-        id: "e1", title: "Standup", date: "2026-08-21", endDate: null,
-        start: "09:30", end: null, location: "", repeat: null,
-      }],
-      tasks: [{ id: "t1", title: "Dentist", scheduled: "2026-08-21", at: "08:00" }],
-    });
-    expect(index.get("2026-08-21").map((r) => r.title)).toEqual(["Dentist", "Standup"]);
-  });
-
-  it("still puts an untimed task above every timed row", () => {
-    const index = buildAgendaIndex({
-      ...window,
-      events: [{
-        id: "e1", title: "Standup", date: "2026-08-21", endDate: null,
-        start: "09:30", end: null, location: "", repeat: null,
-      }],
-      tasks: [{ id: "t2", title: "Undated chore", due: "2026-08-21" }],
-    });
-    expect(index.get("2026-08-21").map((r) => r.title)).toEqual(["Undated chore", "Standup"]);
-  });
-
-  it("uses the DUE date's time when a task has both dates", () => {
-    const index = buildAgendaIndex({
-      from: "2026-08-21", to: "2026-08-23",
-      tasks: [{ id: "t3", title: "Report", due: "2026-08-23", scheduled: "2026-08-21", at: "16:00" }],
+      reminders: [{ id: "r3", title: "Done", due: "2026-08-21", completedAt: 1 }],
     });
     expect(index.get("2026-08-21")).toBeUndefined();
-    expect(index.get("2026-08-23")[0].start).toBe("16:00");
+  });
+
+  it("KEEPS an overdue one on the day it was due", () => {
+    // The whole point: its moment passing does not remove it. Only ticking
+    // does, and this one has not been ticked.
+    const index = buildAgendaIndex({
+      from: "2026-08-01", to: "2026-08-23",
+      reminders: [{ id: "r4", title: "Missed it", due: "2026-08-02", at: "09:00" }],
+    });
+    expect(index.get("2026-08-02").map((r) => r.title)).toEqual(["Missed it"]);
+  });
+
+  it("sorts a timed reminder among the day's timed rows", () => {
+    const index = buildAgendaIndex({
+      ...window,
+      events: [ev({ id: "e1", title: "Standup", date: "2026-08-21", start: "09:30" })],
+      reminders: [{ id: "r5", title: "Crock pot", due: "2026-08-21", at: "07:30" }],
+    });
+    expect(index.get("2026-08-21").map((r) => r.title)).toEqual(["Crock pot", "Standup"]);
+  });
+
+  it("ignores one outside the window", () => {
+    const index = buildAgendaIndex({
+      ...window,
+      reminders: [{ id: "r6", title: "Later", due: "2026-09-01" }],
+    });
+    expect(index.size).toBe(0);
   });
 });

@@ -1,27 +1,32 @@
-// The 9 AM brief. Lists every event and every outstanding task by name.
+// The 9 AM brief. Lists today's events and every reminder that wants
+// attention, all by name.
 //
 // This directory is the ONLY server-side code permitted to read inside a
-// record body -- see src/brief/README.md for the rule and why it is worth
-// keeping. Phase 3 (2026-08-20) changed what this SAYS, at the owner's
-// request: it lists rather than counts. Two consequences he was told about
-// and accepted:
-//   - Habits are gone from it entirely. The streak is on the first card of
-//     the app; it does not need to be on the lock screen. So a day where only
-//     habits are outstanding now sends no push at all.
-//   - The body carries titles from a SUBSCRIBED calendar, which is text he
-//     did not write. Hence cleanTitle(), now shared with reminders.js.
-import { sectionTasks } from "../../client/core/sort-tasks.js";
+// record body -- see src/brief/README.md.
+//
+// Phase 3 made it list rather than count, and dropped habits: the streak is
+// the first card in the app and does not need to be on a lock screen too.
+// The consequence, which the owner accepted, is that a day where only habits
+// are outstanding sends no push at all.
+//
+// Phase 5 swapped tasks for REMINDERS. A task has no date any more, so it has
+// nothing to say at 9 AM; a reminder has a due moment and stays until it is
+// ticked, which is exactly what a morning brief is for. The owner asked for
+// ALL of the day's reminders here, not only the overdue ones.
+//
+// The body carries titles from a SUBSCRIBED calendar, which is text he did
+// not write. Hence cleanTitle(), shared with reminders.js.
+import { sectionReminders } from "../../client/core/reminders-model.js";
 import { buildAgendaIndex } from "../../client/core/expand.js";
 import { todayCivil } from "../../shared/civil.js";
 import { cleanTitle } from "./text.js";
-
 // A push body is not a tweet -- iOS collapses it to a few lines and expands on
 // long-press -- but it is not unbounded either. 600 is roughly a dozen lines,
 // which is more than any real day, and the cap exists so one absurd feed title
 // cannot eat the whole notification.
 const MAX_BODY = 600;
 const MAX_EVENTS = 8;
-const MAX_TASKS = 8;
+const MAX_REMINDERS = 8;
 
 async function loadByType(db, type) {
   const { results } = await db
@@ -60,7 +65,7 @@ async function loadFeedEvents(db) {
 
 // Lists up to `max` names, then says how many it left out. Returns null for an
 // empty list so the caller can drop the whole line.
-function namedList(label, titles, max = MAX_TASKS) {
+function namedList(label, titles, max = MAX_REMINDERS) {
   if (titles.length === 0) return null;
   // `.map((t) => cleanTitle(t))`, NOT `.map(cleanTitle)`. Array.map passes
   // (value, index, array), and cleanTitle's second parameter is its length cap
@@ -81,21 +86,21 @@ function namedList(label, titles, max = MAX_TASKS) {
 export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" }) {
   const today = todayCivil(now, timezone, dayBoundary);
 
-  const [tasks, events, feedEvents] = await Promise.all([
-    loadByType(db, "task"),
+  const [reminders, events, feedEvents] = await Promise.all([
+    loadByType(db, "reminder"),
     loadByType(db, "event"),
     loadFeedEvents(db),
   ]);
 
-  const sections = sectionTasks(tasks, today);
+  const sections = sectionReminders(reminders, today);
 
   // The same function the Calendar app and card use, over a one-day window --
   // so the push agrees with what he sees when he opens it, including repeat
-  // expansion and multi-day spans. Tasks are passed empty on purpose: they are
-  // listed below under their own labels, and having them appear twice would
-  // make the brief read as though there were more to do than there is.
+  // expansion and multi-day spans. Reminders are passed empty on purpose: they
+  // are listed below under their own labels, and appearing twice would make the
+  // brief read as though there were more to do than there is.
   const index = buildAgendaIndex({
-    from: today, to: today, events, feedEvents, tasks: [],
+    from: today, to: today, events, feedEvents, reminders: [],
   });
   const dayRows = index.get(today) || [];
 
@@ -110,16 +115,11 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
     lines.push(`+${dayRows.length - MAX_EVENTS} more`);
   }
 
-  const overdue = namedList("Overdue", sections.overdue.map((t) => t.title));
-  // Due-today first, then scheduled-today: both are "on today", and the order
-  // matches the card. A due date is a deadline and a scheduled one is not, so
-  // the deadline goes first.
-  const todayTitles = [
-    ...sections.dueToday.map((t) => t.title),
-    ...sections.scheduledToday.map((t) => t.title),
-  ];
-  const todayLine = namedList("Today", todayTitles);
-
+  // Overdue first, because a reminder that has been sitting there is the
+  // thing most worth saying. Then everything due today -- the owner asked for
+  // all of it, not just what he has already missed.
+  const overdue = namedList("Overdue", sections.overdue.map((r) => r.title));
+  const todayLine = namedList("Reminders", sections.today.map((r) => r.title));
   if (overdue) lines.push(overdue);
   if (todayLine) lines.push(todayLine);
 

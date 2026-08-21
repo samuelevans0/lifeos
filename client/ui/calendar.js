@@ -12,6 +12,7 @@ import { buildAgendaIndex } from "../core/expand.js";
 import { createEventsModel } from "../core/events-model.js";
 import { createFeedClient } from "../core/feed.js";
 import { createFeedReminderModel } from "../core/feed-reminders.js";
+import { createRemindersModel } from "../core/reminders-model.js";
 import { buildReminderPicker } from "./reminder-picker.js";
 import { buildEventForm } from "./event-form.js";
 import { buildDayView } from "./day-view.js";
@@ -112,6 +113,7 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   const eventsModel = createEventsModel(store);
   const feedClient = createFeedClient({ store });
   const feedReminders = createFeedReminderModel(store);
+  const remindersModel = createRemindersModel(store);
 
   let year = Number(today.slice(0, 4));
   let month = Number(today.slice(5, 7));
@@ -131,7 +133,7 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   let view = WIDE ? "week" : "day";
 
   let events = [];
-  let tasks = [];
+  let reminders = [];
   let habits = [];
   let entries = [];
   let pauses = [];
@@ -181,9 +183,9 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   async function loadLocal() {
     const rows = (type) => store.list(type).then((r) => r.map((x) => ({ id: x.id, ...x.body })));
     let map;
-    [events, tasks, habits, entries, pauses, map] = await Promise.all([
+    [events, reminders, habits, entries, pauses, map] = await Promise.all([
       eventsModel.list(),
-      rows("task"),
+      remindersModel.list(),
       rows("habit"),
       rows("habit_entry"),
       rows("habit_pause"),
@@ -522,7 +524,7 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
       from: weeks[0][0],
       to: weeks[5][6],
       events,
-      tasks,
+      reminders,
       feedEvents: feed ? feed.events : [],
     });
 

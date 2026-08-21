@@ -10,24 +10,18 @@
 // buckets a task belongs in. This file only composes it, the same
 // direct-composition discipline habits.js uses for streak.js.
 //
-// Two semantics the owner drew a hard line on:
-//   - A due date is a hard deadline that can go overdue. A scheduled date
-//     never goes overdue -- a past one rolls forward to "scheduled today".
-//     (Both live entirely inside sort-tasks.js; nothing here re-checks a
-//     date against `today`.)
-//   - Repeat anchoring is a genuine fork in complete(), not a detail:
-//     `anchor: "date"` reschedules from the task's own due/scheduled date
-//     (rent stays on the 1st even if paid late); `anchor: "completion"`
-//     reschedules from the moment it was actually done (water the plants
-//     three days after you last did). Swapping them produces a task that
-//     either drifts forward every late completion, or one that never moves.
+// Phase 5 took every dated field off a task. The owner had 22 open tasks and
+// not one carried a due date, a scheduled date, a repeat rule or a time -- he
+// had never used any of it. Anything with a WHEN is a reminder now
+// (client/core/reminders-model.js); a task is a thing to do, with projects
+// and subtasks and no claim about when.
+//
+// What that deleted from here: assertRepeatHasAnchorDate, assertValidTaskExtras,
+// assertValidRepeat, and completeTask's whole reschedule branch. The repeat
+// CONTROLS were not deleted -- client/ui/repeat-controls.js moved to the
+// reminder form, which is what Phase 4 extracted it for.
 import { sectionTasks } from "./sort-tasks.js";
 import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
-import { nextOccurrence } from "./repeat.js";
-// normaliseReminders throws ReminderValidationError, which extends Error but is
-// NOT RepeatValidationError -- assertValidTaskExtras re-throws it as the latter
-// so the task form still has exactly one class to catch.
-import { normaliseReminders, ReminderValidationError } from "./reminders.js";
 
 function toRecord(row) {
   return { id: row.id, ...row.body };
@@ -37,126 +31,20 @@ function toRecord(row) {
 // but must never be persisted -- a distinct class from a plain Error so
 // callers (the form's submit handler, tests) can tell "this is a
 // validation failure to show the user" apart from anything unexpected.
-// Defined once, used by both assertValidRepeat (the model's own guard,
-// below) and repeatFromFormValues (the view's guard, further down).
+// Still exported and still used: repeat-controls.js throws it from
+// repeatFromFormValues, and the reminder form catches it. The model-side
+// guards that also used it are gone with the dated task fields.
 export class RepeatValidationError extends Error {}
 
-// Structural backstop, independent of the view's own guard
-// (repeatFromFormValues throwing before the form ever calls model.add/
-// update): the model itself refuses to persist a "weekdays" rule with no
-// days selected, so no caller -- the editor, a direct test, a future
-// import/sync path -- can write the one shape that makes a repeating task
-// silently stop repeating forever (see repeatFromFormValues's comment on
-// the same check for the full mechanism). Scoped to exactly this shape,
-// not repeat rules generally: it is the one rule shape that turns into a
-// silent, unrecoverable failure via nextOccurrence returning null: every
-// other kind is normalized to a safe default at the repeat.js engine
-// layer itself (`Number(rule.n) > 0 ? Number(rule.n) : 1`).
-function assertValidRepeat(repeat) {
-  if (repeat && repeat.kind === "weekdays" && (!Array.isArray(repeat.weekdays) || repeat.weekdays.length === 0)) {
-    throw new RepeatValidationError("A weekdays repeat rule needs at least one day selected.");
-  }
+// completeTask(store, task). `task` is a store row ({id, body, ...}), the
+// shape store.get(id) returns, not a flattened record.
+export async function completeTask(store, task) {
+  // A task no longer repeats, so this no longer forks. The return value stays
+  // -- mountTasks branches on it to decide what to do with a parent's
+  // subtasks, and "rescheduled" is simply never returned any more.
+  await store.put("task", task.id, { ...task.body, completedAt: Date.now() });
+  return "completed";
 }
-
-// Review finding (final whole-branch review, item 4 -- IMPORTANT): with
-// both due and scheduled null, completeTask's `due: body.due ? next :
-// null, scheduled: body.scheduled ? next : null` writes null right back
-// out even though nextOccurrence computed a real date -- each ternary only
-// ever rolls forward a field that was ALREADY populated. So ticking the
-// checkbox on a repeating task with no dates leaves completedAt null and
-// both date fields null, forever: the row reappears completely unchanged,
-// with no error at any step. Reachable in one step from the add form: pick
-// "Every N days," leave both Due and Scheduled blank.
-//
-// Fix chosen: block the save (this guard), the same way assertValidRepeat
-// above blocks the empty-weekdays shape -- not seed a date from `today`.
-// Seeding would mean picking FOR the owner which of due/scheduled to
-// populate, and the two are not interchangeable (due is a hard deadline
-// that can go overdue; scheduled never does) -- a save button silently
-// making that call is its own kind of surprise. Structural backstop,
-// independent of the view's own guard (buildTaskForm's submit handler
-// checks this synchronously before any side-effecting work, same as its
-// existing repeatFromFormValues try/catch) -- see that guard's comment for
-// the full mechanism.
-function assertRepeatHasAnchorDate(repeat, due, scheduled) {
-  if (repeat && !due && !scheduled) {
-    throw new RepeatValidationError("A repeating task needs a due or scheduled date to repeat from.");
-  }
-}
-
-const TASK_TIME_RE = /^\d{2}:\d{2}$/;
-
-// Phase 4. A task may carry a time, which is what makes "remind me at the time
-// of" mean anything for a task at all -- without one there is nothing to count
-// back from. It attaches to whichever date the task shows on (due beats
-// scheduled), the same rule buildAgendaIndex applies.
-//
-// Same family as assertRepeatHasAnchorDate above, and blocked the same way: a
-// task with reminders and no date can never fire one, and would sit there
-// looking configured forever.
-function assertValidTaskExtras(body) {
-  if (body.at && !TASK_TIME_RE.test(body.at)) {
-    throw new RepeatValidationError("That time isn't a time.");
-  }
-  if (body.at && !body.due && !body.scheduled) {
-    throw new RepeatValidationError("A task needs a due or scheduled date before it can have a time.");
-  }
-  if (Array.isArray(body.reminders) && body.reminders.length > 0) {
-    if (!body.due && !body.scheduled) {
-      throw new RepeatValidationError("A task needs a due or scheduled date to be reminded about.");
-    }
-    try {
-      normaliseReminders(body.reminders, !body.at);
-    } catch (err) {
-      if (err instanceof ReminderValidationError) throw new RepeatValidationError(err.message);
-      throw err;
-    }
-  }
-}
-
-// completeTask(store, task, today) -- the one piece of real logic this card
-// has. `task` is a store row ({id, body, ...}), the shape store.get(id)
-// returns, not a flattened record -- kept as a standalone export (not
-// folded into the model closure) so the brief's reference implementation
-// and this file's actual implementation are checkable against each other
-// line for line.
-// Returns "completed" or "rescheduled". The caller needs to know which,
-// because a parent's subtasks are handled differently in each case: a
-// completed parent closes its children out, a rescheduled one resets them
-// to unchecked for the next occurrence. Previously this returned store.put's
-// value, which told the caller nothing.
-export async function completeTask(store, task, today) {
-  const body = task.body;
-  if (!body.repeat) {
-    await store.put("task", task.id, { ...body, completedAt: Date.now() });
-    return "completed";
-  }
-
-  const anchorDate = body.repeat.anchor === "completion" ? today : (body.due || body.scheduled || today);
-  const next = nextOccurrence(body.repeat, anchorDate);
-
-  // An unrecognised repeat rule must complete the task, not loop or strand
-  // it -- nextOccurrence returns null here, never throws.
-  if (!next) {
-    await store.put("task", task.id, { ...body, completedAt: Date.now() });
-    return "completed";
-  }
-
-  await store.put("task", task.id, {
-    ...body,
-    completedAt: null,
-    due: body.due ? next : null,
-    scheduled: body.scheduled ? next : null,
-  });
-  return "rescheduled";
-}
-
-// Two tasks' order values are only comparable within one sibling group:
-// same project AND same parent. A subtask of A and a subtask of B can both
-// legitimately sit at order 0, and that means nothing across the two.
-// Two tasks' order values are only comparable within one sibling group:
-// same project AND same parent. A subtask of A and a subtask of B can both
-// legitimately sit at order 0, and that means nothing across the two.
 function sameGroup(a, b) {
   return (a.project ?? null) === (b.project ?? null)
       && (a.parentId ?? null) === (b.parentId ?? null);
@@ -229,17 +117,10 @@ export function createTasksModel(store) {
         if (parent.parentId) throw new Error("subtasks nest one level only");
       }
 
-      assertValidRepeat(repeat);
-      assertRepeatHasAnchorDate(repeat, fields.due, fields.scheduled);
-      assertValidTaskExtras(fields);
       const id = crypto.randomUUID();
       await store.put("task", id, {
         title: String(fields.title || "").trim(),
         notes: fields.notes || "",
-        due: fields.due || null,
-        scheduled: fields.scheduled || null,
-        at: fields.at || null,
-        reminders: Array.isArray(fields.reminders) ? fields.reminders : [],
         project: fields.project || null,
         parentId,
         // A real position, never null. Every task Phase 1 and Phase 1.1
@@ -265,7 +146,6 @@ export function createTasksModel(store) {
     },
 
     async update(id, fields) {
-      if ("repeat" in fields) assertValidRepeat(fields.repeat);
       const row = await store.get(id);
       if (!row) return;
       const merged = { ...row.body, ...fields };
@@ -274,10 +154,6 @@ export function createTasksModel(store) {
       // task) or only touches `due`/`scheduled` (clearing the one date a
       // repeating task depended on) must both be caught, and neither is
       // visible from `fields` alone.
-      assertRepeatHasAnchorDate(merged.repeat, merged.due, merged.scheduled);
-      // Merged, not `fields`, for the same reason as the line above: clearing
-      // the one date a reminder depended on is only visible in the result.
-      assertValidTaskExtras(merged);
       await store.put("task", id, merged);
     },
 
@@ -298,7 +174,7 @@ export function createTasksModel(store) {
       const row = await store.get(id);
       if (!row) return;
 
-      const verdict = await completeTask(store, row, today);
+      const verdict = await completeTask(store, row);
 
       const children = await this.subtasksOf(id);
       for (const child of children) {

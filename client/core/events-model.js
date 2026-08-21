@@ -52,13 +52,19 @@ export function assertValidEvent(body) {
   if (singleDay && body.start && body.end && body.end < body.start) {
     throw new EventValidationError("An event can't end before it starts.");
   }
-  // Phase 4. The unit is decided by the event, not by the number: an event
-  // with no start time takes whole days, one with a start time takes minutes.
+  // ALERTS: when to nudge before this event starts. Named `alerts` rather
+  // than `reminders` since Phase 5, because a REMINDER is now a record type of
+  // its own -- an object with a due moment that stays until it is ticked. Two
+  // things called reminders in one codebase would have been a running tax on
+  // reading it.
+  //
+  // The unit is decided by the event, not by the number: an event with no
+  // start time takes whole days, one with a start time takes minutes.
   // Translated into this file's error type so a form still has exactly one
   // class to catch.
-  if (body.reminders !== undefined && body.reminders !== null) {
+  if (body.alerts !== undefined && body.alerts !== null) {
     try {
-      normaliseReminders(body.reminders, !body.start);
+      normaliseReminders(body.alerts, !body.start);
     } catch (err) {
       if (err instanceof ReminderValidationError) throw new EventValidationError(err.message);
       throw err;
@@ -107,7 +113,7 @@ function normalise(fields) {
     repeat: fields.repeat ?? null,
     // Sorted and deduped here so two forms cannot disagree about the order and
     // a round trip through the store is stable.
-    reminders: normaliseRemindersSafely(fields.reminders, !fields.start),
+    alerts: normaliseRemindersSafely(fields.alerts, !fields.start),
     createdAt: fields.createdAt ?? Date.now(),
   };
 }

@@ -150,11 +150,11 @@ let lastPruneAt = 0;
 async function loadRemindables(db) {
   const { results } = await db
     .prepare("SELECT id, type, body FROM records WHERE type IN (?, ?, ?) AND deleted = 0")
-    .bind("event", "task", "feed_reminder")
+    .bind("event", "reminder", "feed_reminder")
     .all();
 
   const events = [];
-  const tasks = [];
+  const reminders = [];
   const feedReminders = new Map();
 
   for (const row of results) {
@@ -167,11 +167,11 @@ async function loadRemindables(db) {
       continue;
     }
     if (row.type === "event") events.push({ id: row.id, ...body });
-    else if (row.type === "task") tasks.push({ id: row.id, ...body });
+    else if (row.type === "reminder") reminders.push({ id: row.id, ...body });
     else if (body && body.uid) feedReminders.set(body.uid, body.reminders);
   }
 
-  return { events, tasks, feedReminders };
+  return { events, reminders, feedReminders };
 }
 
 // Reminders. Deliberately NOT part of the morning brief and gated by none of
@@ -188,7 +188,7 @@ async function runReminders(env, now) {
     // brief must not silently turn off every reminder he has set -- they are
     // separate features that happen to share a timer. The timezone is read
     // from this row only because that is where the column lives.
-    const [{ events, tasks, feedReminders }, feed] = await Promise.all([
+    const [{ events, reminders, feedReminders }, feed] = await Promise.all([
       loadRemindables(env.DB),
       getFeed(env.DB).catch(() => null),
     ]);
@@ -198,7 +198,7 @@ async function runReminders(env, now) {
       timezone: state.timezone,
       sent: new Set(),
       events,
-      tasks,
+      reminders,
       feedEvents: feed ? feed.events : [],
       feedReminders,
     });

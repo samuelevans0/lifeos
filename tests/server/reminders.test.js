@@ -15,7 +15,7 @@ const base = { timezone: NY, sent: new Set() };
 describe("timing", () => {
   const dentist = {
     id: "e1", title: "Dentist", date: "2026-08-21", endDate: null,
-    start: "14:30", end: "15:15", location: "", repeat: null, reminders: [5],
+    start: "14:30", end: "15:15", location: "", repeat: null, alerts: [5],
   };
 
   it("fires a reminder in the minute it becomes due", () => {
@@ -58,7 +58,7 @@ describe("timing", () => {
   it("fires several offsets on one event as separate reminders", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{ ...dentist, reminders: [0, 5] }],
+      events: [{ ...dentist, alerts: [0, 5] }],
     });
     expect(out.map((r) => r.key).sort())
       .toEqual(["e1|2026-08-21|0", "e1|2026-08-21|5"]);
@@ -67,7 +67,7 @@ describe("timing", () => {
   it("ignores an event with no reminders at all", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{ ...dentist, reminders: [] }],
+      events: [{ ...dentist, alerts: [] }],
     });
     expect(out).toEqual([]);
   });
@@ -83,7 +83,7 @@ describe("occurrences", () => {
         id: "e2", title: "Standup", date: "2026-08-17", endDate: null,
         start: "09:00", end: null, location: "",
         repeat: { kind: "weekdays", weekdays: [1], anchor: "date" },
-        reminders: [0],
+        alerts: [0],
       }],
     });
     expect(out.map((r) => r.key)).toEqual(["e2|2026-08-24|0"]);
@@ -95,7 +95,7 @@ describe("occurrences", () => {
       ...base, now: at("2026-08-21T13:00:00Z"),
       events: [{
         id: "e3", title: "Conference", date: "2026-08-21", endDate: "2026-08-24",
-        start: null, end: null, location: "", repeat: null, reminders: [0],
+        start: null, end: null, location: "", repeat: null, alerts: [0],
       }],
     });
     expect(out.map((r) => r.key)).toEqual(["e3|2026-08-21|0"]);
@@ -108,7 +108,7 @@ describe("occurrences", () => {
       ...base, now: at("2026-08-21T13:00:00Z"),
       events: [{
         id: "e4", title: "Flight", date: "2026-08-28", endDate: null,
-        start: null, end: null, location: "", repeat: null, reminders: [7],
+        start: null, end: null, location: "", repeat: null, alerts: [7],
       }],
     });
     expect(out.map((r) => r.key)).toEqual(["e4|2026-08-28|7"]);
@@ -159,31 +159,31 @@ describe("the subscribed feed", () => {
   });
 });
 
-describe("tasks", () => {
-  it("fires for a task that carries a time", () => {
+describe("reminders", () => {
+  it("fires for a reminder that carries a time", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:00:00Z"),
-      tasks: [{ id: "t1", title: "Call the dentist", scheduled: "2026-08-21", at: "14:00", reminders: [0] }],
+      reminders: [{ id: "t1", title: "Call the dentist", due: "2026-08-21", at: "14:00", alerts: [0] }],
     });
     expect(out.map((r) => r.key)).toEqual(["t1|2026-08-21|0"]);
     expect(out[0].body).toBe("now · 14:00");
   });
 
-  it("fires for an untimed task in whole days, at 09:00", () => {
+  it("fires for an untimed reminder in whole days, at 09:00", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T13:00:00Z"),
-      tasks: [{ id: "t2", title: "Sweep the garage", due: "2026-08-21", reminders: [0] }],
+      reminders: [{ id: "t2", title: "Sweep the garage", due: "2026-08-21", alerts: [0] }],
     });
     expect(out.map((r) => r.key)).toEqual(["t2|2026-08-21|0"]);
     expect(out[0].body).toBe("today · all day");
   });
 
-  it("ignores a completed task", () => {
+  it("ignores a ticked reminder -- the box is what removes it", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:00:00Z"),
-      tasks: [{
-        id: "t3", title: "Done already", scheduled: "2026-08-21", at: "14:00",
-        reminders: [0], completedAt: at("2026-08-20T10:00:00Z"),
+      reminders: [{
+        id: "t3", title: "Done already", due: "2026-08-21", at: "14:00",
+        alerts: [0], completedAt: at("2026-08-20T10:00:00Z"),
       }],
     });
     expect(out).toEqual([]);
@@ -200,8 +200,8 @@ describe("robustness", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
       events: [
-        { id: "bad", title: "Bad", date: "2026-08-21", start: "14:30", reminders: "nope" },
-        { id: "ok", title: "Good", date: "2026-08-21", start: "14:30", reminders: [0] },
+        { id: "bad", title: "Bad", date: "2026-08-21", start: "14:30", alerts: "nope" },
+        { id: "ok", title: "Good", date: "2026-08-21", start: "14:30", alerts: [0] },
       ],
     });
     expect(out.map((r) => r.key)).toEqual(["ok|2026-08-21|0"]);
@@ -210,7 +210,7 @@ describe("robustness", () => {
   it("skips an offset that is not on the menu rather than firing it at a guessed time", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{ id: "e1", title: "X", date: "2026-08-21", start: "14:30", reminders: [7, 0] }],
+      events: [{ id: "e1", title: "X", date: "2026-08-21", start: "14:30", alerts: [7, 0] }],
     });
     expect(out.map((r) => r.key)).toEqual(["e1|2026-08-21|0"]);
   });
@@ -220,7 +220,7 @@ describe("robustness", () => {
       ...base, now: at("2026-08-21T18:30:00Z"),
       events: [{
         id: "e1", title: "Dentist", date: "2026-08-21", start: "14:30",
-        location: "Main St", reminders: [0],
+        location: "Main St", alerts: [0],
       }],
     });
     expect(out[0].body).toBe("now · 14:30 · Main St");

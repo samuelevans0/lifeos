@@ -6,7 +6,7 @@ import { composeDebrief } from "../../src/brief/debrief.js";
 // client/core unit tests this module consumes (tests/client/sort-tasks.test.js,
 // tests/client/expand.test.js) -- keeping the shapes identical is the point:
 // composeDebrief must agree with what the UI shows.
-const task = (extra = {}) => ({
+const reminder = (extra = {}) => ({
   title: "t", due: null, scheduled: null, project: null, completedAt: null, ...extra,
 });
 const event = (extra = {}) => ({
@@ -135,10 +135,10 @@ describe("composeDebrief", () => {
     });
   });
 
-  describe("tasks", () => {
-    it("names overdue tasks rather than counting them", async () => {
-      await seed("task", "t1", task({ title: "pay rent", due: "2026-08-09" }));
-      await seed("task", "t2", task({ title: "call bank", due: "2026-08-01" }));
+  describe("reminders", () => {
+    it("names overdue reminders rather than counting them", async () => {
+      await seed("reminder", "t1", reminder({ title: "pay rent", due: "2026-08-09" }));
+      await seed("reminder", "t2", reminder({ title: "call bank", due: "2026-08-01" }));
 
       const { body } = await composeDebrief(env.DB, OPTS);
 
@@ -147,9 +147,9 @@ describe("composeDebrief", () => {
       expect(body).not.toMatch(/\d+ overdue/);
     });
 
-    it("names what is on today, both due and scheduled", async () => {
-      await seed("task", "t1", task({ title: "water plants", due: "2026-08-10" }));
-      await seed("task", "t2", task({ title: "sweep garage", scheduled: "2026-08-10" }));
+    it("names what is due today", async () => {
+      await seed("reminder", "t1", reminder({ title: "water plants", due: "2026-08-10" }));
+      await seed("reminder", "t2", reminder({ title: "sweep garage", due: "2026-08-10" }));
 
       const { body } = await composeDebrief(env.DB, OPTS);
 
@@ -158,17 +158,17 @@ describe("composeDebrief", () => {
     });
 
     it("keeps overdue and today under separate labels", async () => {
-      await seed("task", "t1", task({ title: "old thing", due: "2026-08-01" }));
-      await seed("task", "t2", task({ title: "new thing", due: "2026-08-10" }));
+      await seed("reminder", "t1", reminder({ title: "old thing", due: "2026-08-01" }));
+      await seed("reminder", "t2", reminder({ title: "new thing", due: "2026-08-10" }));
 
       const { body } = await composeDebrief(env.DB, OPTS);
 
       expect(body).toMatch(/Overdue:.*old thing/);
-      expect(body).toMatch(/Today:.*new thing/);
+      expect(body).toMatch(/Reminders:.*new thing/);
     });
 
     it("computes against the CURRENT day, not a stored snapshot", async () => {
-      await seed("task", "t1", task({ title: "later", due: "2026-08-11" }));
+      await seed("reminder", "t1", reminder({ title: "later", due: "2026-08-11" }));
 
       expect(await composeDebrief(env.DB, OPTS)).toBeNull();
 
@@ -177,18 +177,18 @@ describe("composeDebrief", () => {
     });
 
     it("excludes completed tasks", async () => {
-      await seed("task", "t1", task({ due: "2026-08-01", completedAt: 123 }));
+      await seed("reminder", "t1", reminder({ due: "2026-08-01", completedAt: 123 }));
       expect(await composeDebrief(env.DB, OPTS)).toBeNull();
     });
 
     it("excludes deleted (tombstoned) records", async () => {
-      await seed("task", "t1", task({ due: "2026-08-01" }), { deleted: 1 });
+      await seed("reminder", "t1", reminder({ due: "2026-08-01" }), { deleted: 1 });
       expect(await composeDebrief(env.DB, OPTS)).toBeNull();
     });
 
     it("caps a very long list and says how many it left out", async () => {
       for (let i = 0; i < 20; i += 1) {
-        await seed("task", `t${i}`, task({ title: `overdue-${i}`, due: "2026-08-01" }));
+        await seed("reminder", `t${i}`, reminder({ title: `overdue-${i}`, due: "2026-08-01" }));
       }
 
       const { body } = await composeDebrief(env.DB, OPTS);
@@ -213,7 +213,7 @@ describe("composeDebrief", () => {
     });
 
     it("add nothing when something else already triggers the brief", async () => {
-      await seed("task", "t1", task({ title: "water plants", due: "2026-08-10" }));
+      await seed("reminder", "t1", reminder({ title: "water plants", due: "2026-08-10" }));
       await seed("habit", "h1", aHabit);
 
       const { body } = await composeDebrief(env.DB, OPTS);
@@ -251,7 +251,7 @@ describe("composeDebrief", () => {
 
     it("truncates an absurdly long title rather than eating the whole body", async () => {
       await seedFeed([feedEvent({ title: "x".repeat(300), start: "15:00", allDay: false })]);
-      await seed("task", "t1", task({ title: "pay rent", due: "2026-08-09" }));
+      await seed("reminder", "t1", reminder({ title: "pay rent", due: "2026-08-09" }));
 
       const { body } = await composeDebrief(env.DB, OPTS);
 
@@ -261,7 +261,7 @@ describe("composeDebrief", () => {
 
     it("degrades to no feed events when events_json is malformed", async () => {
       await seedFeed("{{{not json");
-      await seed("task", "t1", task({ title: "pay rent", due: "2026-08-09" }));
+      await seed("reminder", "t1", reminder({ title: "pay rent", due: "2026-08-09" }));
 
       expect((await composeDebrief(env.DB, OPTS)).body).toContain("pay rent");
     });
@@ -272,8 +272,8 @@ describe("composeDebrief", () => {
       // Same instant, two timezones twelve hours apart, straddling midnight in
       // both: UTC reads it as 2026-08-10, Etc/GMT+12 (UTC-12) as 2026-08-09.
       const instant = new Date("2026-08-10T04:00:00Z");
-      await seed("task", "t1", task({ title: "due-on-the-10th", due: "2026-08-10" }));
-      await seed("task", "t2", task({ title: "due-on-the-9th", due: "2026-08-09" }));
+      await seed("reminder", "t1", reminder({ title: "due-on-the-10th", due: "2026-08-10" }));
+      await seed("reminder", "t2", reminder({ title: "due-on-the-9th", due: "2026-08-09" }));
 
       const utc = await composeDebrief(env.DB, { now: instant, timezone: "UTC", dayBoundary: "00:00" });
       const west = await composeDebrief(env.DB, { now: instant, timezone: "Etc/GMT+12", dayBoundary: "00:00" });
@@ -281,9 +281,9 @@ describe("composeDebrief", () => {
       // The same two tasks land in different buckets in each zone, which is a
       // sharper assertion than "one of them is empty": west is a day behind,
       // so the task due on the 9th is TODAY there and OVERDUE in UTC.
-      expect(utc.body).toMatch(/Today:.*due-on-the-10th/);
+      expect(utc.body).toMatch(/Reminders:.*due-on-the-10th/);
       expect(utc.body).toMatch(/Overdue:.*due-on-the-9th/);
-      expect(west.body).toMatch(/Today:.*due-on-the-9th/);
+      expect(west.body).toMatch(/Reminders:.*due-on-the-9th/);
       expect(west.body).not.toContain("due-on-the-10th");
       expect(utc.body).not.toBe(west.body);
     });
@@ -294,8 +294,8 @@ describe("composeDebrief", () => {
     });
 
     it("survives a malformed record body without throwing", async () => {
-      await seed("task", "bad", "{{{");
-      await seed("task", "good", task({ title: "pay rent", due: "2026-08-01" }));
+      await seed("reminder", "bad", "{{{");
+      await seed("reminder", "good", reminder({ title: "pay rent", due: "2026-08-01" }));
 
       const result = await composeDebrief(env.DB, OPTS);
 
@@ -314,8 +314,8 @@ describe("composeDebrief", () => {
             .bind(id, type, 1000, "dev-a", 0, JSON.stringify(body)),
         );
       for (let i = 0; i < 50; i++) {
-        insert(`od${i}`, "task", task({ title: `a fairly long overdue title ${i}`, due: "2026-08-01" }));
-        insert(`dt${i}`, "task", task({ title: `a fairly long due-today title ${i}`, due: "2026-08-10" }));
+        insert(`od${i}`, "task", reminder({ title: `a fairly long overdue title ${i}`, due: "2026-08-01" }));
+        insert(`dt${i}`, "task", reminder({ title: `a fairly long due-today title ${i}`, due: "2026-08-10" }));
         insert(`ev${i}`, "event", event({ title: `a fairly long event title ${i}`, start: "14:30" }));
       }
       await env.DB.batch(stmts);

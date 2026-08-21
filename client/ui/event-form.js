@@ -28,7 +28,7 @@ export function eventFormValues(event = {}) {
     start: event.start || "",
     end: event.end || "",
     location: event.location || "",
-    reminders: Array.isArray(event.reminders) ? event.reminders : [],
+    alerts: Array.isArray(event.alerts) ? event.alerts : [],
     allDay: !event.start,
     multiDay: Boolean(event.endDate && event.endDate !== event.date),
     ...repeatFormValues(event.repeat),
@@ -73,7 +73,7 @@ export function eventFromFormValues(values) {
     // The unit follows the all-day checkbox, not whatever is left in the
     // control -- the same reason the times above are read from `allDay`
     // rather than straight off the inputs.
-    reminders: Array.isArray(values.reminders) ? values.reminders : [],
+    alerts: Array.isArray(values.alerts) ? values.alerts : [],
     createdAt: values.createdAt || Date.now(),
   };
 
@@ -179,8 +179,8 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
   });
   const repeatField = repeat.kindField;
 
-  const reminders = buildReminderPicker({
-    initial: values.reminders,
+  const alerts = buildReminderPicker({
+    initial: values.alerts,
     allDay: values.allDay,
     classes: {
       field: "event-field event-field-wide",
@@ -211,7 +211,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
     timesField.hidden = allDayBox.checked;
     // An all-day event has no start to count minutes back from, so the
     // whole menu changes units. setAllDay drops anything not on the new one.
-    reminders.setAllDay(allDayBox.checked);
+    alerts.setAllDay(allDayBox.checked);
     endDateField.hidden = !multiDayBox.checked;
     // A repeating multi-day event is refused by the model, so take the
     // control away here rather than letting him fill the whole form and be
@@ -245,7 +245,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
         multiDay: multiDayBox.checked,
         ...repeatValues,
         repeatKind: repeatValues.kind,
-        reminders: reminders.read(),
+        alerts: alerts.read(),
         createdAt: initial.createdAt,
       });
     } catch (err) {
@@ -268,7 +268,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
   form.append(
     titleField, dateField, allDayRow, timesField,
     multiDayRow, endDateField, locationField, notesField,
-    repeatField, repeat.detail, reminders.field, status, actions,
+    repeatField, repeat.detail, alerts.field, status, actions,
   );
 
   return { form, titleInput };

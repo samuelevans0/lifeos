@@ -100,41 +100,42 @@ describe("validation", () => {
   });
 });
 
-// Phase 4: reminders. The model's guard is what makes a bad shape
-// unpersistable by ANY caller, including a future import path -- the form's
-// guard is only what the owner happens to see.
-describe("reminder validation", () => {
+// ALERTS -- when to nudge before an event starts. Renamed from `reminders` in
+// Phase 5, when a reminder became a record type of its own. The model's guard
+// is what makes a bad shape unpersistable by ANY caller, including a future
+// import path; the form's guard is only what the owner happens to see.
+describe("alert validation", () => {
   const timed = { title: "x", date: "2026-08-21", start: "09:00" };
 
   it("refuses an offset that is not on the menu", () => {
-    expect(() => assertValidEvent({ ...timed, reminders: [7] }))
+    expect(() => assertValidEvent({ ...timed, alerts: [7] }))
       .toThrow(EventValidationError);
   });
 
   it("refuses a minutes offset on an all-day event", () => {
-    expect(() => assertValidEvent({ title: "x", date: "2026-08-21", start: null, reminders: [30] }))
+    expect(() => assertValidEvent({ title: "x", date: "2026-08-21", start: null, alerts: [30] }))
       .toThrow(EventValidationError);
   });
 
   it("accepts an all-day offset on an all-day event", () => {
-    expect(() => assertValidEvent({ title: "x", date: "2026-08-21", start: null, reminders: [1] }))
+    expect(() => assertValidEvent({ title: "x", date: "2026-08-21", start: null, alerts: [1] }))
       .not.toThrow();
   });
 
-  it("accepts an empty reminder list, and an absent one", () => {
-    expect(() => assertValidEvent({ ...timed, reminders: [] })).not.toThrow();
+  it("accepts an empty alert list, and an absent one", () => {
+    expect(() => assertValidEvent({ ...timed, alerts: [] })).not.toThrow();
     expect(() => assertValidEvent(timed)).not.toThrow();
   });
 
   it("refuses something that is not a list", () => {
-    expect(() => assertValidEvent({ ...timed, reminders: 30 }))
+    expect(() => assertValidEvent({ ...timed, alerts: 30 }))
       .toThrow(EventValidationError);
   });
 
-  it("stores reminders sorted and deduped", async () => {
+  it("stores alerts sorted and deduped", async () => {
     const { model } = await freshModel();
-    const id = await model.add({ ...timed, reminders: [30, 0, 30] });
-    expect((await model.get(id)).reminders).toEqual([0, 30]);
+    const id = await model.add({ ...timed, alerts: [30, 0, 30] });
+    expect((await model.get(id)).alerts).toEqual([0, 30]);
   });
 
   it("drops a minutes offset when the event is edited to all-day", async () => {
@@ -142,8 +143,8 @@ describe("reminder validation", () => {
     // the reminder is a detail hanging off it. Blocking here would mean the
     // only way to make an event all-day is to clear its reminders first.
     const { model } = await freshModel();
-    const id = await model.add({ ...timed, reminders: [30] });
-    await model.update(id, { start: null, end: null, reminders: [1] });
-    expect((await model.get(id)).reminders).toEqual([1]);
+    const id = await model.add({ ...timed, alerts: [30] });
+    await model.update(id, { start: null, end: null, alerts: [1] });
+    expect((await model.get(id)).alerts).toEqual([1]);
   });
 });

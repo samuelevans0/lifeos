@@ -71,11 +71,14 @@ const task = (extra = {}) => ({
   title: "t", due: null, scheduled: null, project: null, completedAt: null, ...extra,
 });
 
-async function seedOverdueTask(id = "t1") {
+async function seedOverdueReminder(id = "t1") {
   await env.DB.prepare(
     "INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)",
   )
-    .bind(id, "task", 1000, "dev-a", 0, JSON.stringify(task({ due: "2000-01-01" })))
+    .bind(id, "reminder", 1000, "dev-a", 0, JSON.stringify({
+      title: "t", notes: "", due: "2000-01-01", at: null,
+      repeat: null, alerts: [], completedAt: null, createdAt: 1000,
+    }))
     .run();
 }
 
@@ -252,7 +255,7 @@ describe("/api/tick", () => {
   it("204s when the configured time has not arrived", async () => {
     vi.setSystemTime(new Date("2026-08-12T12:00:00Z")); // 08:00 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask(); // something WOULD be due to send, if it weren't too early
+    await seedOverdueReminder(); // something WOULD be due to send, if it weren't too early
 
     const res = await tick();
 
@@ -262,7 +265,7 @@ describe("/api/tick", () => {
   it("sends when the configured time HAS arrived", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -291,7 +294,7 @@ describe("/api/tick", () => {
   it("does not send twice on the same civil day", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -312,7 +315,7 @@ describe("/api/tick", () => {
   it("does not send when debrief_enabled is 0", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_enabled: 0 });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -351,7 +354,7 @@ describe("/api/tick", () => {
   it("records a failure in debrief_state.last_result rather than swallowing it", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -378,7 +381,7 @@ describe("/api/tick", () => {
     // a clean sweep.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const subOk = await makeTestSubscription();
     const subFail = await makeTestSubscription();
     subFail.endpoint = "https://push.example.test/sub-fail";
@@ -411,7 +414,7 @@ describe("/api/tick", () => {
   it("a total failure (subscriptions exist, all rejected) does not mark the day, so a later tick retries", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -445,7 +448,7 @@ describe("/api/tick", () => {
     // since it's the owner's only window into why nothing arrived.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask(); // something WOULD be composed, if there were anywhere to send it
+    await seedOverdueReminder(); // something WOULD be composed, if there were anywhere to send it
     const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -472,7 +475,7 @@ describe("/api/tick", () => {
     // merely that its result was discarded afterward.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask(); // present, so a reached composeDebrief would have something to throw over
+    await seedOverdueReminder(); // present, so a reached composeDebrief would have something to throw over
     const realPrepare = env.DB.prepare.bind(env.DB);
     vi.spyOn(env.DB, "prepare").mockImplementation((sql) => {
       if (typeof sql === "string" && sql.includes("FROM records")) {
@@ -498,7 +501,7 @@ describe("/api/tick", () => {
     // execution through to the mocked throw instead of short-circuiting.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -539,7 +542,7 @@ describe("/api/tick", () => {
     // (status 200) rather than being ambiguous with the new
     // zero-subscriptions 204 path.
     vi.setSystemTime(new Date("2026-08-12T12:30:00Z"));
-    await seedOverdueTask();
+    await seedOverdueReminder();
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -559,7 +562,7 @@ describe("/api/tick", () => {
   it("puts the rendered title and body in the push payload", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask(); // composeDebrief -> body names it: "Overdue: t"
+    await seedOverdueReminder(); // composeDebrief -> body names it: "Overdue: t"
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -708,12 +711,15 @@ describe("reminders", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
-  async function seedReminderEvent({ id = "r1", date, start, reminders }) {
+  // Seeds a REMINDER -- the thing this suite is about. A reminder always
+  // alerts at its own due moment, so `alerts` is left empty here and the zero
+  // offset is added by src/brief/reminders.js.
+  async function seedReminderEvent({ id = "r1", date, start, reminders = [] }) {
     await env.DB
       .prepare("INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)")
-      .bind(id, "event", 1000, "dev-a", 0, JSON.stringify({
-        title: "Dentist", notes: "", date, endDate: null,
-        start, end: null, location: "", repeat: null, reminders,
+      .bind(id, "reminder", 1000, "dev-a", 0, JSON.stringify({
+        title: "Dentist", notes: "", due: date, at: start,
+        repeat: null, alerts: reminders.filter((n) => n !== 0), completedAt: null, createdAt: 1000,
       }))
       .run();
   }
@@ -846,7 +852,7 @@ describe("reminders", () => {
     // refreshStaleFeed follows.
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask();
+    await seedOverdueReminder();
     // A record whose body is not JSON at all. loadRemindables skips it; the
     // point is that nothing downstream of it is disturbed either.
     await env.DB

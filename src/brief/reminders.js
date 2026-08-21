@@ -33,10 +33,19 @@ const WINDOW_DAYS = 8;
 // opt-ins stay in their own, because a feed uid is not a UUID at all and comes
 // from someone else's calendar; mixing the two namespaces would let a chosen
 // uid shadow one of his own records.
-function makeLookup(events, tasks) {
+function makeLookup(events, reminders) {
   const own = new Map();
-  for (const record of [...events, ...tasks]) {
-    if (record && record.id) own.set(record.id, record.reminders);
+  for (const record of events) {
+    if (record && record.id) own.set(record.id, record.alerts);
+  }
+  // A REMINDER also alerts at its own due moment, not only at its offsets --
+  // the due moment IS the thing being announced. Offset 0 means "at start" for
+  // a timed one and "on the day" for an all-day one, which is exactly right in
+  // both cases, so it is simply added to whatever offsets were chosen.
+  for (const record of reminders) {
+    if (!record || !record.id) continue;
+    const chosen = Array.isArray(record.alerts) ? record.alerts : [];
+    own.set(record.id, chosen.includes(0) ? chosen : [0, ...chosen]);
   }
   return own;
 }
@@ -64,7 +73,7 @@ export function dueReminders({
   timezone,
   sent = new Set(),
   events = [],
-  tasks = [],
+  reminders = [],
   feedEvents = [],
   feedReminders = new Map(),
 }) {
@@ -79,11 +88,11 @@ export function dueReminders({
     from: today,
     to: addDays(today, WINDOW_DAYS),
     events,
-    tasks,
+    reminders,
     feedEvents,
   });
 
-  const own = makeLookup(events, tasks);
+  const own = makeLookup(events, reminders);
   const out = [];
 
   for (const [date, rows] of index) {

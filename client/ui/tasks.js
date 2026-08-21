@@ -116,41 +116,11 @@ function buildRow(task, ctx) {
     const meta = document.createElement("div");
     meta.className = "task-meta";
 
-    if (task.due) {
-      const dueSpan = document.createElement("span");
-      dueSpan.className = sectionKey === "overdue" ? "task-due task-due-overdue" : "task-due";
-      dueSpan.textContent = sectionKey === "overdue" ? `Overdue · ${task.due}` : `Due ${task.due}`;
-      meta.append(dueSpan);
-    }
-    if (task.scheduled) {
-      const schedSpan = document.createElement("span");
-      schedSpan.textContent = `Scheduled ${task.scheduled}`;
-      meta.append(schedSpan);
-    }
-    // Phase 4: the optional time, and whether this one will actually buzz.
-    // A reminder you set and then cannot see from the list is a reminder you
-    // stop trusting.
-    if (task.at) {
-      const atSpan = document.createElement("span");
-      atSpan.className = "task-at";
-      atSpan.textContent = `at ${task.at}`;
-      meta.append(atSpan);
-    }
-    if (Array.isArray(task.reminders) && task.reminders.length > 0) {
-      const bell = document.createElement("span");
-      bell.className = "reminder-mark";
-      bell.textContent = task.reminders.length === 1 ? "1 reminder" : `${task.reminders.length} reminders`;
-      meta.append(bell);
-    }
-    if (task.repeat) {
-      const repeatSpan = document.createElement("span");
-      repeatSpan.className = "task-repeat-badge";
-      repeatSpan.textContent = "Repeats";
-      meta.append(repeatSpan);
-    }
-    // Dated tasks show their project as a chip; undated project tasks are
-    // already grouped by project name in the Projects section itself, so a
-    // chip there would be redundant.
+    // No dated badges any more. A task has no due date, no scheduled date, no
+    // time and no repeat since Phase 5 -- anything with a WHEN is a reminder.
+    // What is left on the meta row is the project chip.
+    // A task in the Projects section is already grouped under its project's
+    // name, so a chip there would just repeat the heading.
     if (task.project && sectionKey !== "projects") {
       const projectName = projectsById.get(task.project);
       if (projectName) {
