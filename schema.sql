@@ -87,3 +87,20 @@ CREATE TABLE calendar_feeds (
   last_error       TEXT,
   created_at       INTEGER NOT NULL
 );
+
+-- Phase 4. Dedup for reminders. Without it a reminder re-fires on every tick
+-- for the whole length of the grace window, which is ten of them.
+--
+-- One TEXT primary key rather than three columns, because every access is an
+-- exact-match lookup and never a range scan over any one part of the key.
+--
+-- fire_at is when the reminder was DUE and sent_at is when a tick handled it.
+-- They differ for a reminder the grace window suppressed, which is recorded
+-- here as handled WITHOUT being delivered.
+CREATE TABLE reminders_sent (
+  key      TEXT    PRIMARY KEY,
+  fire_at  INTEGER NOT NULL,
+  sent_at  INTEGER NOT NULL
+);
+-- Pruning scans by age, so it gets the index rather than the primary key.
+CREATE INDEX idx_reminders_sent_fire ON reminders_sent(fire_at);
