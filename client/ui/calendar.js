@@ -13,7 +13,8 @@ import { createEventsModel } from "../core/events-model.js";
 import { createFeedClient } from "../core/feed.js";
 import { buildEventForm } from "./event-form.js";
 import { currentToday } from "./task-form.js";
-import { addDays, weekdayOf } from "../core/civil.js";
+import { addDays, weekdayOf, compare } from "../core/civil.js";
+import { makeOverallVerdict } from "../core/streak.js";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const WEEKDAY_FULL = [
@@ -44,6 +45,33 @@ function agendaHeading(date, today) {
   if (date === addDays(today, 1)) return `Tomorrow, ${day} ${month}`;
   if (date === addDays(today, -1)) return `Yesterday, ${day} ${month}`;
   return `${WEEKDAY_FULL[weekdayOf(date)]}, ${day} ${month}`;
+}
+
+// The signature element. A month grid is the most conventional component in
+// this whole app; a month grid that shows the shape of his habit run is
+// something no off-the-shelf calendar does, and it costs one class per cell.
+//
+// The verdict comes from streak.js's own classifier -- see makeOverallVerdict
+// there for why a local reimplementation would be wrong. Three-way in, but
+// only two of the three get a colour: a paused day is neither a hit nor a
+// miss, and tinting it either way would be a claim about a day he
+// deliberately stepped out of.
+export function dayTints(dates, { habits, entries, pauses, today = currentToday() }) {
+  const tints = new Map();
+  if (!habits || habits.length === 0) {
+    for (const date of dates) tints.set(date, null);
+    return tints;
+  }
+
+  const verdict = makeOverallVerdict({ habits, entries, pauses, today });
+  for (const date of dates) {
+    // The future has no verdict yet. Without this the whole back half of the
+    // month reads as a run of misses.
+    if (compare(date, today) > 0) { tints.set(date, null); continue; }
+    const v = verdict(date);
+    tints.set(date, v === "count" ? "ok" : v === "break" ? "bad" : null);
+  }
+  return tints;
 }
 
 function timeLabel(row) {
@@ -80,6 +108,9 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   let events = [];
   let tasks = [];
+  let habits = [];
+  let entries = [];
+  let pauses = [];
   let feed = null;
   let offline = false;
 
@@ -98,8 +129,14 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   document.addEventListener("keydown", onKey);
 
   async function loadLocal() {
-    events = await eventsModel.list();
-    tasks = (await store.list("task")).map((row) => ({ id: row.id, ...row.body }));
+    const rows = (type) => store.list(type).then((r) => r.map((x) => ({ id: x.id, ...x.body })));
+    [events, tasks, habits, entries, pauses] = await Promise.all([
+      eventsModel.list(),
+      rows("task"),
+      rows("habit"),
+      rows("habit_entry"),
+      rows("habit_pause"),
+    ]);
   }
 
   function step(delta) {
@@ -147,6 +184,7 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   function buildGrid(weeks, index) {
     const grid = el("div", "calendar-grid");
+    const tints = dayTints(weeks.flat(), { habits, entries, pauses, today });
     for (const day of WEEKDAYS) grid.append(el("div", "calendar-weekday", day));
 
     const monthPrefix = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
@@ -159,6 +197,8 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
         if (date.slice(0, 7) !== monthPrefix) cell.classList.add("calendar-day-outside");
         if (date === today) cell.classList.add("calendar-day-today");
         if (date === selected) cell.classList.add("calendar-day-selected");
+        const tint = tints.get(date);
+        if (tint) cell.classList.add(`calendar-day-${tint}`);
 
         cell.append(el("span", "calendar-daynum", String(Number(date.slice(8, 10)))));
 

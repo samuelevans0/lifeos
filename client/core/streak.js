@@ -107,6 +107,34 @@ function wasLiveOn(habit, date, today) {
   return compare(date, habit.archivedOn || today) < 0;
 }
 
+// One day's verdict for the OVERALL run: "count" (every required habit was
+// done), "break" (at least one was not), "skip" (nothing was required, so the
+// day is neutral).
+//
+// Extracted rather than duplicated. Phase 3's calendar tints each past day by
+// this, and a second implementation of "did the run hold that day" is exactly
+// the drift that a three-way verdict exists to prevent -- a boolean copy would
+// silently turn every paused day into a miss.
+function overallClassifier({ habits, byKey, pauses, today }) {
+  return (date) => {
+    const required = habits.filter(
+      (h) => wasLiveOn(h, date, today) && !isPaused(pauses, h.id, date),
+    );
+    // Nothing was required of you that day, so it is neutral rather than
+    // earned. That is what a pause is for -- and, since archival is decided
+    // per day, it is also what every day after you archive your last habit
+    // is: the run stops growing, but nothing destroys it.
+    if (required.length === 0) return "skip";
+    return required.every((h) => isComplete(h, byKey.get(`${h.id}|${date}`))) ? "count" : "break";
+  };
+}
+
+// The same classifier, for callers that hold raw entries rather than the
+// index computeStreaks builds internally.
+export function makeOverallVerdict({ habits, entries, pauses, today }) {
+  return overallClassifier({ habits, byKey: indexEntries(entries), pauses, today });
+}
+
 export function computeStreaks({ habits, entries, pauses, today }) {
   const live = habits.filter((h) => !h.archived);
   const byKey = indexEntries(entries);
@@ -133,17 +161,7 @@ export function computeStreaks({ habits, entries, pauses, today }) {
     habits[0].createdOn,
   );
 
-  const overall = walkBack(today, earliest, (date) => {
-    const required = habits.filter(
-      (h) => wasLiveOn(h, date, today) && !isPaused(pauses, h.id, date),
-    );
-    // Nothing was required of you that day, so it is neutral rather than
-    // earned. That is what a pause is for -- and, since archival is now
-    // decided per day, it is also what every day after you archive your
-    // last habit is: the run stops growing, but nothing destroys it.
-    if (required.length === 0) return "skip";
-    return required.every((h) => isComplete(h, byKey.get(`${h.id}|${date}`))) ? "count" : "break";
-  });
+  const overall = walkBack(today, earliest, overallClassifier({ habits, byKey, pauses, today }));
 
   return { overall, perHabit };
 }
