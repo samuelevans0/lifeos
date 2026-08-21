@@ -1,15 +1,19 @@
 // createTasksModel(store) -- the pure-ish, store-backed model behind the
-// Tasks card (client/ui/tasks.js). Sectioning is never re-derived here: the
-// model composes sectionTasks (client/core/sort-tasks.js) and nextOccurrence
-// (client/core/repeat.js), the same two functions the task brief names as
-// this file's sole consumption surface for those concerns. Same
-// freshStore-per-test pattern as tests/client/habits-model.test.js, so
+// Tasks card (client/ui/tasks.js).
+//
+// Phase 5 took every dated field off a task, so most of what this file used to
+// pin is gone with it: repeat rules, anchor dates, the five dated sections and
+// the reschedule-on-complete fork. What is left is structure -- projects,
+// subtasks, manual ordering, nesting -- which is what a task actually is now.
+// The repeat-rule round trip moved to tests/client/repeat-round-trip.test.js,
+// which imports from the module that owns it.
+//
+// Same freshStore-per-test pattern as tests/client/habits-model.test.js, so
 // fake-indexeddb state from one test can never leak into another.
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createTasksModel, RepeatValidationError } from "../../client/core/tasks-model.js";
-import { repeatFormValues, repeatFromFormValues, REPEAT_KINDS } from "../../client/ui/task-form.js";
+import { createTasksModel } from "../../client/core/tasks-model.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {
@@ -96,46 +100,6 @@ describe("projects as labels", () => {
 // controls (repeatFormValues/repeatFromFormValues, client/ui/tasks.js),
 // so the round trip is provable without a live DOM (this codebase
 // deliberately has no jsdom -- Task 13's documented decision).
-describe("repeat form round-trip (review fix: editing must not silently drop weekdays/monthlyNth rules)", () => {
-  it("every repeat kind spec §3.3 names is reachable from the picker", () => {
-    // The exact regression class the review found: a kind implemented by
-    // repeat.js but missing from REPEAT_KINDS is unreachable from the
-    // product with nothing in the suite catching it.
-    const specKinds = ["days", "weekdays", "weeks", "monthlyDate", "monthlyNth", "yearly"];
-    const pickerKinds = REPEAT_KINDS.map((k) => k.value).filter(Boolean);
-    expect(pickerKinds.sort()).toEqual([...specKinds].sort());
-  });
-
-  it("a monthlyNth rule survives populate-then-submit with no changes", () => {
-    const rule = { kind: "monthlyNth", n: 1, nth: 2, weekdays: [2], anchor: "date" }; // "2nd Tuesday"
-    const values = repeatFormValues(rule); // what buildTaskForm would set the controls to
-    expect(repeatFromFormValues(values)).toEqual(rule); // what submitting unchanged would write back
-  });
-
-  it("a weekdays rule survives populate-then-submit with no changes", () => {
-    const rule = { kind: "weekdays", weekdays: [1, 3, 5], anchor: "completion" };
-    const values = repeatFormValues(rule);
-    expect(repeatFromFormValues(values)).toEqual(rule);
-  });
-
-  it("a days/weeks/monthlyDate/yearly rule still survives the same round trip", () => {
-    const rule = { kind: "monthlyDate", n: 1, anchor: "date" };
-    const values = repeatFormValues(rule);
-    expect(repeatFromFormValues(values)).toEqual(rule);
-  });
-
-  it("monthlyNth's weekday select expresses exactly one weekday, matching repeat.js reading only weekdays[0]", () => {
-    // If a task somehow arrived with more than one weekday (shouldn't
-    // happen via this editor, but a malformed/legacy row could), populating
-    // the form must not silently multiply or lose data -- it collapses to
-    // the one repeat.js will actually read.
-    const rule = { kind: "monthlyNth", n: 1, nth: 1, weekdays: [4, 0, 2], anchor: "date" };
-    const values = repeatFormValues(rule);
-    expect(values.weekday).toBe(4);
-    expect(repeatFromFormValues(values).weekdays).toEqual([4]);
-  });
-});
-
 describe("load()", () => {
   it("returns the full raw task list -- the editor's source for a task's current fields when opening it for edit", async () => {
     const { model } = await freshModel();
