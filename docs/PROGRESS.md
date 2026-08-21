@@ -3420,8 +3420,120 @@ agenda beneath; a dashboard card; deploy when green.
   reach today's window, so a single 400-cap on steps would have made it
   silently vanish from the calendar. Multi-day spans are found by widening
   the search window by the span length rather than by a second code path.
-- **T4 `3635fa2`.** `events-model.js`. Guards block rather than normalise,
+- **T4 `d720e8d`.** `events-model.js`. Guards block rather than normalise,
   the line Phase 1.1 settled on: an end before a start, an end with no start,
   an endDate before the date, a repeating multi-day event, and the empty
   `weekdays` array that made a repeating task stop repeating forever. Both at
   the model (structural) and, from T11, at the form (visible).
+
+## Tasks 5-9 — the whole server side (552 tests)
+
+- **T5 `7871182`.** `src/lib/ics.js`: unfold, line parsing, escapes,
+  DURATION, and the date conversions. **The all-day `DTEND` is EXCLUSIVE** --
+  a one-day event on the 22nd carries `DTEND 20260823`, and reading it
+  literally makes every all-day event in the feed a day too long. That is the
+  single most common `.ics` bug there is and it has its own test. Nested
+  `VALARM`/`VTIMEZONE` blocks are skipped by depth tracking; one malformed
+  event is skipped and counted, never fatal; a `TZID` Intl does not recognise
+  degrades that one event to floating rather than losing the calendar.
+- **T6 `bb3dde6`.** Recurrence. Bounded subset, and the reporting matters as
+  much as the subset: an event whose rule is only partly understood is still
+  shown, and its title is recorded so Settings can name it.
+  **A single `BYMONTH` is deliberately NOT reported** -- it only restates
+  `DTSTART`'s month and is honoured by expanding from there, so flagging it
+  would be crying wolf. A multi-value `BYMONTH` IS reported, because that one
+  genuinely is under-expanded. `RECURRENCE-ID` overrides suppress the parent
+  series' occurrence on that date, without which moving one instance of a
+  weekly meeting shows it twice.
+- **T7 `354fc3c`.** `calendar_feeds`, with `last_attempt_at` and
+  `last_success_at` tracked separately -- "no events this week" and "404ing
+  since Tuesday" are otherwise indistinguishable, the same failure the
+  debrief's `last_tick_at` heartbeat exists to prevent.
+  **Also fixed a latent trap this task walked straight into:**
+  `tests/server/setup.js` split `schema.sql` on `;` with no notion of
+  comments, so an ordinary semicolon inside a prose comment became a fake
+  statement boundary and failed EVERY server test at once with an error
+  naming neither file nor line. Comments are stripped before splitting now.
+- **T8 `0fb99c9`.** The feed API. **`/refresh` takes no `url` argument** --
+  an endpoint that fetches a caller-supplied URL is SSRF, and a session gate
+  in front of it is a mitigation, not a fix. The URL is registered once by
+  `POST /api/calendar-feed`, validated there, and stored. The rejection table
+  is enumerated rather than sampled (http, file, localhost, `.local`,
+  `.internal`, literal IPv4, loopback, literal IPv6, decimal-encoded IP,
+  embedded credentials, nonsense, empty) because a guard that catches four of
+  five is not a guard. Body size is capped on bytes actually received, not on
+  a `content-length` a hostile server can omit.
+- **T9 `c127fad`.** The cron tick refreshes a stale feed, hung off
+  `ctx.waitUntil` right after the heartbeat rather than at the end: every
+  branch below can return 204 early, so hanging it off one of them would mean
+  it almost never ran. A feed that throws cannot stop the 9 AM push.
+
+## Tasks 10-14 — the client (584 tests)
+
+- **T10 `540a501`.** `client/core/feed.js`. Feed events are **not records**:
+  they are derived, they are not his, and putting them in `records` would
+  push someone else's calendar through his sync, his backups and his export.
+  Cached in `meta` rather than a new IndexedDB object store -- a version bump
+  fires `blocked` while another tab of an installed PWA holds the database
+  open, and a cache does not justify that.
+- **T11 `b05d1b5`.** The event form. Repeat controls are imported from
+  `task-form.js`, not copied. **It offers four repeat kinds, not six:**
+  shipping "specific weekdays" without a weekday picker is exactly how you
+  get the empty-weekdays rule that made a repeating task stop repeating
+  forever in Phase 1.1.
+- **T12/T13 `af86c33`.** The dock app and the dashboard card. `calendarOpen`
+  is a **synchronous** flag rather than a check on `calendarUnmount`, which
+  only lands once `getStore()` resolves -- two calls in one tick would
+  otherwise mount two overlays and leak the first one's Escape listener.
+  The agenda heading is a date a person says out loud ("Today, 20 August"),
+  not the ISO string the code keys on.
+- **T14 `43efd65`.** The Settings section. **Found while capturing it:** the
+  local D1 store predated Phase 3, so `calendar_feeds` did not exist and
+  `GET /api/calendar-feed` was 500ing behind a "can't reach the server"
+  message -- the same shape as the production migration, caught early because
+  the screenshot was actually looked at.
+
+## Task 15 — the harness, and the bug only it could find
+
+`scripts/verify-calendar.mjs`, 17 checks, **every one of which operates a
+control**: the + button is pressed and the form filled and submitted, a day
+is tapped and the agenda heading read back, delete is pressed twice, and the
+phone pass repeats the ones that are about touch. Phase 1.1 shipped a drop
+zone that rendered perfectly and could not be dropped into, and the assertion
+covering it passed the whole time because it only checked the thing existed.
+
+The subscribed feed is faked **at the transport only** -- `/api/calendar-feed`
+answers with a fixture, everything else goes to the real server. Deliberately
+not done by pointing a feed at a local fixture server: `normaliseFeedUrl`
+rejects localhost on purpose, and a harness that needs that guard weakened is
+a harness arguing for a hole in the product.
+
+**It immediately found a real bug.** The Calendar app is the first surface in
+this app that mutates data ANOTHER surface displays -- Habits and Tasks only
+ever edit their own card. Renaming or deleting an event in the overlay left
+the dashboard card showing the old list until the next sync pull happened to
+fire. Neither surface is wrong in isolation, which is exactly why no unit
+test covers it. Fixed by refreshing the calendar card when the overlay closes.
+
+**And the harness lied once.** The card check waited for "any card row" before
+reading titles -- but the card already HAS stale rows at that moment, so the
+wait resolved instantly and read the list before the refresh landed. One run
+failed, the next passed. Fixed to wait for the edit to actually appear.
+A harness that can report a false failure will eventually report a false pass.
+
+## Task 16 — the one bold element
+
+Each past day in the month grid carries a 2px rule: `--ok` if the overall
+habit run held that day, `--bad` if it broke, nothing if the day was paused
+or predates his first habit. A month grid is the most conventional component
+in the whole app; a month grid that shows the shape of his habit run is
+something no off-the-shelf calendar does.
+
+`streak.js`'s overall classifier was **extracted and exported** rather than
+reimplemented -- a boolean copy of a three-way verdict would silently turn
+every paused day into a miss, which is the entire reason that verdict has
+three values. Built last, on purpose, so it could be deleted without
+disturbing anything.
+
+`box-shadow: inset`, not `border-bottom`: a border changes the cell's box and
+would shift every day number by two pixels on tinted days only.

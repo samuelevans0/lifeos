@@ -328,3 +328,57 @@ local tests and a local dev server, never a real deployment.
 Nothing above can be verified from this repo's automated test suite or from
 a local dev server — they exercise the same code paths, but "the same code,
 run somewhere else" is exactly the gap a runbook exists to close.
+
+---
+
+## 12. Phase 3 migration (Calendar) — DONE 2026-08-20
+
+`schema.sql` is only ever applied to a **new** database (§1). An existing
+one needs each later phase's tables added explicitly, and Phase 3 adds one:
+`calendar_feeds`, which holds the subscribed `.ics` feed and its parsed
+events. It is plaintext and it is a table rather than a record because the
+Worker itself has to read the URL to fetch it, and `records.body` is opaque
+to the server everywhere except `src/debrief.js`.
+
+**The trap.** `wrangler d1 execute samuelos-db …` resolves the database by
+NAME against `wrangler.toml`, whose `database_id` is still the placeholder
+`"local"`, and dies on `Invalid uuid [code: 7400]`. Pass the real UUID
+instead — it is in `SamuelOS/DASHBOARD-PASTE.txt` (gitignored).
+
+```bash
+npx wrangler d1 execute <the-real-uuid> --remote --command "CREATE TABLE calendar_feeds (id TEXT PRIMARY KEY, url TEXT NOT NULL, label TEXT NOT NULL DEFAULT 'Subscribed', etag TEXT, last_modified TEXT, events_json TEXT NOT NULL DEFAULT '[]', unsupported_json TEXT NOT NULL DEFAULT '[]', expanded_from TEXT, expanded_to TEXT, event_count INTEGER NOT NULL DEFAULT 0, skipped_count INTEGER NOT NULL DEFAULT 0, last_attempt_at INTEGER, last_success_at INTEGER, last_error TEXT, created_at INTEGER NOT NULL)"
+```
+
+Verify before deploying:
+
+```bash
+npx wrangler d1 execute <the-real-uuid> --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='calendar_feeds'"
+```
+
+The migration is **additive** — a new table, no change to `records`, no
+change to any existing column — so a bad deploy cannot cost data. Rollback
+is `DROP TABLE calendar_feeds`; the app degrades to "no calendar
+subscribed" and own events keep working, because they are records and never
+touched this table.
+
+**Do the same thing locally** before running `wrangler dev`, or
+`GET /api/calendar-feed` 500s behind a "can't reach the server" message in
+Settings:
+
+```bash
+npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS calendar_feeds (...)"
+```
+
+### Phase 3 additions to the §11 checklist
+
+- [ ] The dashboard shows **three** cards: Habits, Tasks, Calendar.
+- [ ] The `CA` dock tile opens the Calendar overlay (it is no longer a
+      dim placeholder).
+- [ ] `curl -s -o /dev/null -w '%{http_code}\n' https://samuelos.pages.dev/api/calendar-feed`
+      returns `401` — the feed routes are session-gated and deliberately
+      absent from `OPEN_PATHS`.
+- [ ] Settings shows a **Subscribed calendar** section reading "No calendar
+      subscribed." — if it reads "Can't reach the server to check the
+      calendar", the migration above did not land.
+- [ ] After pasting a real feed URL: the event count is non-zero and
+      "last updated" is a real timestamp, not "never successfully fetched".
