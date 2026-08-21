@@ -1,27 +1,25 @@
-// THE ONLY server-side code permitted to read inside a record body.
-// See spec section 2.3a: everywhere else the server treats `body` as opaque,
-// which is what keeps a future end-to-end-encryption retrofit cheap. If this
-// file grows a second responsibility, split it rather than relaxing that rule.
+// The 9 AM brief. Lists every event and every outstanding task by name.
 //
-// Phase 3 (2026-08-20) changed what the brief SAYS, at the owner's request:
-// it lists every event and every outstanding task by name, where it used to
-// report counts. Two consequences he was told about and accepted:
+// This directory is the ONLY server-side code permitted to read inside a
+// record body -- see src/brief/README.md for the rule and why it is worth
+// keeping. Phase 3 (2026-08-20) changed what this SAYS, at the owner's
+// request: it lists rather than counts. Two consequences he was told about
+// and accepted:
 //   - Habits are gone from it entirely. The streak is on the first card of
 //     the app; it does not need to be on the lock screen. So a day where only
 //     habits are outstanding now sends no push at all.
 //   - The body carries titles from a SUBSCRIBED calendar, which is text he
-//     did not write. Hence cleanTitle() below.
-
-import { sectionTasks } from "../client/core/sort-tasks.js";
-import { buildAgendaIndex } from "../client/core/expand.js";
-import { todayCivil } from "../shared/civil.js";
+//     did not write. Hence cleanTitle(), now shared with reminders.js.
+import { sectionTasks } from "../../client/core/sort-tasks.js";
+import { buildAgendaIndex } from "../../client/core/expand.js";
+import { todayCivil } from "../../shared/civil.js";
+import { cleanTitle } from "./text.js";
 
 // A push body is not a tweet -- iOS collapses it to a few lines and expands on
 // long-press -- but it is not unbounded either. 600 is roughly a dozen lines,
 // which is more than any real day, and the cap exists so one absurd feed title
 // cannot eat the whole notification.
 const MAX_BODY = 600;
-const MAX_TITLE = 48;
 const MAX_EVENTS = 8;
 const MAX_TASKS = 8;
 
@@ -60,21 +58,16 @@ async function loadFeedEvents(db) {
   }
 }
 
-// Titles reach this from two places the owner did not necessarily write: a
-// subscribed calendar, and his own records. Collapse to one line so a title
-// containing a newline cannot fake extra rows in the notification, and cap the
-// length so one long title cannot crowd out everything else.
-function cleanTitle(raw) {
-  const text = String(raw ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return "(untitled)";
-  return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1).trimEnd()}…` : text;
-}
-
 // Lists up to `max` names, then says how many it left out. Returns null for an
 // empty list so the caller can drop the whole line.
 function namedList(label, titles, max = MAX_TASKS) {
   if (titles.length === 0) return null;
-  const shown = titles.slice(0, max).map(cleanTitle);
+  // `.map((t) => cleanTitle(t))`, NOT `.map(cleanTitle)`. Array.map passes
+  // (value, index, array), and cleanTitle's second parameter is its length cap
+  // -- so the bare reference truncated the first title to 0 characters, the
+  // second to 1, and so on. It read as a mangling bug in the notification and
+  // was actually an arity bug at the call site.
+  const shown = titles.slice(0, max).map((title) => cleanTitle(title));
   const hidden = titles.length - shown.length;
   const tail = hidden > 0 ? `, +${hidden} more` : "";
   return `${label}: ${shown.join(", ")}${tail}`;

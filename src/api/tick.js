@@ -7,7 +7,7 @@ import { HttpError, json } from "../lib/http.js";
 import { verifyTickSignature } from "../lib/hmac.js";
 import { getDebriefState, recordTick, recordTickResult } from "../db/debrief.js";
 import { listPushSubscriptions, removePushSubscription } from "../db/push.js";
-import { composeDebrief } from "../debrief.js";
+import { composeDebrief } from "../brief/debrief.js";
 import { sendPush } from "../lib/webpush.js";
 // From shared/, not client/core/ -- Phase 3 moved the module there and left a
 // re-export behind. Server code should reach for the real home.

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
-import { composeDebrief } from "../../src/debrief.js";
+import { composeDebrief } from "../../src/brief/debrief.js";
 
 // Fixture builders matching the exact record-body shapes exercised by the
 // client/core unit tests this module consumes (tests/client/sort-tasks.test.js,
