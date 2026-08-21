@@ -13,6 +13,8 @@ import { sendPush } from "../lib/webpush.js";
 // re-export behind. Server code should reach for the real home.
 import { todayCivil } from "../../shared/civil.js";
 import { getFeed } from "../db/calendar.js";
+import { dueReminders } from "../brief/reminders.js";
+import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 
 function errMsg(err) {
@@ -136,6 +138,116 @@ async function sendAndRecord(env, debrief, subs, now) {
   await recordTickResult(env.DB, outcome);
 }
 
+// How often to tidy reminders_sent. Once an hour rather than every tick: the
+// DELETE scans an index and there are 1,440 ticks a day.
+const PRUNE_EVERY_MS = 60 * 60 * 1000;
+let lastPruneAt = 0;
+
+// Loads what dueReminders needs. This is the only place outside
+// src/brief/ that names the record types reminders can hang off, and the
+// only server code besides src/brief/ that pulls bodies out of `records` --
+// it hands them straight to src/brief/ without looking in.
+async function loadRemindables(db) {
+  const { results } = await db
+    .prepare("SELECT id, type, body FROM records WHERE type IN (?, ?, ?) AND deleted = 0")
+    .bind("event", "task", "feed_reminder")
+    .all();
+
+  const events = [];
+  const tasks = [];
+  const feedReminders = new Map();
+
+  for (const row of results) {
+    let body;
+    try {
+      body = JSON.parse(row.body);
+    } catch {
+      // A malformed row must not stop every OTHER reminder going out --
+      // the same rule composeDebrief applies.
+      continue;
+    }
+    if (row.type === "event") events.push({ id: row.id, ...body });
+    else if (row.type === "task") tasks.push({ id: row.id, ...body });
+    else if (body && body.uid) feedReminders.set(body.uid, body.reminders);
+  }
+
+  return { events, tasks, feedReminders };
+}
+
+// Reminders. Deliberately NOT part of the morning brief and gated by none of
+// its conditions -- see the call site in handleTick for why that placement is
+// the whole correctness question for this feature.
+//
+// Wrapped entirely: a bug in here must never stop the 9 AM push, the same
+// rule refreshStaleFeed follows.
+async function runReminders(env, now) {
+  try {
+    const state = await getDebriefState(env.DB);
+
+    // debrief_enabled is deliberately NOT consulted. Turning off the morning
+    // brief must not silently turn off every reminder he has set -- they are
+    // separate features that happen to share a timer. The timezone is read
+    // from this row only because that is where the column lives.
+    const [{ events, tasks, feedReminders }, feed] = await Promise.all([
+      loadRemindables(env.DB),
+      getFeed(env.DB).catch(() => null),
+    ]);
+
+    const candidates = dueReminders({
+      now: now.getTime(),
+      timezone: state.timezone,
+      sent: new Set(),
+      events,
+      tasks,
+      feedEvents: feed ? feed.events : [],
+      feedReminders,
+    });
+    if (candidates.length === 0) return;
+
+    // Asked once, in a batch, AFTER computing which keys could possibly be
+    // due -- rather than loading the whole table every minute.
+    const already = await listSent(env.DB, candidates.map((c) => c.key));
+    const pending = candidates.filter((c) => !already.has(c.key));
+    if (pending.length === 0) return;
+
+    const subs = await listPushSubscriptions(env.DB);
+
+    for (const reminder of pending) {
+      // A stale reminder is recorded as handled WITHOUT being sent. If the
+      // pinger has been down, a burst of "in 5 minutes" notifications about
+      // things that started an hour ago is worse than the silence was.
+      //
+      // No subscriptions is the same shape of decision: retrying cannot
+      // produce a different answer without an intervening subscribe, so mark
+      // it and move on rather than re-deciding it 1,440 times a day.
+      if (!reminder.stale && subs.length > 0) {
+        for (const sub of subs) {
+          let outcome;
+          try {
+            outcome = await sendPush(env, sub, { title: reminder.title, body: reminder.body });
+          } catch {
+            outcome = { ok: false, gone: false };
+          }
+          if (outcome.gone) {
+            try {
+              await removePushSubscription(env.DB, sub.endpoint);
+            } catch {
+              // Pruning a dead subscription is tidiness, not load-bearing.
+            }
+          }
+        }
+      }
+      await markSent(env.DB, reminder.key, reminder.fireAt, now.getTime());
+    }
+
+    if (now.getTime() - lastPruneAt > PRUNE_EVERY_MS) {
+      lastPruneAt = now.getTime();
+      await pruneSent(env.DB, now.getTime());
+    }
+  } catch (err) {
+    console.error("reminder pass failed during tick:", errMsg(err));
+  }
+}
 export async function handleTick(request, env, ctx) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-tick-signature");
@@ -159,6 +271,13 @@ export async function handleTick(request, env, ctx) {
   // Placed here, not at the end: every branch below can return 204 early, and
   // hanging the feed refresh off one of them would mean it almost never ran.
   ctx.waitUntil(refreshStaleFeed(env));
+
+  // Same reasoning as the line above, and it matters more here. Reminders
+  // are NOT part of the morning brief and must inherit NONE of its gates:
+  // not debrief_enabled, not "it is before 09:00", not "today's brief
+  // already went out". An afternoon reminder fires on an afternoon tick --
+  // which is a tick that returns 204 within the next thirty lines.
+  ctx.waitUntil(runReminders(env, now));
 
   let state;
   let subs;

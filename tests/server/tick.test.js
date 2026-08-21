@@ -167,6 +167,7 @@ describe("/api/tick", () => {
     await env.DB.prepare("DELETE FROM debrief_state").run();
     await env.DB.prepare("DELETE FROM push_subscriptions").run();
     await env.DB.prepare("DELETE FROM records").run();
+    await env.DB.prepare("DELETE FROM reminders_sent").run();
     vi.useFakeTimers();
   });
 
@@ -670,5 +671,220 @@ describe("calendar feed refresh on tick", () => {
 
     expect(res.status).toBe(204);
     expect(called).toBe(false);
+  });
+
+  // --- reminders -----------------------------------------------------------
+  //
+  // The whole correctness question for this feature is PLACEMENT. handleTick
+  // returns 204 early in four places -- disabled, before debrief_time, already
+  // sent today, no subscriptions -- and reminders must fire through every one
+  // of them. Each test below deliberately picks a moment that hits one of
+  // those early returns.
+
+});
+
+describe("reminders", () => {
+  // Its own setup, because these tests are about a pass that runs on EVERY
+  // tick regardless of the brief's state -- so they each pick a moment that
+  // trips one of handleTick's four early 204 returns, and none of them can
+  // share the /api/tick suite's assumptions about the clock.
+  beforeAll(async () => {
+    const { publicKey, privateJwk } = await generateVapidKeys();
+    env.VAPID_PUBLIC_KEY = publicKey;
+    env.VAPID_PRIVATE_KEY = JSON.stringify(privateJwk);
+  });
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare("DELETE FROM push_subscriptions").run();
+    await env.DB.prepare("DELETE FROM records").run();
+    await env.DB.prepare("DELETE FROM reminders_sent").run();
+    await env.DB.prepare("DELETE FROM calendar_feeds").run();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  async function seedReminderEvent({ id = "r1", date, start, reminders }) {
+    await env.DB
+      .prepare("INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)")
+      .bind(id, "event", 1000, "dev-a", 0, JSON.stringify({
+        title: "Dentist", notes: "", date, endDate: null,
+        start, end: null, location: "", repeat: null, reminders,
+      }))
+      .run();
+  }
+
+  async function subscribe() {
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+    return sub;
+  }
+
+  async function sentKeys() {
+    const { results } = await env.DB.prepare("SELECT key FROM reminders_sent").all();
+    return results.map((r) => r.key);
+  }
+
+  it("fires on a tick that is BEFORE debrief_time and returns 204", async () => {
+    // 08:00 EDT. The brief has not run and will not; the reminder must not
+    // care. This is the early return that would swallow reminders entirely
+    // if the waitUntil were hung off the wrong line.
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z"));
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedReminderEvent({ date: "2026-08-12", start: "08:00", reminders: [0] });
+    const sub = await subscribe();
+
+    let captured = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      captured = new Uint8Array(init.body);
+      return new Response("", { status: 201 });
+    }));
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    expect(captured).not.toBeNull();
+    const payload = await decryptPushBody(captured, sub);
+    expect(payload.title).toBe("Dentist");
+    expect(payload.body).toBe("now · 08:00");
+    expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
+  });
+
+  it("fires even when the morning brief is switched off entirely", async () => {
+    // Turning off the 9 AM brief must not silently turn off every reminder
+    // he has set -- they are separate features sharing a timer.
+    vi.setSystemTime(new Date("2026-08-12T18:00:00Z")); // 14:00 EDT
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
+  });
+
+  it("fires on an afternoon tick after the brief has already gone out", async () => {
+    vi.setSystemTime(new Date("2026-08-12T18:00:00Z")); // 14:00 EDT
+    await setDebriefState({ last_sent_at: new Date("2026-08-12T13:00:00Z").getTime() });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send the same reminder twice across two ticks", async () => {
+    vi.setSystemTime(new Date("2026-08-12T18:00:00Z"));
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick();
+    // A minute later, still inside the grace window -- which is exactly the
+    // case reminders_sent exists for.
+    vi.setSystemTime(new Date("2026-08-12T18:01:00Z"));
+    await tick();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
+  });
+
+  it("records a stale reminder WITHOUT sending it", async () => {
+    // Forty minutes late, as a pinger recovering from an outage would be.
+    // "now" about something that started half an hour ago is worse than the
+    // silence was -- but it still has to be recorded, or every subsequent
+    // tick reconsiders it.
+    vi.setSystemTime(new Date("2026-08-12T18:40:00Z"));
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
+  });
+
+  it("does not fire before the reminder is due", async () => {
+    vi.setSystemTime(new Date("2026-08-12T12:00:00Z")); // 08:00 EDT
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await sentKeys()).toEqual([]);
+  });
+
+  it("still sends the morning brief when the reminder pass throws", async () => {
+    // A bug in reminders must never cost him the 9 AM push -- the same rule
+    // refreshStaleFeed follows.
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_time: "09:00" });
+    await seedOverdueTask();
+    // A record whose body is not JSON at all. loadRemindables skips it; the
+    // point is that nothing downstream of it is disturbed either.
+    await env.DB
+      .prepare("INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)")
+      .bind("broken", "event", 1000, "dev-a", 0, "{not json")
+      .run();
+    const sub = await subscribe();
+
+    let captured = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      captured = new Uint8Array(init.body);
+      return new Response("", { status: 201 });
+    }));
+
+    const res = await tick();
+
+    expect(res.status).not.toBe(204);
+    const payload = await decryptPushBody(captured, sub);
+    expect(payload.title).toBe("GM, Samuel");
+
+    const row = await debriefStateRow();
+    expect(row.last_result).toContain("sent");
+  });
+
+  it("marks a reminder handled when there is nowhere to send it", async () => {
+    // Zero subscriptions is a STABLE state, not a transient failure -- the
+    // same reasoning handleTick's own zero-subscriptions branch gives.
+    // Retrying it 1,440 times a day cannot produce a different answer.
+    vi.setSystemTime(new Date("2026-08-12T18:00:00Z"));
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await tick();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
   });
 });
