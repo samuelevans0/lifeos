@@ -245,7 +245,21 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     done.type = "button";
     done.addEventListener("click", close);
 
-    nav.append(prev, todayBtn, next, done);
+    // Adding lives in the header, not only under the agenda. In Day view the
+    // agenda sits below a full timeline, so the + was a long scroll away from
+    // the thing you were looking at when you decided to use it.
+    const add = el("button", "calendar-step calendar-add-top", "+");
+    add.type = "button";
+    add.setAttribute("aria-label", `Add an event on ${selected}`);
+    add.addEventListener("click", () => {
+      adding = true;
+      editing = null;
+      render();
+      const field = body.querySelector(".event-form .event-input");
+      if (field) field.scrollIntoView({ block: "center" });
+    });
+
+    nav.append(prev, todayBtn, next, add, done);
     header.append(nav);
     return header;
   }

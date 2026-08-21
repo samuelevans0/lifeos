@@ -1288,17 +1288,6 @@ body.dnd-active {
   padding: 0.15rem 0;
 }
 
-/* Below 480px a centred window with margins wastes the only screen space
-   there is, so both apps go full-bleed. Above it they stay windows -- a phone
-   in landscape and a small laptop are both better served by the window. */
-@media (max-width: 480px) {
-  .calendar-overlay, .settings-overlay { padding: 0; }
-  .calendar-panel, .settings-panel {
-    width: 100%; max-width: none;
-    height: 100dvh; max-height: 100dvh;
-    border-radius: 0; border: none;
-  }
-}
 
 /* --- Phase 3: the event form ------------------------------------------- */
 .event-form { display: flex; flex-direction: column; gap: 0.6rem; }
@@ -1539,6 +1528,23 @@ body.dnd-active {
 /* --- Phase 3: the phone -------------------------------------------------
    Seven columns at roughly 50px. Day number and up to three bars, no text --
    a chip with a truncated label in a 50px cell is noise. */
+/* Below 480px a centred window with margins wastes the only screen space
+   there is, so both apps go full-bleed. Above it they stay windows -- a phone
+   in landscape and a small laptop are both better served by the window.
+
+   Placed HERE, after both panels' base rules, deliberately. It lived above
+   .calendar-overlay's definition at first and silently did nothing: same
+   specificity, and the later rule wins. The phone screenshot is what caught
+   it -- the panel was still a floating window with margins at 390px. */
+@media (max-width: 480px) {
+  .calendar-overlay, .settings-overlay { padding: 0; }
+  .calendar-panel, .settings-panel {
+    width: 100%; max-width: none;
+    height: 100dvh; max-height: 100dvh;
+    border-radius: 0; border: none;
+  }
+}
+
 @media (max-width: 640px) {
   .calendar-head { padding: 0.7rem 0.75rem 0.6rem; }
   .calendar-body { padding: 0.7rem 0.75rem 0.9rem; }
@@ -1705,3 +1711,8 @@ body.dnd-active {
   cursor: pointer;
 }
 .calendar-remind:hover { color: var(--accent); border-color: var(--accent); }
+
+/* The header's add button. Same shape as the month steppers, accent-coloured
+   because it is the one affirmative action in that row. */
+.calendar-add-top { color: var(--accent); border-color: var(--line); }
+.calendar-add-top:hover { border-color: var(--accent); }

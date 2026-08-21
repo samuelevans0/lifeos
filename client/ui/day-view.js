@@ -142,5 +142,33 @@ export function buildDayView({
     wrap.append(el("p", "calendar-empty", "Nothing on this day."));
   }
 
+  // Bring the interesting part of the day into view once the node is in the
+  // document. Opening at 07:00 when it is half past ten means the first thing
+  // he does every time is scroll -- and on a day that runs to 22:00 the whole
+  // afternoon is below the fold.
+  //
+  // The target is the now line if there is one, otherwise the first block.
+  // Deferred to a microtask-plus-frame because scrollTop does nothing on a node
+  // that has not been laid out yet, and this function returns before its caller
+  // appends it.
+  const anchor = nowMinutes !== null
+    && nowMinutes >= range.startMinutes
+    && nowMinutes <= range.endMinutes
+    ? nowMinutes - range.startMinutes
+    : (blocks.length ? blocks[0].topMinutes : null);
+
+  if (anchor !== null) {
+    requestAnimationFrame(() => {
+      const scroller = wrap.closest(".calendar-body");
+      if (!scroller) return;
+      const perMinute = grid.getBoundingClientRect().height
+        / Math.max(1, range.endMinutes - range.startMinutes);
+      // A little above the anchor, so it sits in the frame rather than jammed
+      // against the top edge.
+      const target = grid.offsetTop + anchor * perMinute - scroller.clientHeight / 3;
+      scroller.scrollTop = Math.max(0, target);
+    });
+  }
+
   return wrap;
 }
