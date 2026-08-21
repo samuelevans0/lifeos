@@ -314,12 +314,31 @@ function openCalendar() {
 }
 
 function closeCalendar() {
+  const wasOpen = calendarOpen;
   calendarOpen = false;
   if (calendarUnmount) {
     calendarUnmount();
     calendarUnmount = null;
   }
   if (calendarMount) calendarMount.textContent = "";
+
+  // The Calendar app is the FIRST surface in this app that mutates data
+  // another surface is already displaying. Habits and Tasks only ever edit
+  // their own card, so their internal refresh() covers them; an event added,
+  // renamed or deleted in the overlay left the dashboard card showing the old
+  // list until the next sync pull happened to fire.
+  //
+  // Caught by scripts/verify-calendar.mjs, which renamed an event and deleted
+  // another and then read the card -- not by any unit test, because nothing
+  // about either surface is wrong in isolation.
+  if (wasOpen) {
+    const refresh = cardRefreshers.get("calendar");
+    if (refresh) {
+      Promise.resolve()
+        .then(refresh)
+        .catch((err) => console.error("calendar card failed to refresh after an edit:", err));
+    }
+  }
 }
 
 // The single source of truth for "is Settings open": the URL hash. Firing
