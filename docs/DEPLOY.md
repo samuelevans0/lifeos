@@ -382,3 +382,53 @@ npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXIST
       calendar", the migration above did not land.
 - [ ] After pasting a real feed URL: the event count is non-zero and
       "last updated" is a real timestamp, not "never successfully fetched".
+
+## 13. Phase 4 migration (reminders) — DONE 2026-08-21
+
+Additive only. One table and one index; `records` is not touched (verified
+still at 76 rows after).
+
+```
+npx wrangler d1 execute <database_id> --remote --file=migrations/2026-08-21-reminders.sql -y
+```
+
+**Pass the UUID, not `samuelos-db`** — same trap §12 records: the name makes
+wrangler resolve it against `wrangler.toml` and fail with `Invalid uuid`.
+
+**Apply it `--local` too.** The local D1 store predates the change, so
+`wrangler dev` 500s on anything touching `reminders_sent` until you do. Phase 3
+lost real time to exactly this and read it as a bug in the app.
+
+```sql
+CREATE TABLE reminders_sent (
+  key      TEXT    PRIMARY KEY,
+  fire_at  INTEGER NOT NULL,
+  sent_at  INTEGER NOT NULL
+);
+CREATE INDEX idx_reminders_sent_fire ON reminders_sent(fire_at);
+```
+
+### The pinger is now the thing standing between reminders and the phone
+
+§6 was never done, so `POST /api/tick` has never fired in production. That
+meant no 9 AM brief. It now also means **no reminders at all** — they are
+computed and delivered by the same minute tick.
+
+The Cloudflare token in `Berry Hill Farm/.env` has **no Workers scope**
+(verified 2026-08-21: `GET /accounts/:id/workers/scripts` → `Authentication
+error`), so the pinger cannot be deployed with it. Two ways forward:
+
+- `npx wrangler login` once, in this repo, then `cd cron-pinger && npx wrangler
+  deploy` — `cron-pinger/wrangler.toml` already carries the `* * * * *`
+  trigger. **`unset CLOUDFLARE_API_TOKEN` first**: it takes precedence over the
+  OAuth grant and lacks the scope.
+- Or the dashboard steps in §6, which still work.
+
+Either way, the only proof that counts is the heartbeat:
+
+```
+npx wrangler d1 execute <database_id> --remote --command "SELECT last_tick_at, last_result FROM debrief_state" -y
+```
+
+A Worker with the code deployed and no cron trigger attached looks completely
+healthy and never runs.
