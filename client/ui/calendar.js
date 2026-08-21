@@ -15,6 +15,8 @@ import { createFeedReminderModel } from "../core/feed-reminders.js";
 import { createRemindersModel } from "../core/reminders-model.js";
 import { buildReminderPicker } from "./reminder-picker.js";
 import { buildEventForm } from "./event-form.js";
+import { buildReminderForm } from "./reminder-form.js";
+import { sectionReminders } from "../core/reminders-model.js";
 import { buildDayView } from "./day-view.js";
 import { buildWeekView } from "./week-view.js";
 import { WEEK_DAYS } from "../core/day-timeline.js";
@@ -120,6 +122,13 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   let selected = today;
   let editing = null;
   let adding = false;
+  // Which kind the sheet is adding. Remembered for the life of the overlay:
+  // someone adding three reminders in a row should not have to pick the tab
+  // each time.
+  let addKind = "event";
+  // A reminder being edited, kept apart from `editing` (an event) so the
+  // sheet knows which form to build without inspecting the record.
+  let editingReminder = null;
 
   // What opens depends on the screen, because the right answer genuinely
   // differs. On a phone: Day -- he opens this to ask what is left today. On a
@@ -403,8 +412,33 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
       }
       return item;
     }
-    if (row.kind === "task") {
-      item.append(el("span", "calendar-tag", "TASK"));
+    if (row.kind === "reminder") {
+      // Tickable in place. The box is the ONLY thing that removes a
+      // reminder, so it has to be reachable everywhere one is shown.
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "overdue-check check";
+      box.setAttribute("aria-label", `Done: ${row.title}`);
+      box.addEventListener("change", async () => {
+        box.disabled = true;
+        await remindersModel.complete(row.id, today);
+        await loadLocal();
+        render();
+      });
+      item.prepend(box);
+      item.append(el("span", "calendar-tag", "REM"));
+
+      const edit = el("button", "calendar-edit", "Edit");
+      edit.type = "button";
+      edit.addEventListener("click", () => {
+        editingReminder = row.id;
+        editing = null;
+        adding = false;
+        render();
+      });
+      const actions = el("div", "calendar-row-actions");
+      actions.append(edit);
+      item.append(actions);
       return item;
     }
 
@@ -463,6 +497,60 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   //
   // Keeps the class name .calendar-add: it is still the add button, and the
   // verification harness drives it by that name.
+  // PINNED, in every view, above everything. An overdue reminder is one he
+  // has already walked past once; putting it in the flow of the day would let
+  // him walk past it again. It clears when the box is ticked and at no other
+  // time -- which is the whole feature.
+  function buildOverdueStrip() {
+    const sections = sectionReminders(reminders, today);
+    if (sections.overdue.length === 0) return null;
+
+    const strip = el("div", "overdue-strip");
+    strip.append(el(
+      "h3", "overdue-strip-title",
+      sections.overdue.length === 1
+        ? "1 overdue reminder"
+        : `${sections.overdue.length} overdue reminders`,
+    ));
+
+    const list = el("ul", "overdue-rows");
+    for (const r of sections.overdue) {
+      const item = el("li", "overdue-row");
+
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "overdue-check check";
+      box.setAttribute("aria-label", `Done: ${r.title}`);
+      box.addEventListener("change", async () => {
+        box.disabled = true;
+        await remindersModel.complete(r.id, today);
+        await loadLocal();
+        render();
+      });
+
+      const body = el("div", "overdue-row-body");
+      body.append(el("span", "overdue-row-title", r.title));
+      body.append(el(
+        "span", "overdue-row-when",
+        r.at ? `${r.due} at ${r.at}` : r.due,
+      ));
+
+      const edit = el("button", "calendar-edit", "Edit");
+      edit.type = "button";
+      edit.addEventListener("click", () => {
+        editingReminder = r.id;
+        editing = null;
+        adding = false;
+        render();
+      });
+
+      item.append(box, body, edit);
+      list.append(item);
+    }
+    strip.append(list);
+    return strip;
+  }
+
   function buildAddButton() {
     const add = el("button", "calendar-add", "+");
     add.type = "button";
@@ -473,9 +561,15 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   // The event form as a sheet over the panel rather than a block shoved into
   // a list: every option on screen at once, and no scrolling to reach it.
+  // The event form and the reminder form as siblings behind one button. The
+  // toggle is at the top rather than being two separate + buttons, because
+  // they answer the same question -- "put something on this day" -- and which
+  // kind it is only becomes clear as you fill it in.
   function buildSheet() {
-    const existing = editing ? events.find((e) => e.id === editing) : null;
-    const close = () => { adding = false; editing = null; render(); };
+    const editingEvent = editing ? events.find((e) => e.id === editing) : null;
+    const editingRem = editingReminder ? reminders.find((r) => r.id === editingReminder) : null;
+    const kind = editingRem ? "reminder" : editingEvent ? "event" : addKind;
+    const close = () => { adding = false; editing = null; editingReminder = null; render(); };
 
     const sheet = el("div", "calendar-sheet");
     // Identity check, never `contains` -- a drag that starts inside the form
@@ -485,39 +579,76 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
     const sheetPanel = el("div", "calendar-sheet-panel");
     const sheetHead = el("div", "calendar-sheet-head");
-    sheetHead.append(el(
-      "h3", "calendar-sheet-title",
-      editing ? "Edit event" : `New event · ${agendaHeading(selected, today)}`,
-    ));
+
+    if (editingEvent || editingRem) {
+      sheetHead.append(el(
+        "h3", "calendar-sheet-title",
+        editingRem ? "Edit reminder" : "Edit event",
+      ));
+    } else {
+      const kinds = el("div", "calendar-views calendar-kinds");
+      for (const [id, label] of [["event", "Event"], ["reminder", "Reminder"]]) {
+        const button = el("button", "calendar-view", label);
+        button.type = "button";
+        button.dataset.kind = id;
+        if (kind === id) {
+          button.classList.add("calendar-view-on");
+          button.setAttribute("aria-current", "true");
+        }
+        button.addEventListener("click", () => {
+          if (addKind === id) return;
+          addKind = id;
+          render();
+        });
+        kinds.append(button);
+      }
+      sheetHead.append(kinds);
+    }
+
     const sheetClose = el("button", "calendar-close", "Close");
     sheetClose.type = "button";
     sheetClose.addEventListener("click", close);
     sheetHead.append(sheetClose);
     sheetPanel.append(sheetHead);
 
-    const { form, titleInput } = buildEventForm({
-      initial: existing || { date: selected },
-      submitLabel: editing ? "Save" : "Add",
-      onCancel: close,
-      onDone: async (body) => {
-        if (editing) await eventsModel.update(editing, body);
-        else await eventsModel.add(body);
-        adding = false;
-        editing = null;
-        await loadLocal();
-        render();
-      },
-    });
+    const onDone = async (body) => {
+      if (kind === "reminder") {
+        if (editingRem) await remindersModel.update(editingReminder, body);
+        else await remindersModel.add(body);
+      } else if (editingEvent) {
+        await eventsModel.update(editing, body);
+      } else {
+        await eventsModel.add(body);
+      }
+      adding = false;
+      editing = null;
+      editingReminder = null;
+      await loadLocal();
+      render();
+    };
+
+    const built = kind === "reminder"
+      ? buildReminderForm({
+        initial: editingRem || { due: selected },
+        submitLabel: editingRem ? "Save" : "Add",
+        onCancel: close,
+        onDone,
+      })
+      : buildEventForm({
+        initial: editingEvent || { date: selected },
+        submitLabel: editingEvent ? "Save" : "Add",
+        onCancel: close,
+        onDone,
+      });
 
     const scroller = el("div", "calendar-sheet-body");
-    scroller.append(form);
+    scroller.append(built.form);
     sheetPanel.append(scroller);
     sheet.append(sheetPanel);
     // After the caller appends it, so the caret lands somewhere that exists.
-    queueMicrotask(() => titleInput.focus());
+    queueMicrotask(() => built.titleInput.focus());
     return sheet;
   }
-
   function render() {
     const weeks = monthGrid(year, month);
     const index = buildAgendaIndex({
@@ -537,6 +668,8 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
     head.textContent = "";
     head.append(buildHeader());
+    const overdue = buildOverdueStrip();
+    if (overdue) head.append(overdue);
 
     body.textContent = "";
     const notice = stalenessLine(feed, offline);
@@ -574,7 +707,7 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     }
 
     panel.append(buildAddButton());
-    if (adding || editing) panel.append(buildSheet());
+    if (adding || editing || editingReminder) panel.append(buildSheet());
   }
 
   // Paint from local data and the cache immediately -- this is a local-first

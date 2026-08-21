@@ -2088,3 +2088,80 @@ body.dnd-active {
 /* Room for the floating button at the end of a scroll, so the last event of
    the day is never sitting underneath it. */
 .calendar-body { padding-bottom: 5rem; }
+
+/* --- Phase 5: reminders -------------------------------------------------- */
+
+/* PINNED above everything, in every view. An overdue reminder is one he has
+   already walked past once; putting it in the flow of the day would let him
+   walk past it again.
+
+   It clears when the box is ticked and at no other time. That is the feature. */
+.overdue-strip {
+  margin-top: 0.7rem;
+  padding: 0.6rem 0.7rem;
+  background: color-mix(in srgb, var(--bad) 12%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line));
+  border-radius: 0.4rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.overdue-strip-title {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--bad);
+  margin-bottom: 0.4rem;
+}
+
+.overdue-rows { list-style: none; display: grid; gap: 0.3rem; }
+
+.overdue-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.overdue-row-body { display: flex; flex-direction: column; gap: 0.05rem; flex: 1; min-width: 0; }
+.overdue-row-title { font-size: 0.85rem; overflow-wrap: anywhere; }
+.overdue-row-when {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--dim);
+}
+
+/* Bigger than the task checkbox on purpose: this is the one control in the app
+   whose whole job is to make something go away, and it has to be easy to hit. */
+.overdue-check { width: 1.2rem; height: 1.2rem; }
+.overdue-check:checked { background: var(--bad); border-color: var(--bad); }
+
+/* A reminder anywhere else on the calendar. */
+.calendar-row-reminder .calendar-row-title { font-weight: 500; }
+.week-allday-row-reminder { border-left-color: var(--bad); }
+
+/* A reminder is a POINT in time, not a duration -- "turn on the crock pot"
+   takes a moment, not the half hour the minimum block height gives it. So its
+   block lays its time and title out on ONE line and sits inside that height
+   instead of overflowing it, which is what clipped the title before. */
+.day-block-reminder {
+  border-left-color: var(--bad);
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  background: color-mix(in srgb, var(--bad) 10%, var(--panel));
+}
+.day-block-reminder .day-block-time { flex: none; }
+.day-block-reminder .day-block-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-block-reminder .day-block-notes { display: none; }
+
+/* The Event | Reminder toggle at the top of the add sheet. Reuses the view
+   segmented control -- it is the same gesture, so it should look the same. */
+.calendar-kinds { flex: 1; }
