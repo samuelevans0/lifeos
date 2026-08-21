@@ -440,6 +440,27 @@ try {
   check("MOBILE: no dead space below the calendar card",
     cardGap < 40, cardGap + "px gap");
 
+  // The page must not scroll SIDEWAYS with a form open. A bare `1fr` grid
+  // track will not shrink below its content, so one wide control -- a select
+  // whose longest option is "From due/scheduled date", say -- pushes the
+  // whole dashboard past the viewport. Found by looking at a screenshot, not
+  // by any test, so it gets one now.
+  await phone.evaluate(() => document.querySelector(".tasks-add-stub")?.click());
+  await phone.waitForSelector(".tasks-add-form", { timeout: 5000 });
+  await phone.evaluate(() => {
+    const sel = document.querySelector(".tasks-add-form .tasks-add-select");
+    sel.value = "monthlyNth";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const formOverflow = await phone.evaluate(() => ({
+    scrollW: document.documentElement.scrollWidth,
+    clientW: document.documentElement.clientWidth,
+  }));
+  check("MOBILE: the dashboard does not scroll sideways with the task form open",
+    formOverflow.scrollW <= formOverflow.clientW + 1,
+    formOverflow.scrollW + "px in " + formOverflow.clientW + "px");
+  await phone.evaluate(() => document.querySelector(".tasks-add-cancel")?.click());
+
   await phone.tap('.tile[data-app="calendar"]');
   await phone.waitForSelector(".day-view", { timeout: 10000 });
 

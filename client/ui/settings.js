@@ -44,7 +44,7 @@
 // Same CSP-driven discipline as habits.js/tasks.js: no innerHTML (all text
 // via textContent), no inline style="..." (CSSOM/classes only, and this
 // file uses classes exclusively), every handler wired with addEventListener.
-import { createHabitsModel } from "../core/habits-model.js";
+import { createHabitsModel, HabitValidationError } from "../core/habits-model.js";
 import { buildBackupSection } from "./backup.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
@@ -483,7 +483,24 @@ function buildNotificationsSection(fetchImpl) {
 }
 
 // ---------------------------------------------------------------------------
-// Manage habits -- pause/resume, and unarchive. Composes
+const MONTHS_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+// "Frozen until 24 Aug", never bare "Frozen". The whole reason indefinite
+// freezes were removed is that a freeze you cannot see the end of is one you
+// forget is on -- a badge without the date would not have fixed anything.
+function freezeLabel(habit, today) {
+  const until = habit.frozenUntil;
+  if (!until) return "Frozen";
+  const when = until === today
+    ? "today"
+    : `${Number(until.slice(8, 10))} ${MONTHS_SHORT[Number(until.slice(5, 7)) - 1]}`;
+  const head = until === today ? "Frozen for today" : `Frozen until ${when}`;
+  return habit.freezeReason ? `${head} — ${habit.freezeReason}` : head;
+}
+// Manage habits -- freeze/unfreeze, and unarchive. Composes
 // createHabitsModel's own pause()/resume()/unarchive() and never
 // reimplements their semantics (same direct-composition discipline
 // habits.js documents for streak.js). Titled "Manage habit pauses" until
@@ -501,25 +518,29 @@ function buildHabitRow(habit, habitsModel, today, refresh) {
   name.textContent = habit.name; // textContent only -- never innerHTML.
   info.append(name);
 
-  if (habit.paused) {
+  if (habit.frozen) {
     const badge = document.createElement("span");
     badge.className = "settings-badge";
-    badge.textContent = habit.pauseReason ? `Paused — ${habit.pauseReason}` : "Paused";
+    badge.textContent = freezeLabel(habit, today);
     info.append(badge);
   }
   row.append(info);
 
-  if (habit.paused) {
-    const resumeButton = document.createElement("button");
-    resumeButton.type = "button";
-    resumeButton.className = "settings-action";
-    resumeButton.textContent = "Resume";
-    resumeButton.addEventListener("click", async () => {
-      resumeButton.disabled = true;
-      await habitsModel.resume(habit.id, today);
+  if (habit.frozen) {
+    const unfreezeButton = document.createElement("button");
+    unfreezeButton.type = "button";
+    unfreezeButton.className = "settings-action";
+    unfreezeButton.textContent = "Unfreeze";
+    unfreezeButton.setAttribute("aria-label", `Unfreeze ${habit.name} now`);
+    unfreezeButton.addEventListener("click", async () => {
+      unfreezeButton.disabled = true;
+      // Ends it EARLY. A freeze booked to Friday that you are back from on
+      // Wednesday should be endable, and the record keeps its reason so the
+      // history of why a streak survived a gap stays auditable.
+      await habitsModel.unfreeze(habit.id, today);
       await refresh();
     });
-    row.append(resumeButton);
+    row.append(unfreezeButton);
   } else {
     const reasonInput = document.createElement("input");
     reasonInput.type = "text";
@@ -527,17 +548,63 @@ function buildHabitRow(habit, habitsModel, today, refresh) {
     reasonInput.placeholder = "Reason (optional)";
     reasonInput.maxLength = 120;
 
-    const pauseButton = document.createElement("button");
-    pauseButton.type = "button";
-    pauseButton.className = "settings-action";
-    pauseButton.textContent = "Pause";
-    pauseButton.addEventListener("click", async () => {
-      pauseButton.disabled = true;
-      await habitsModel.pause(habit.id, reasonInput.value.trim(), today);
+    // Two ways to freeze and no third. There is deliberately no control
+    // here that produces a freeze without an end date -- the model refuses
+    // one anyway, but a form that can express a shape the model rejects is
+    // a form that hands out errors for no reason.
+    const error = document.createElement("p");
+    error.className = "settings-error settings-row-error";
+    error.hidden = true;
+
+    async function applyFreeze(to) {
+      error.hidden = true;
+      try {
+        await habitsModel.freeze(habit.id, reasonInput.value.trim(), today, to);
+      } catch (err) {
+        if (!(err instanceof HabitValidationError)) throw err;
+        error.textContent = err.message;
+        error.hidden = false;
+        return;
+      }
       await refresh();
+    }
+
+    const todayButton = document.createElement("button");
+    todayButton.type = "button";
+    todayButton.className = "settings-action";
+    todayButton.textContent = "Just today";
+    todayButton.setAttribute("aria-label", `Freeze ${habit.name} for today only`);
+    todayButton.addEventListener("click", async () => {
+      todayButton.disabled = true;
+      await applyFreeze(today);
+      todayButton.disabled = false;
     });
 
-    row.append(reasonInput, pauseButton);
+    const untilInput = document.createElement("input");
+    untilInput.type = "date";
+    untilInput.className = "settings-input settings-row-until";
+    // No backdating, the owner's call: a freeze covering days already
+    // missed would retroactively repair a broken streak, which is the one
+    // thing his original brief ruled out by name.
+    untilInput.min = today;
+    untilInput.setAttribute("aria-label", `Freeze ${habit.name} until`);
+
+    const untilButton = document.createElement("button");
+    untilButton.type = "button";
+    untilButton.className = "settings-action";
+    untilButton.textContent = "Freeze until";
+    untilButton.addEventListener("click", async () => {
+      if (!untilInput.value) {
+        error.textContent = "Pick the day it lifts, or use Just today.";
+        error.hidden = false;
+        return;
+      }
+      untilButton.disabled = true;
+      await applyFreeze(untilInput.value);
+      untilButton.disabled = false;
+    });
+
+    row.append(reasonInput, todayButton, untilInput, untilButton, error);
   }
 
   return row;

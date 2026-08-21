@@ -332,6 +332,10 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     const body = el("div", "calendar-row-body");
     body.append(el("span", "calendar-row-title", row.title));
     if (row.location) body.append(el("span", "calendar-row-place", row.location));
+    // Same fix as the Tasks card: notes were stored and never shown.
+    if (row.notes && row.notes.trim()) {
+      body.append(el("span", "calendar-row-notes", row.notes.trim()));
+    }
     item.append(body);
 
     if (row.kind === "feed") {

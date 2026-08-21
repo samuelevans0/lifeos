@@ -78,6 +78,12 @@ export function buildDayView({
     node.append(el("span", "day-block-time", timeLabel(row)));
     node.append(el("span", "day-block-title", row.title));
     if (row.location) node.append(el("span", "day-block-place", row.location));
+    // A block can be twenty pixels tall, so this is clipped by the block's
+    // own overflow rather than given a line clamp of its own -- a tall
+    // block shows the note, a short one shows the title and the time.
+    if (row.notes && row.notes.trim()) {
+      node.append(el("span", "day-block-notes", row.notes.trim()));
+    }
 
     if (row.kind === "feed") {
       node.append(el("span", "calendar-tag", "SUB"));

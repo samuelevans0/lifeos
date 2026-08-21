@@ -107,6 +107,7 @@ export function buildTaskForm({ initial, submitLabel, onDone, onCancel }) {
       select: "tasks-add-select",
       input: "tasks-add-input",
       error: "tasks-add-error",
+      summary: "tasks-add-summary",
       weekdays: "tasks-add-weekdays",
       weekdayOption: "tasks-add-weekday-option",
       detail: "tasks-add-repeat-detail",

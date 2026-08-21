@@ -25,6 +25,13 @@ import { computeStreaks, isComplete, isPaused } from "./streak.js";
 import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
 import { addDays, compare, todayCivil } from "./civil.js";
 
+// Thrown for a freeze that is well-formed enough to reach validation but must
+// never be persisted -- a distinct class so callers can tell a validation
+// failure to show the owner apart from anything unexpected. Same shape as
+// tasks-model.js's RepeatValidationError.
+export class HabitValidationError extends Error {}
+
+
 const GRID_DAYS = 30;
 // A configurable day boundary was considered (Settings had a control for
 // it briefly) and removed in the final whole-branch review: it saved a
@@ -88,10 +95,12 @@ export function createHabitsModel(store) {
           .map((h) => ({ id: h.id, name: h.name, archivedOn: h.archivedOn || null })),
         habits: active.map((habit) => {
           const entry = findEntry(entries, habit.id, today);
-          const paused = isPaused(pauses, habit.id, today);
-          const openPause = paused
-            ? pauses.find((p) => (p.habitId === habit.id || p.habitId === "ALL") && p.to === null)
-              ?? pauses.find((p) => (p.habitId === habit.id || p.habitId === "ALL") && isPaused([p], habit.id, today))
+          const frozen = isPaused(pauses, habit.id, today);
+          // The freeze actually covering today. The old lookup preferred one
+          // with `to === null`; nothing can write that any more, so the
+          // covering search is the only branch left and the fallback is gone.
+          const running = frozen
+            ? pauses.find((p) => (p.habitId === habit.id || p.habitId === "ALL") && isPaused([p], habit.id, today))
             : null;
 
           const history = [];
@@ -121,8 +130,11 @@ export function createHabitsModel(store) {
             streak: perHabit[habit.id] || 0,
             done: isComplete(habit, entry),
             value: entry ? Number(entry.value) || 0 : 0,
-            paused,
-            pauseReason: openPause ? openPause.reason : null,
+            frozen,
+            // WHEN it lifts, not just that it is on. The whole point of banning
+            // indefinite freezes is being able to see the end from the card.
+            frozenUntil: running ? running.to : null,
+            freezeReason: running ? running.reason : null,
             history,
           };
         }),
@@ -254,21 +266,46 @@ export function createHabitsModel(store) {
       await store.put("habit", id, { ...body, order: next });
     },
 
-    async pause(id, reason, from, to = null) {
+    // A freeze ALWAYS has an end date. There is no indefinite freeze and no
+    // way to express one -- the owner's call, and the reasoning is that the
+    // failure mode of an open-ended freeze is forgetting it is on, which
+    // quietly turns the streak into a number that means nothing. A freeze you
+    // can see the end of is a freeze you notice.
+    //
+    // Structural backstop in the MODEL, not just the view, the same discipline
+    // assertValidRepeat follows in tasks-model.js: no caller -- the Settings
+    // panel, a test, a future import or sync path -- can write the shape this
+    // rules out.
+    //
+    // The stored record type stays `habit_pause`. Only the vocabulary changed;
+    // renaming persisted data buys nothing and there are live records.
+    async freeze(id, reason, from, to) {
+      if (!to) {
+        throw new HabitValidationError("A freeze needs an end date. Pick a day, or freeze just today.");
+      }
+      if (compare(to, from) < 0) {
+        throw new HabitValidationError("A freeze can't end before it starts.");
+      }
       const pauseRecordId = crypto.randomUUID();
       await store.put("habit_pause", pauseRecordId, { habitId: id, reason, from, to });
       return pauseRecordId;
     },
 
-    // Closes the open pause by setting `to` -- it never removes the
-    // record. The history of why a streak survived a gap has to stay
-    // auditable, so this is always a store.put on the same pause id, never
-    // a store.remove.
-    async resume(id, today) {
+    // Ends a RUNNING freeze early by pulling `to` back to today -- it never
+    // removes the record. The history of why a streak survived a gap has to
+    // stay auditable, so this is always a store.put on the same id.
+    //
+    // Finds the freeze COVERING `today` rather than one with `to === null`,
+    // which is what the old resume() looked for. Now that no freeze can be
+    // open-ended, that search would find nothing and silently do nothing: the
+    // button would have looked perfectly healthy and been inert.
+    async unfreeze(id, today) {
       const { pauses } = await readAll();
-      const open = pauses.find((p) => p.habitId === id && p.to === null);
-      if (!open) return;
-      const { id: pauseId, ...body } = open;
+      const running = pauses.find(
+        (p) => p.habitId === id && isPaused([p], id, today),
+      );
+      if (!running) return;
+      const { id: pauseId, ...body } = running;
       await store.put("habit_pause", pauseId, { ...body, to: today });
     },
 

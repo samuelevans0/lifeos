@@ -92,10 +92,10 @@ function buildRow(habit, model, refresh) {
     name.textContent = habit.name; // textContent only -- never innerHTML.
     nameRow.append(name);
 
-    if (habit.paused) {
+    if (habit.frozen) {
       const badge = document.createElement("span");
       badge.className = "habit-badge";
-      badge.textContent = habit.pauseReason ? `Paused — ${habit.pauseReason}` : "Paused";
+      badge.textContent = freezeLabel(habit, currentToday());
       nameRow.append(badge);
     }
 
@@ -430,6 +430,23 @@ function buildAddForm(model, refresh) {
   return wrap;
 }
 
+const MONTHS_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+// "Frozen until 24 Aug", never bare "Frozen". The whole reason indefinite
+// freezes were removed is that a freeze you cannot see the end of is one you
+// forget is on -- a badge without the date would not have fixed anything.
+function freezeLabel(habit, today) {
+  const until = habit.frozenUntil;
+  if (!until) return "Frozen";
+  const when = until === today
+    ? "today"
+    : `${Number(until.slice(8, 10))} ${MONTHS_SHORT[Number(until.slice(5, 7)) - 1]}`;
+  const head = until === today ? "Frozen for today" : `Frozen until ${when}`;
+  return habit.freezeReason ? `${head} — ${habit.freezeReason}` : head;
+}
 export async function mountHabits(el, model) {
   el.textContent = "";
 

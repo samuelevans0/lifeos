@@ -194,7 +194,12 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
   /* Mobile: one column, the page scrolls, the dock is pinned to the viewport. */
   #root { height: auto; min-height: 100dvh; }
   .grid {
-    grid-template-columns: 1fr;
+    /* minmax(0, 1fr), NOT 1fr. A bare 1fr track refuses to shrink below its
+       content's min-content width, so one wide child pushes the whole grid
+       past the viewport and the entire page scrolls sideways. Latent here
+       until the repeat cluster gave it something wide enough to push with --
+       the desktop rule above has always had the minmax. */
+    grid-template-columns: minmax(0, 1fr);
     /* The dock is `fixed` on mobile now, so the last card needs somewhere to
        end that isn't underneath it. */
     padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom) + 0.75rem);
@@ -651,7 +656,7 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
   gap: 0.5rem;
 }
 @media (max-width: 520px) {
-  .tasks-add-dates { grid-template-columns: 1fr; }
+  .tasks-add-dates { grid-template-columns: minmax(0, 1fr); }
 }
 .tasks-add-toggle:hover { border-color: var(--accent); color: var(--ink); }
 
@@ -692,7 +697,9 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
 
 .tasks-add-repeat-detail {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Same reasoning as .grid: bare 1fr tracks will not shrink below their
+     content, and the weekday chips are wide. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.55rem;
 }
 .tasks-add-repeat-detail[hidden] { display: none; }
@@ -1322,7 +1329,7 @@ body.dnd-active {
    inherits the other's field widths. */
 .event-repeat-detail {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.5rem;
   margin-top: 0.15rem;
 }
@@ -1780,4 +1787,105 @@ body.dnd-active {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 0.3rem;
+}
+
+/* --- Notes, finally rendered ------------------------------------------- */
+
+/* Written since Phase 1, shown nowhere until now: the form stored it, the
+   record carried it, and the only way to read a note back was to reopen the
+   editor.
+
+   CLAMPED, not truncated. The full text stays in the DOM -- selectable, and
+   findable with the browser's find bar -- while a long note cannot take over
+   the list. */
+.task-notes {
+  font-size: 0.78rem;
+  color: var(--dim);
+  line-height: 1.35;
+  margin-top: 0.15rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.calendar-row-notes {
+  font-size: 0.74rem;
+  color: var(--dim);
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* No clamp here: the block's own height decides how much fits, so a tall
+   block shows the note and a short one shows the title and the time. */
+.day-block-notes {
+  font-size: 0.66rem;
+  color: var(--dim);
+  line-height: 1.3;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- Freezing a habit --------------------------------------------------- */
+
+/* Two controls and no third. There is deliberately no way here to express a
+   freeze without an end date -- the model refuses one, and a form that can
+   express a shape the model rejects is a form that hands out errors for
+   nothing. */
+.settings-row-until {
+  width: auto;
+  min-width: 8.5rem;
+  flex: none;
+}
+
+.settings-row-error {
+  flex-basis: 100%;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--bad);
+  margin-top: 0.3rem;
+}
+.settings-row-error[hidden] { display: none; }
+
+@media (max-width: 520px) {
+  /* Stacked, because four controls in a row on a phone is four controls too
+     narrow to hit. */
+  .settings-row-reason, .settings-row-until { flex-basis: 100%; width: 100%; }
+}
+
+/* The live plain-English summary under the repeat controls. Accent, not red:
+   it is telling you what the rule means, not that something is wrong.
+
+   This is the fix for nth-weekday repeats being reported as missing while they
+   worked -- "Monthly, on a weekday" plus "The 2nd Monday of every month" is
+   findable in a way that "Monthly (nth weekday)" never was. */
+.tasks-add-summary, .event-summary {
+  grid-column: 1 / -1;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  margin-top: 0.2rem;
+}
+.tasks-add-summary[hidden], .event-summary[hidden] { display: none; }
+
+/* Form controls must be allowed to SHRINK.
+   A <select> takes its min-content width from its widest option ("From
+   due/scheduled date"), and an <input type=date|time> has a chunky intrinsic
+   minimum in Chrome. Inside a grid track those minimums win over the track's
+   own sizing and push the whole page sideways -- which is exactly what
+   happened when the repeat cluster arrived on a 390px screen. min-width: 0 is
+   what lets the track do its job. */
+.tasks-add-field, .event-field { min-width: 0; }
+.tasks-add-input, .tasks-add-select,
+.event-input, .event-select {
+  min-width: 0;
+  max-width: 100%;
 }

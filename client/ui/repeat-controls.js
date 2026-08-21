@@ -28,10 +28,10 @@ const NTH_LABELS = ["1st", "2nd", "3rd", "4th", "5th"];
 export const REPEAT_KINDS = [
   { value: "", label: "Does not repeat" },
   { value: "days", label: "Every N days" },
-  { value: "weekdays", label: "Specific weekdays" },
+  { value: "weekdays", label: "On chosen weekdays" },
   { value: "weeks", label: "Every N weeks" },
-  { value: "monthlyDate", label: "Monthly (same date)" },
-  { value: "monthlyNth", label: "Monthly (nth weekday)" },
+  { value: "monthlyDate", label: "Monthly, on this date" },
+  { value: "monthlyNth", label: "Monthly, on a weekday" },
   { value: "yearly", label: "Yearly" },
 ];
 
@@ -83,6 +83,73 @@ export function repeatFromFormValues(values) {
   return { kind: values.kind, n, anchor };
 }
 
+const WEEKDAY_FULL = [
+  "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+];
+const NTH_WORD = ["1st", "2nd", "3rd", "4th", "5th"];
+
+function joinNames(names) {
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+// A plain-English sentence for the rule the form is about to save.
+//
+// This exists because the owner reported nth-weekday repeats as MISSING while
+// they had worked since Phase 1.1 -- the option read "Monthly (nth weekday)"
+// beside two dropdowns labelled "Occurrence" and "Weekday", and nothing on
+// screen ever said "the 2nd Monday of every month". A picker you have to
+// decode is a feature nobody has.
+//
+// Returns the EMPTY STRING for anything it cannot describe confidently,
+// including the empty-weekdays shape the guards refuse. Printing a assured
+// sentence about a rule that is about to be rejected would be worse than
+// printing nothing.
+export function describeRepeat(rule) {
+  if (!rule || typeof rule !== "object") return "";
+  const n = Number(rule.n) > 0 ? Math.trunc(Number(rule.n)) : 1;
+  const every = (unit) => (n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`);
+
+  switch (rule.kind) {
+    case "days":
+      return every("day");
+    case "weeks":
+      return every("week");
+    case "yearly":
+      return every("year");
+
+    case "monthlyDate":
+      return n === 1
+        ? "Every month on the same date"
+        : `Every ${n} months on the same date`;
+
+    case "weekdays": {
+      const days = Array.isArray(rule.weekdays)
+        ? [...new Set(rule.weekdays.map(Number))].sort((a, b) => a - b)
+        : [];
+      if (days.length === 0) return "";
+      // Three shorthands worth having, because they are how people say it.
+      const key = days.join(",");
+      if (key === "0,1,2,3,4,5,6") return "Every day of the week";
+      if (key === "1,2,3,4,5") return "Every weekday";
+      if (key === "0,6") return "Every weekend";
+      return `Every ${joinNames(days.map((d) => WEEKDAY_FULL[d]))}`;
+    }
+
+    case "monthlyNth": {
+      const weekday = Array.isArray(rule.weekdays) ? Number(rule.weekdays[0]) : NaN;
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return "";
+      const nth = Number(rule.nth) > 0 ? Math.trunc(Number(rule.nth)) : 1;
+      const ordinal = NTH_WORD[nth - 1] || `${nth}th`;
+      const span = n === 1 ? "every month" : `every ${n} months`;
+      return `The ${ordinal} ${WEEKDAY_FULL[weekday]} of ${span}`;
+    }
+
+    default:
+      // Including kind: "" (does not repeat) and anything unrecognised.
+      return "";
+  }
+}
 // The DOM half. Parameterised only by class names, because the two forms use
 // different ones (`tasks-add-*` and `event-*`) and neither wants the other's
 // visual language -- but the STRUCTURE and the behaviour are identical, which
@@ -96,7 +163,7 @@ export function buildRepeatControls({
   classes,
 }) {
   const {
-    field, fieldWide = field, label, select, input, error,
+    field, fieldWide = field, label, select, input, error, summary: summaryClass,
     weekdays: weekdaysClass, weekdayOption, detail: detailClass,
   } = classes;
 
@@ -193,8 +260,16 @@ export function buildRepeatControls({
   anchorSelect.append(dateOpt, completionOpt);
   anchorField.append(anchorSelect);
 
+  // Says, in words, what the rule currently reads as. Updated on every
+  // change to any control in the cluster -- this is the thing that makes
+  // "the 2nd Monday of every month" discoverable at all.
+  const summary = document.createElement("p");
+  summary.className = summaryClass || error;
+  summary.hidden = true;
+
   detail.append(nField, weekdaysField, nthField, weekdayField);
   if (showAnchor) detail.append(anchorField);
+  detail.append(summary);
 
   function applyValues(values) {
     kindSelect.value = values.kind;
@@ -208,6 +283,19 @@ export function buildRepeatControls({
     updateVisibility();
   }
 
+  function updateSummary() {
+    let text = "";
+    try {
+      text = describeRepeat(repeatFromFormValues(values()));
+    } catch {
+      // An empty weekday selection throws; the guard below the form already
+      // explains that, and a second message here would be noise.
+      text = "";
+    }
+    summary.textContent = text;
+    summary.hidden = !text;
+  }
+
   function updateVisibility() {
     const kind = kindSelect.value;
     detail.hidden = !kind;
@@ -217,6 +305,7 @@ export function buildRepeatControls({
     weekdayField.hidden = kind !== "monthlyNth";
     // A stale error from a different kind is never relevant.
     errorLine.hidden = true;
+    updateSummary();
   }
 
   const kindListeners = [];
@@ -224,6 +313,12 @@ export function buildRepeatControls({
     updateVisibility();
     for (const fn of kindListeners) fn(kindSelect.value);
   });
+
+  for (const control of [nInput, nthSelect, weekdaySelect, anchorSelect]) {
+    control.addEventListener("change", updateSummary);
+    control.addEventListener("input", updateSummary);
+  }
+  weekdaysWrap.addEventListener("change", updateSummary);
 
   applyValues(repeatFormValues(initial));
 

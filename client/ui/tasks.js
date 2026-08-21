@@ -100,6 +100,19 @@ function buildRow(task, ctx) {
     title.textContent = task.title; // textContent only -- never innerHTML.
     info.append(title);
 
+    // The notes field was write-only until now: the form stored it, the
+    // record carried it, and NOTHING rendered it -- the only way to read a
+    // note back was to reopen the editor. Clamped to two lines rather than
+    // truncated, so the full text stays in the DOM (selectable, findable
+    // with the browser find bar) while a long note cannot take over the
+    // list.
+    if (task.notes && task.notes.trim()) {
+      const notes = document.createElement("div");
+      notes.className = "task-notes";
+      notes.textContent = task.notes.trim(); // textContent only.
+      info.append(notes);
+    }
+
     const meta = document.createElement("div");
     meta.className = "task-meta";
 

@@ -171,6 +171,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
       select: "event-select",
       input: "event-input",
       error: "event-error",
+      summary: "event-summary",
       weekdays: "event-weekdays",
       weekdayOption: "event-weekday-option",
       detail: "event-repeat-detail",

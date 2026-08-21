@@ -103,6 +103,7 @@ export function buildAgendaIndex({ from, to, events = [], feedEvents = [], tasks
           start: event.start,
           end: event.end,
           location: event.location || "",
+          notes: event.notes || "",
           spanStart: startDate,
           spanEnd: endDate,
         });
@@ -121,6 +122,7 @@ export function buildAgendaIndex({ from, to, events = [], feedEvents = [], tasks
         start: fe.start || null,
         end: fe.end || null,
         location: fe.location || "",
+        notes: fe.notes || "",
         spanStart: fe.date,
         spanEnd: endDate,
       });
@@ -146,6 +148,7 @@ export function buildAgendaIndex({ from, to, events = [], feedEvents = [], tasks
       start: task.at || null,
       end: null,
       location: "",
+      notes: task.notes || "",
       spanStart: date,
       spanEnd: date,
     });

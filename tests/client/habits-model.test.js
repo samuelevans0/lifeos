@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createHabitsModel } from "../../client/core/habits-model.js";
+import { createHabitsModel, HabitValidationError } from "../../client/core/habits-model.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {
@@ -100,31 +100,113 @@ describe("habit_entry: one record per habit per day", () => {
   });
 });
 
-describe("pause() / resume()", () => {
-  it("pause() records the reason and a null `to` for an open-ended pause", async () => {
+describe("freeze() / unfreeze()", () => {
+  // An indefinite freeze is no longer expressible. The owner's reasoning:
+  // the failure mode of a freeze with no end is forgetting it is on, which
+  // quietly turns the streak into a number that means nothing. Every freeze
+  // now carries an end date, and the UI shows it.
+  //
+  // The record type stays `habit_pause` -- renaming persisted data buys
+  // nothing and this app has live records. Only the vocabulary changed.
+
+  it("records a freeze with both ends", async () => {
     const { model, store } = await freshModel();
     const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
 
-    await model.pause(id, "injury", "2026-08-05");
+    await model.freeze(id, "injury", "2026-08-05", "2026-08-09");
 
     const pauses = await store.list("habit_pause");
     expect(pauses).toHaveLength(1);
-    expect(pauses[0].body).toEqual({ habitId: id, reason: "injury", from: "2026-08-05", to: null });
+    expect(pauses[0].body).toEqual({
+      habitId: id, reason: "injury", from: "2026-08-05", to: "2026-08-09",
+    });
   });
 
-  it("resume() closes the open pause by setting `to`, never deleting it", async () => {
+  it("refuses a freeze with no end date", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await expect(model.freeze(id, "injury", "2026-08-05", null))
+      .rejects.toBeInstanceOf(HabitValidationError);
+    await expect(model.freeze(id, "injury", "2026-08-05"))
+      .rejects.toBeInstanceOf(HabitValidationError);
+  });
+
+  it("refuses a freeze that ends before it starts", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await expect(model.freeze(id, "injury", "2026-08-09", "2026-08-05"))
+      .rejects.toBeInstanceOf(HabitValidationError);
+  });
+
+  it("accepts a single-day freeze -- the 'just today' case", async () => {
     const { model, store } = await freshModel();
     const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
-    await model.pause(id, "injury", "2026-08-05");
+    await model.freeze(id, "", "2026-08-05", "2026-08-05");
+    const [row] = await store.list("habit_pause");
+    expect(row.body).toMatchObject({ from: "2026-08-05", to: "2026-08-05" });
+  });
+
+  it("writes nothing at all when the dates are refused", async () => {
+    // A blocked freeze must not leave a half-written record behind, the same
+    // discipline every other guard in this codebase follows.
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await expect(model.freeze(id, "x", "2026-08-09", "2026-08-05")).rejects.toThrow();
+    expect(await store.list("habit_pause")).toEqual([]);
+  });
+
+  it("unfreeze() ends a RUNNING freeze early, never deleting it", async () => {
+    // The old resume() looked for `to === null`. With no open-ended freezes
+    // left it would have found nothing and silently done nothing -- the
+    // Unfreeze button would have looked fine and been inert.
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await model.freeze(id, "injury", "2026-08-05", "2026-08-20");
     const [before] = await store.list("habit_pause");
 
-    await model.resume(id, "2026-08-09");
+    await model.unfreeze(id, "2026-08-09");
 
     const pauses = await store.list("habit_pause");
     expect(pauses).toHaveLength(1); // still there -- not deleted
     expect(pauses[0].id).toBe(before.id); // same record, updated in place
     expect(pauses[0].body.to).toBe("2026-08-09");
     expect(pauses[0].body.reason).toBe("injury"); // the "why" survives, auditable
+  });
+
+  it("unfreeze() on a day the freeze does not cover does nothing", async () => {
+    const { model, store } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await model.freeze(id, "injury", "2026-08-05", "2026-08-09");
+
+    await model.unfreeze(id, "2026-08-20");
+
+    const [row] = await store.list("habit_pause");
+    expect(row.body.to).toBe("2026-08-09"); // untouched
+  });
+
+  it("surfaces the end date on the card row, not just the fact of it", async () => {
+    // The whole point of banning indefinite freezes is that you can see when
+    // it lifts. A badge that only says "Frozen" would not have fixed it.
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await model.freeze(id, "injury", "2026-08-05", "2026-08-09");
+
+    const { habits } = await model.load("2026-08-06");
+    const row = habits.find((h) => h.id === id);
+    expect(row.frozen).toBe(true);
+    expect(row.frozenUntil).toBe("2026-08-09");
+    expect(row.freezeReason).toBe("injury");
+  });
+
+  it("stops reporting a habit frozen the day after the freeze ends", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Run", kind: "check" }, "2026-08-01");
+    await model.freeze(id, "injury", "2026-08-05", "2026-08-09");
+
+    const { habits } = await model.load("2026-08-10");
+    const row = habits.find((h) => h.id === id);
+    expect(row.frozen).toBe(false);
+    expect(row.frozenUntil).toBe(null);
   });
 });
 
@@ -360,8 +442,8 @@ describe("load(): 30-day history grid", () => {
   it("renders a day completed during a pause as 'hit', not 'paused'", async () => {
     const { model } = await freshModel();
     const id = await model.add({ name: "Read", kind: "check" }, "2026-07-01");
-    await model.pause(id, "travel", "2026-08-05");
-    // Completed on a day squarely inside the open-ended pause.
+    await model.freeze(id, "travel", "2026-08-05", "2026-08-09");
+    // Completed on a day squarely inside the freeze.
     await model.toggle(id, "2026-08-07");
 
     const { habits } = await model.load("2026-08-10");
