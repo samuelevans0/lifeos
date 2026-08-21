@@ -558,7 +558,7 @@ describe("/api/tick", () => {
   it("puts the rendered title and body in the push payload", async () => {
     vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
     await setDebriefState({ debrief_time: "09:00" });
-    await seedOverdueTask(); // composeDebrief -> body contains "1 overdue"
+    await seedOverdueTask(); // composeDebrief -> body names it: "Overdue: t"
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -578,7 +578,9 @@ describe("/api/tick", () => {
 
     const payload = await decryptPushBody(captured, sub);
     expect(payload.title).toBe("GM, Samuel");
-    expect(payload.body).toContain("1 overdue");
+    // Phase 3: the brief NAMES what is outstanding rather than counting it.
+    expect(payload.body).toContain("Overdue: t");
+    expect(payload.body).not.toMatch(/\d+ overdue/);
   });
 });
 

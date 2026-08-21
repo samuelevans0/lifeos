@@ -4,16 +4,19 @@ import { composeDebrief } from "../../src/debrief.js";
 
 // Fixture builders matching the exact record-body shapes exercised by the
 // client/core unit tests this module consumes (tests/client/sort-tasks.test.js,
-// tests/client/streak.test.js) -- keeping the shapes identical is the point:
+// tests/client/expand.test.js) -- keeping the shapes identical is the point:
 // composeDebrief must agree with what the UI shows.
 const task = (extra = {}) => ({
   title: "t", due: null, scheduled: null, project: null, completedAt: null, ...extra,
 });
-const habit = (extra = {}) => ({
-  name: "h", kind: "check", target: 1, order: 0, createdOn: "2020-01-01", archived: false, ...extra,
+const event = (extra = {}) => ({
+  title: "e", notes: "", date: "2026-08-10", endDate: null,
+  start: null, end: null, location: "", repeat: null, createdAt: 1000, ...extra,
 });
-const entry = (habitId, date, value = 1) => ({ habitId, date, value });
-const pause = (habitId, from, to = null, reason = "x") => ({ habitId, reason, from, to });
+const feedEvent = (extra = {}) => ({
+  uid: "u", title: "f", location: "", notes: "",
+  date: "2026-08-10", endDate: "2026-08-10", start: null, end: null, allDay: true, ...extra,
+});
 
 async function seed(type, id, body, opts = {}) {
   await env.DB.prepare(
@@ -30,7 +33,21 @@ async function seed(type, id, body, opts = {}) {
     .run();
 }
 
-// 2026-08-10T16:00:00Z is noon in America/New_York -- same instant used in
+async function seedFeed(events) {
+  await env.DB
+    .prepare(
+      "INSERT INTO calendar_feeds (id, url, label, events_json, event_count, created_at) VALUES (?,?,?,?,?,?)",
+    )
+    .bind(
+      "f1", "https://fixture.test/a.ics", "Phone",
+      typeof events === "string" ? events : JSON.stringify(events),
+      Array.isArray(events) ? events.length : 0,
+      1,
+    )
+    .run();
+}
+
+// 2026-08-10T16:00:00Z is noon in America/New_York -- the same instant used in
 // tests/client/civil.test.js, so the expected civil date ("2026-08-10") is
 // already pinned by that suite.
 const NOW = new Date("2026-08-10T16:00:00Z");
@@ -40,145 +57,272 @@ const OPTS = { now: NOW, timezone: TZ, dayBoundary: "00:00" };
 describe("composeDebrief", () => {
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM records").run();
+    await env.DB.prepare("DELETE FROM calendar_feeds").run();
   });
 
-  it("counts overdue, due today and habits outstanding", async () => {
-    await seed("task", "t1", task({ due: "2026-08-09" })); // overdue
-    await seed("task", "t2", task({ due: "2026-08-10" })); // due today
-    await seed("habit", "h1", habit()); // will be completed today
-    await seed("habit", "h2", habit()); // left outstanding
-    await seed("habit_entry", "e1", entry("h1", "2026-08-10", 1));
+  describe("events", () => {
+    it("names each one on its own line, with its time", async () => {
+      await seed("event", "e1", event({ title: "Dentist", start: "14:30" }));
+      await seed("event", "e2", event({ title: "Gym", start: "18:00" }));
 
-    const result = await composeDebrief(env.DB, OPTS);
+      const result = await composeDebrief(env.DB, OPTS);
 
-    expect(result).not.toBeNull();
-    expect(result.body).toContain("1 overdue");
-    expect(result.body).toContain("1 due today");
-    expect(result.body).toContain("1 habit left");
+      expect(result.body).toContain("Dentist at 14:30");
+      expect(result.body).toContain("Gym at 18:00");
+      // Listed, never counted.
+      expect(result.body).not.toMatch(/\d+ events?/);
+    });
+
+    it("is reason enough on its own to send the brief", async () => {
+      await seed("event", "e1", event({ title: "Dentist", start: "14:30" }));
+      expect(await composeDebrief(env.DB, OPTS)).not.toBeNull();
+    });
+
+    it("labels an all-day event as such", async () => {
+      await seed("event", "e1", event({ title: "Birthday" }));
+      expect((await composeDebrief(env.DB, OPTS)).body).toContain("Birthday, all day");
+    });
+
+    it("lists them in the same order the app's agenda does", async () => {
+      await seed("event", "e1", event({ title: "Late", start: "18:00" }));
+      await seed("event", "e2", event({ title: "Early", start: "09:00" }));
+      await seed("event", "e3", event({ title: "Allday" }));
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body.indexOf("Allday")).toBeLessThan(body.indexOf("Early"));
+      expect(body.indexOf("Early")).toBeLessThan(body.indexOf("Late"));
+    });
+
+    // "Every event" means every event. At 9 AM almost nothing has passed, and
+    // silently dropping the 08:30 standup would make the list a lie.
+    it("includes an event that has already happened today", async () => {
+      await seed("event", "e1", event({ title: "Standup", start: "08:30" }));
+      expect((await composeDebrief(env.DB, OPTS)).body).toContain("Standup at 08:30");
+    });
+
+    it("ignores events on other days", async () => {
+      await seed("event", "e1", event({ title: "Tomorrow", date: "2026-08-11", start: "14:30" }));
+      expect(await composeDebrief(env.DB, OPTS)).toBeNull();
+    });
+
+    it("expands a repeating event onto today", async () => {
+      await seed("event", "e1", event({
+        title: "Weekly", date: "2026-08-03", start: "14:30",
+        repeat: { kind: "weeks", n: 1, anchor: "date" },
+      }));
+
+      expect((await composeDebrief(env.DB, OPTS)).body).toContain("Weekly at 14:30");
+    });
+
+    it("includes a multi-day event that spans today", async () => {
+      await seed("event", "e1", event({
+        title: "Trip", date: "2026-08-08", endDate: "2026-08-12",
+      }));
+
+      expect((await composeDebrief(env.DB, OPTS)).body).toContain("Trip, all day");
+    });
+
+    it("caps a very long day and says how many it left out", async () => {
+      for (let i = 0; i < 12; i += 1) {
+        await seed("event", `e${i}`, event({ title: `Ev${i}`, start: `1${i % 10}:00` }));
+      }
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body).toMatch(/\+\d+ more/);
+      expect(body.length).toBeLessThanOrEqual(600);
+    });
   });
 
-  it("pluralises habits correctly", async () => {
-    await seed("habit", "h1", habit());
-    await seed("habit", "h2", habit());
+  describe("tasks", () => {
+    it("names overdue tasks rather than counting them", async () => {
+      await seed("task", "t1", task({ title: "pay rent", due: "2026-08-09" }));
+      await seed("task", "t2", task({ title: "call bank", due: "2026-08-01" }));
 
-    const result = await composeDebrief(env.DB, OPTS);
+      const { body } = await composeDebrief(env.DB, OPTS);
 
-    expect(result.body).toContain("2 habits left");
+      expect(body).toContain("pay rent");
+      expect(body).toContain("call bank");
+      expect(body).not.toMatch(/\d+ overdue/);
+    });
+
+    it("names what is on today, both due and scheduled", async () => {
+      await seed("task", "t1", task({ title: "water plants", due: "2026-08-10" }));
+      await seed("task", "t2", task({ title: "sweep garage", scheduled: "2026-08-10" }));
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body).toContain("water plants");
+      expect(body).toContain("sweep garage");
+    });
+
+    it("keeps overdue and today under separate labels", async () => {
+      await seed("task", "t1", task({ title: "old thing", due: "2026-08-01" }));
+      await seed("task", "t2", task({ title: "new thing", due: "2026-08-10" }));
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body).toMatch(/Overdue:.*old thing/);
+      expect(body).toMatch(/Today:.*new thing/);
+    });
+
+    it("computes against the CURRENT day, not a stored snapshot", async () => {
+      await seed("task", "t1", task({ title: "later", due: "2026-08-11" }));
+
+      expect(await composeDebrief(env.DB, OPTS)).toBeNull();
+
+      const day2 = await composeDebrief(env.DB, { ...OPTS, now: new Date("2026-08-11T16:00:00Z") });
+      expect(day2.body).toContain("later");
+    });
+
+    it("excludes completed tasks", async () => {
+      await seed("task", "t1", task({ due: "2026-08-01", completedAt: 123 }));
+      expect(await composeDebrief(env.DB, OPTS)).toBeNull();
+    });
+
+    it("excludes deleted (tombstoned) records", async () => {
+      await seed("task", "t1", task({ due: "2026-08-01" }), { deleted: 1 });
+      expect(await composeDebrief(env.DB, OPTS)).toBeNull();
+    });
+
+    it("caps a very long list and says how many it left out", async () => {
+      for (let i = 0; i < 20; i += 1) {
+        await seed("task", `t${i}`, task({ title: `overdue-${i}`, due: "2026-08-01" }));
+      }
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body).toMatch(/\+\d+ more/);
+    });
   });
 
-  it("computes against the CURRENT day, not a stored snapshot", async () => {
-    // Due tomorrow relative to OPTS's civil day (2026-08-10): today it lands
-    // in sort-tasks' "scheduled" bucket, which composeDebrief does not count.
-    await seed("task", "t1", task({ due: "2026-08-11" }));
+  // Removed deliberately, at the owner's request (2026-08-20): the brief is
+  // about what is scheduled, not about the streak, which the app itself shows
+  // on the first card. The consequence he was told about and accepted: a day
+  // where ONLY habits are outstanding now produces no push at all.
+  describe("habits", () => {
+    const aHabit = {
+      name: "Water", kind: "check", target: 1, order: 0,
+      createdOn: "2020-01-01", archived: false,
+    };
 
-    const day1 = await composeDebrief(env.DB, OPTS);
-    expect(day1).toBeNull();
+    it("are not mentioned, even when outstanding", async () => {
+      await seed("habit", "h1", aHabit);
+      expect(await composeDebrief(env.DB, OPTS)).toBeNull();
+    });
 
-    // Same data, one calendar day later (noon ET on the 11th): the same
-    // task now reads as due today, with no write to the record in between.
-    const day2 = await composeDebrief(env.DB, { ...OPTS, now: new Date("2026-08-11T16:00:00Z") });
-    expect(day2.body).toContain("1 due today");
+    it("add nothing when something else already triggers the brief", async () => {
+      await seed("task", "t1", task({ title: "water plants", due: "2026-08-10" }));
+      await seed("habit", "h1", aHabit);
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body).toContain("water plants");
+      expect(body).not.toMatch(/habit/i);
+    });
   });
 
-  it("excludes completed tasks", async () => {
-    await seed("task", "t1", task({ due: "2026-08-01", completedAt: 123 }));
+  describe("the subscribed feed", () => {
+    it("lists its events alongside his own", async () => {
+      await seedFeed([feedEvent({ title: "Standup", start: "15:00", allDay: false })]);
+      expect((await composeDebrief(env.DB, OPTS)).body).toContain("Standup at 15:00");
+    });
 
-    const result = await composeDebrief(env.DB, OPTS);
+    it("interleaves them with his own by time", async () => {
+      await seed("event", "e1", event({ title: "Dentist", start: "16:00" }));
+      await seedFeed([feedEvent({ title: "Standup", start: "15:00", allDay: false })]);
 
-    expect(result).toBeNull();
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body.indexOf("Standup")).toBeLessThan(body.indexOf("Dentist"));
+    });
+
+    // The title comes from whoever writes events in that calendar, and it is
+    // about to go on his lock screen.
+    it("collapses a title containing newlines onto one line", async () => {
+      await seedFeed([feedEvent({ title: "Line one\nLine two", start: "15:00", allDay: false })]);
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body).toContain("Line one Line two");
+      expect(body.split("\n").some((l) => l.includes("Line one Line two"))).toBe(true);
+    });
+
+    it("truncates an absurdly long title rather than eating the whole body", async () => {
+      await seedFeed([feedEvent({ title: "x".repeat(300), start: "15:00", allDay: false })]);
+      await seed("task", "t1", task({ title: "pay rent", due: "2026-08-09" }));
+
+      const { body } = await composeDebrief(env.DB, OPTS);
+
+      expect(body.length).toBeLessThanOrEqual(600);
+      expect(body).toContain("pay rent");
+    });
+
+    it("degrades to no feed events when events_json is malformed", async () => {
+      await seedFeed("{{{not json");
+      await seed("task", "t1", task({ title: "pay rent", due: "2026-08-09" }));
+
+      expect((await composeDebrief(env.DB, OPTS)).body).toContain("pay rent");
+    });
   });
 
-  it("excludes deleted (tombstoned) records", async () => {
-    await seed("task", "t1", task({ due: "2026-08-01" }), { deleted: 1 });
+  describe("robustness", () => {
+    it("respects the configured timezone when deciding what 'today' is", async () => {
+      // Same instant, two timezones twelve hours apart, straddling midnight in
+      // both: UTC reads it as 2026-08-10, Etc/GMT+12 (UTC-12) as 2026-08-09.
+      const instant = new Date("2026-08-10T04:00:00Z");
+      await seed("task", "t1", task({ title: "due-on-the-10th", due: "2026-08-10" }));
+      await seed("task", "t2", task({ title: "due-on-the-9th", due: "2026-08-09" }));
 
-    const result = await composeDebrief(env.DB, OPTS);
+      const utc = await composeDebrief(env.DB, { now: instant, timezone: "UTC", dayBoundary: "00:00" });
+      const west = await composeDebrief(env.DB, { now: instant, timezone: "Etc/GMT+12", dayBoundary: "00:00" });
 
-    expect(result).toBeNull();
-  });
+      // The same two tasks land in different buckets in each zone, which is a
+      // sharper assertion than "one of them is empty": west is a day behind,
+      // so the task due on the 9th is TODAY there and OVERDUE in UTC.
+      expect(utc.body).toMatch(/Today:.*due-on-the-10th/);
+      expect(utc.body).toMatch(/Overdue:.*due-on-the-9th/);
+      expect(west.body).toMatch(/Today:.*due-on-the-9th/);
+      expect(west.body).not.toContain("due-on-the-10th");
+      expect(utc.body).not.toBe(west.body);
+    });
 
-  it("excludes archived habits", async () => {
-    await seed("habit", "h1", habit({ archived: true }));
+    it("returns null when nothing is outstanding", async () => {
+      // Do not wake him at 9 AM to say there is nothing to do.
+      expect(await composeDebrief(env.DB, OPTS)).toBeNull();
+    });
 
-    const result = await composeDebrief(env.DB, OPTS);
+    it("survives a malformed record body without throwing", async () => {
+      await seed("task", "bad", "{{{");
+      await seed("task", "good", task({ title: "pay rent", due: "2026-08-01" }));
 
-    expect(result).toBeNull();
-  });
+      const result = await composeDebrief(env.DB, OPTS);
 
-  it("excludes a habit not yet created (createdOn after today)", async () => {
-    // OPTS's civil today is 2026-08-10. A habit created the next day did not
-    // exist yet and must not be counted against the owner this morning --
-    // the server-side half of the same rule streak.js already enforces
-    // (computeStreaks stops a habit's walk-back at its own createdOn).
-    await seed("habit", "h1", habit({ createdOn: "2026-08-11" }));
+      expect(result).not.toBeNull();
+      expect(result.body).toContain("pay rent");
+    });
 
-    const result = await composeDebrief(env.DB, OPTS);
+    it("never returns a body longer than 600 characters", async () => {
+      // Now that the body carries TITLES this is a real cap, not one that held
+      // by construction the way a body of counts did.
+      const stmts = [];
+      const insert = (id, type, body) =>
+        stmts.push(
+          env.DB
+            .prepare("INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)")
+            .bind(id, type, 1000, "dev-a", 0, JSON.stringify(body)),
+        );
+      for (let i = 0; i < 50; i++) {
+        insert(`od${i}`, "task", task({ title: `a fairly long overdue title ${i}`, due: "2026-08-01" }));
+        insert(`dt${i}`, "task", task({ title: `a fairly long due-today title ${i}`, due: "2026-08-10" }));
+        insert(`ev${i}`, "event", event({ title: `a fairly long event title ${i}`, start: "14:30" }));
+      }
+      await env.DB.batch(stmts);
 
-    expect(result).toBeNull();
-  });
+      const result = await composeDebrief(env.DB, OPTS);
 
-  it("excludes paused habits from the outstanding count", async () => {
-    await seed("habit", "h1", habit());
-    await seed("habit_pause", "p1", pause("h1", "2026-08-01", "2026-08-31"));
-
-    const result = await composeDebrief(env.DB, OPTS);
-
-    expect(result).toBeNull();
-  });
-
-  it("respects the configured timezone when deciding what 'today' is", async () => {
-    // Same instant, two timezones twelve hours apart, straddling midnight in
-    // both: UTC reads it as 2026-08-10, Etc/GMT+12 (UTC-12) as 2026-08-09.
-    const instant = new Date("2026-08-10T04:00:00Z");
-    await seed("task", "t1", task({ due: "2026-08-10" }));
-    await seed("habit", "h1", habit()); // outstanding regardless of timezone, so both bodies are non-null
-
-    const utc = await composeDebrief(env.DB, { now: instant, timezone: "UTC", dayBoundary: "00:00" });
-    const west = await composeDebrief(env.DB, { now: instant, timezone: "Etc/GMT+12", dayBoundary: "00:00" });
-
-    expect(utc.body).toContain("1 due today");
-    expect(west.body).not.toContain("due today");
-    expect(utc.body).not.toBe(west.body);
-  });
-
-  it("returns null when nothing is outstanding", async () => {
-    // Do not wake him at 9 AM to say there is nothing to do.
-    const result = await composeDebrief(env.DB, OPTS);
-
-    expect(result).toBeNull();
-  });
-
-  it("survives a malformed record body without throwing", async () => {
-    await seed("task", "bad", "{{{");
-    await seed("task", "good", task({ due: "2026-08-01" })); // overdue
-
-    const result = await composeDebrief(env.DB, OPTS);
-
-    expect(result).not.toBeNull();
-    expect(result.body).toContain("1 overdue");
-  });
-
-  it("never returns a body longer than 120 characters", async () => {
-    // composeDebrief's body is built purely from counts, not titles, so it
-    // is short by construction -- this seeds every category at once with a
-    // two-digit count and pins the cap as an invariant rather than a bug
-    // that could silently regress if the format ever grows a new part.
-    const stmts = [];
-    const insert = (id, type, body) =>
-      stmts.push(
-        env.DB
-          .prepare("INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)")
-          .bind(id, type, 1000, "dev-a", 0, JSON.stringify(body)),
-      );
-    for (let i = 0; i < 50; i++) {
-      insert(`od${i}`, "task", task({ due: "2026-08-01" }));
-      insert(`dt${i}`, "task", task({ due: "2026-08-10" }));
-      insert(`sc${i}`, "task", task({ scheduled: "2026-08-10" }));
-      insert(`hb${i}`, "habit", habit());
-    }
-    await env.DB.batch(stmts);
-
-    const result = await composeDebrief(env.DB, OPTS);
-
-    expect(result.body.length).toBeLessThanOrEqual(120);
+      expect(result.body.length).toBeLessThanOrEqual(600);
+    });
   });
 });
