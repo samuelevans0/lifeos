@@ -17,6 +17,7 @@
 import { buildRepeatControls, repeatFormValues, repeatFromFormValues } from "./repeat-controls.js";
 import { RepeatValidationError } from "../core/tasks-model.js";
 import { assertValidEvent, EventValidationError } from "../core/events-model.js";
+import { buildReminderPicker } from "./reminder-picker.js";
 
 export function eventFormValues(event = {}) {
   return {
@@ -27,6 +28,7 @@ export function eventFormValues(event = {}) {
     start: event.start || "",
     end: event.end || "",
     location: event.location || "",
+    reminders: Array.isArray(event.reminders) ? event.reminders : [],
     allDay: !event.start,
     multiDay: Boolean(event.endDate && event.endDate !== event.date),
     ...repeatFormValues(event.repeat),
@@ -68,6 +70,10 @@ export function eventFromFormValues(values) {
     end: allDay ? null : (values.end || null),
     location: String(values.location || ""),
     repeat,
+    // The unit follows the all-day checkbox, not whatever is left in the
+    // control -- the same reason the times above are read from `allDay`
+    // rather than straight off the inputs.
+    reminders: Array.isArray(values.reminders) ? values.reminders : [],
     createdAt: values.createdAt || Date.now(),
   };
 
@@ -172,6 +178,17 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
   });
   const repeatField = repeat.kindField;
 
+  const reminders = buildReminderPicker({
+    initial: values.reminders,
+    allDay: values.allDay,
+    classes: {
+      field: "event-field event-field-wide",
+      label: "event-label",
+      chips: "event-chips",
+      chip: "event-chip",
+    },
+  });
+
   const status = document.createElement("p");
   status.className = "event-error";
   status.hidden = true;
@@ -191,6 +208,9 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
 
   function syncEnabled() {
     timesField.hidden = allDayBox.checked;
+    // An all-day event has no start to count minutes back from, so the
+    // whole menu changes units. setAllDay drops anything not on the new one.
+    reminders.setAllDay(allDayBox.checked);
     endDateField.hidden = !multiDayBox.checked;
     // A repeating multi-day event is refused by the model, so take the
     // control away here rather than letting him fill the whole form and be
@@ -224,6 +244,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
         multiDay: multiDayBox.checked,
         ...repeatValues,
         repeatKind: repeatValues.kind,
+        reminders: reminders.read(),
         createdAt: initial.createdAt,
       });
     } catch (err) {
@@ -246,7 +267,7 @@ export function buildEventForm({ initial = {}, submitLabel = "Save", onDone, onC
   form.append(
     titleField, dateField, allDayRow, timesField,
     multiDayRow, endDateField, locationField, notesField,
-    repeatField, repeat.detail, status, actions,
+    repeatField, repeat.detail, reminders.field, status, actions,
   );
 
   return { form, titleInput };

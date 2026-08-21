@@ -10,6 +10,8 @@
 // owner sees, the model's is what makes the bad shape unpersistable by any
 // caller, including a future import path.
 
+import { normaliseReminders, ReminderValidationError } from "./reminders.js";
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 
@@ -50,6 +52,19 @@ export function assertValidEvent(body) {
   if (singleDay && body.start && body.end && body.end < body.start) {
     throw new EventValidationError("An event can't end before it starts.");
   }
+  // Phase 4. The unit is decided by the event, not by the number: an event
+  // with no start time takes whole days, one with a start time takes minutes.
+  // Translated into this file's error type so a form still has exactly one
+  // class to catch.
+  if (body.reminders !== undefined && body.reminders !== null) {
+    try {
+      normaliseReminders(body.reminders, !body.start);
+    } catch (err) {
+      if (err instanceof ReminderValidationError) throw new EventValidationError(err.message);
+      throw err;
+    }
+  }
+
   if (body.repeat) {
     // Deliberately out of scope for v1: expanding a recurrence whose
     // occurrences can overlap each other is a genuinely different algorithm,
@@ -68,6 +83,18 @@ export function assertValidEvent(body) {
   }
 }
 
+// normalise() runs BEFORE assertValidEvent in add()/update(), so it must not be
+// the thing that throws on a bad offset -- the assert is what produces the
+// message the owner reads. An invalid list passes through untouched here and
+// the assert rejects it a line later.
+function normaliseRemindersSafely(values, allDay) {
+  try {
+    return normaliseReminders(values, allDay);
+  } catch {
+    return Array.isArray(values) ? values : [];
+  }
+}
+
 function normalise(fields) {
   return {
     title: String(fields.title ?? "").trim(),
@@ -78,6 +105,9 @@ function normalise(fields) {
     end: fields.end || null,
     location: String(fields.location ?? ""),
     repeat: fields.repeat ?? null,
+    // Sorted and deduped here so two forms cannot disagree about the order and
+    // a round trip through the store is stable.
+    reminders: normaliseRemindersSafely(fields.reminders, !fields.start),
     createdAt: fields.createdAt ?? Date.now(),
   };
 }

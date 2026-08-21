@@ -1,6 +1,7 @@
 import { todayCivil } from "../core/civil.js";
 import { RepeatValidationError } from "../core/tasks-model.js";
 import { buildRepeatControls } from "./repeat-controls.js";
+import { buildReminderPicker } from "./reminder-picker.js";
 
 const DAY_BOUNDARY = "00:00";
 
@@ -66,6 +67,31 @@ export function buildTaskForm({ initial, submitLabel, onDone, onCancel }) {
   scheduledInput.className = "tasks-add-input";
   scheduledInput.value = initial.scheduled || "";
   scheduledField.append(scheduledInput);
+
+  // Phase 4: an optional clock time. Useful on its own ("call the dentist
+  // at 14:00" sorts among the day's appointments instead of to the top of
+  // the list), and it is what makes "remind me at the time of" mean
+  // anything for a task -- without it there is nothing to count back from.
+  const atField = fieldWrap("At");
+  const atInput = document.createElement("input");
+  atInput.type = "time";
+  atInput.className = "tasks-add-input";
+  atInput.value = initial.at || "";
+  atField.append(atInput);
+
+  const reminders = buildReminderPicker({
+    initial: initial.reminders,
+    allDay: !initial.at,
+    classes: {
+      field: "tasks-add-field tasks-add-field-wide",
+      label: "tasks-add-label",
+      chips: "tasks-add-chips",
+      chip: "tasks-add-chip",
+    },
+  });
+  // A task with no time is an all-day thing, so its reminders are measured
+  // in days. Typing a time switches the menu to minutes.
+  atInput.addEventListener("input", () => reminders.setAllDay(!atInput.value));
 
   // The kind picker, the interval, the weekday checkboxes, the nth cluster and
   // the anchor all come from repeat-controls.js now -- the event form builds
@@ -143,9 +169,9 @@ export function buildTaskForm({ initial, submitLabel, onDone, onCancel }) {
   // repeat kind changed.
   const dateRow = document.createElement("div");
   dateRow.className = "tasks-add-dates";
-  dateRow.append(dueField, scheduledField, repeatField);
+  dateRow.append(dueField, scheduledField, atField, repeatField);
 
-  form.append(titleField, dateRow, repeatDetail, notesField, actions);
+  form.append(titleField, dateRow, repeatDetail, reminders.field, notesField, actions);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -190,6 +216,8 @@ export function buildTaskForm({ initial, submitLabel, onDone, onCancel }) {
         due: dueInput.value || null,
         scheduled: scheduledInput.value || null,
         repeat: rule,
+        at: atInput.value || null,
+        reminders: reminders.read(),
         notes: notesInput.value.trim(),
       });
     } finally {

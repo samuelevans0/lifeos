@@ -135,3 +135,63 @@ describe("buildAgendaIndex", () => {
     expect(buildAgendaIndex({ from: "2026-08-10", to: "2026-08-16" }).size).toBe(0);
   });
 });
+
+// Phase 4: a task may carry a time, which makes it a timed row rather than an
+// all-day one. `at` attaches to whichever date the task shows on -- the same
+// due-beats-scheduled rule this file already applies -- so a task cannot read
+// 14:00 on one surface and midnight on another.
+describe("a task with a time", () => {
+  const window = { from: "2026-08-21", to: "2026-08-21" };
+
+  it("places a task with a time as a timed row", () => {
+    const index = buildAgendaIndex({
+      ...window,
+      tasks: [{ id: "t1", title: "Call the dentist", scheduled: "2026-08-21", at: "14:00" }],
+    });
+    const [row] = index.get("2026-08-21");
+    expect(row.allDay).toBe(false);
+    expect(row.start).toBe("14:00");
+  });
+
+  it("keeps a task without a time as an all-day row", () => {
+    const index = buildAgendaIndex({
+      ...window,
+      tasks: [{ id: "t2", title: "Sweep the garage", scheduled: "2026-08-21" }],
+    });
+    expect(index.get("2026-08-21")[0].allDay).toBe(true);
+    expect(index.get("2026-08-21")[0].start).toBe(null);
+  });
+
+  it("sorts a timed task among the day's timed rows", () => {
+    const index = buildAgendaIndex({
+      ...window,
+      events: [{
+        id: "e1", title: "Standup", date: "2026-08-21", endDate: null,
+        start: "09:30", end: null, location: "", repeat: null,
+      }],
+      tasks: [{ id: "t1", title: "Dentist", scheduled: "2026-08-21", at: "08:00" }],
+    });
+    expect(index.get("2026-08-21").map((r) => r.title)).toEqual(["Dentist", "Standup"]);
+  });
+
+  it("still puts an untimed task above every timed row", () => {
+    const index = buildAgendaIndex({
+      ...window,
+      events: [{
+        id: "e1", title: "Standup", date: "2026-08-21", endDate: null,
+        start: "09:30", end: null, location: "", repeat: null,
+      }],
+      tasks: [{ id: "t2", title: "Undated chore", due: "2026-08-21" }],
+    });
+    expect(index.get("2026-08-21").map((r) => r.title)).toEqual(["Undated chore", "Standup"]);
+  });
+
+  it("uses the DUE date's time when a task has both dates", () => {
+    const index = buildAgendaIndex({
+      from: "2026-08-21", to: "2026-08-23",
+      tasks: [{ id: "t3", title: "Report", due: "2026-08-23", scheduled: "2026-08-21", at: "16:00" }],
+    });
+    expect(index.get("2026-08-21")).toBeUndefined();
+    expect(index.get("2026-08-23")[0].start).toBe("16:00");
+  });
+});

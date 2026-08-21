@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createEventsModel, EventValidationError } from "../../client/core/events-model.js";
+import { createEventsModel, EventValidationError, assertValidEvent } from "../../client/core/events-model.js";
 
 let dbCounter = 0;
 async function freshModel(deviceId = "dev-a") {
@@ -97,5 +97,53 @@ describe("validation", () => {
     const { model } = await freshModel();
     const id = await model.add({ title: "X", date: "2026-08-20", start: "09:00", end: "10:00" });
     await expect(model.update(id, { end: "08:00" })).rejects.toBeInstanceOf(EventValidationError);
+  });
+});
+
+// Phase 4: reminders. The model's guard is what makes a bad shape
+// unpersistable by ANY caller, including a future import path -- the form's
+// guard is only what the owner happens to see.
+describe("reminder validation", () => {
+  const timed = { title: "x", date: "2026-08-21", start: "09:00" };
+
+  it("refuses an offset that is not on the menu", () => {
+    expect(() => assertValidEvent({ ...timed, reminders: [7] }))
+      .toThrow(EventValidationError);
+  });
+
+  it("refuses a minutes offset on an all-day event", () => {
+    expect(() => assertValidEvent({ title: "x", date: "2026-08-21", start: null, reminders: [30] }))
+      .toThrow(EventValidationError);
+  });
+
+  it("accepts an all-day offset on an all-day event", () => {
+    expect(() => assertValidEvent({ title: "x", date: "2026-08-21", start: null, reminders: [1] }))
+      .not.toThrow();
+  });
+
+  it("accepts an empty reminder list, and an absent one", () => {
+    expect(() => assertValidEvent({ ...timed, reminders: [] })).not.toThrow();
+    expect(() => assertValidEvent(timed)).not.toThrow();
+  });
+
+  it("refuses something that is not a list", () => {
+    expect(() => assertValidEvent({ ...timed, reminders: 30 }))
+      .toThrow(EventValidationError);
+  });
+
+  it("stores reminders sorted and deduped", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ ...timed, reminders: [30, 0, 30] });
+    expect((await model.get(id)).reminders).toEqual([0, 30]);
+  });
+
+  it("drops a minutes offset when the event is edited to all-day", async () => {
+    // Rather than refusing the edit: the checkbox is the owner's decision and
+    // the reminder is a detail hanging off it. Blocking here would mean the
+    // only way to make an event all-day is to clear its reminders first.
+    const { model } = await freshModel();
+    const id = await model.add({ ...timed, reminders: [30] });
+    await model.update(id, { start: null, end: null, reminders: [1] });
+    expect((await model.get(id)).reminders).toEqual([1]);
   });
 });

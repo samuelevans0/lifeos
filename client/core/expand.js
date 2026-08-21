@@ -134,12 +134,16 @@ export function buildAgendaIndex({ from, to, events = [], feedEvents = [], tasks
     const date = task.due || task.scheduled;
     if (!date) continue;
     if (compare(date, from) < 0 || compare(date, to) > 0) continue;
+    // Phase 4: a task may carry a time, which makes it a timed row and sorts
+    // it among the day's real appointments rather than always to the top.
+    // `at` attaches to whichever date was just chosen above, so a task cannot
+    // read 14:00 on the timeline and midnight in the agenda.
     pushRow(index, date, {
       kind: "task",
       id: task.id,
       title: task.title,
-      allDay: true,
-      start: null,
+      allDay: !task.at,
+      start: task.at || null,
       end: null,
       location: "",
       spanStart: date,

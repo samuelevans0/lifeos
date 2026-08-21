@@ -646,7 +646,8 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
    520px, where three date controls side by side stop being legible. */
 .tasks-add-dates {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Four since Phase 4 added the optional time: Due, Scheduled, At, Repeat. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
 }
 @media (max-width: 520px) {
@@ -1716,3 +1717,53 @@ body.dnd-active {
    because it is the one affirmative action in that row. */
 .calendar-add-top { color: var(--accent); border-color: var(--line); }
 .calendar-add-top:hover { border-color: var(--accent); }
+
+/* --- Phase 4: the reminder picker --------------------------------------- */
+
+/* Toggle chips, not checkboxes. Ten checkboxes is a wall of boxes in a form
+   that is already six fields tall; ten chips is one line that wraps. */
+.event-chips, .tasks-add-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.event-chip, .tasks-add-chip {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: var(--bg);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.event-chip:hover, .tasks-add-chip:hover { color: var(--ink); border-color: var(--dim); }
+.event-chip-on, .tasks-add-chip-on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.event-chip:focus-visible, .tasks-add-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A task row's time, when it has one. */
+.task-at {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--dim);
+  margin-left: 0.4rem;
+}
+
+/* A reminder count on a row, so an item that will buzz says so. */
+.reminder-mark {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  color: var(--accent);
+  margin-left: 0.35rem;
+}

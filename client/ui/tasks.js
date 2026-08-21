@@ -114,6 +114,21 @@ function buildRow(task, ctx) {
       schedSpan.textContent = `Scheduled ${task.scheduled}`;
       meta.append(schedSpan);
     }
+    // Phase 4: the optional time, and whether this one will actually buzz.
+    // A reminder you set and then cannot see from the list is a reminder you
+    // stop trusting.
+    if (task.at) {
+      const atSpan = document.createElement("span");
+      atSpan.className = "task-at";
+      atSpan.textContent = `at ${task.at}`;
+      meta.append(atSpan);
+    }
+    if (Array.isArray(task.reminders) && task.reminders.length > 0) {
+      const bell = document.createElement("span");
+      bell.className = "reminder-mark";
+      bell.textContent = task.reminders.length === 1 ? "1 reminder" : `${task.reminders.length} reminders`;
+      meta.append(bell);
+    }
     if (task.repeat) {
       const repeatSpan = document.createElement("span");
       repeatSpan.className = "task-repeat-badge";

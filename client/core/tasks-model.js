@@ -24,6 +24,10 @@
 import { sectionTasks } from "./sort-tasks.js";
 import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
 import { nextOccurrence } from "./repeat.js";
+// normaliseReminders throws ReminderValidationError, which extends Error but is
+// NOT RepeatValidationError -- assertValidTaskExtras re-throws it as the latter
+// so the task form still has exactly one class to catch.
+import { normaliseReminders, ReminderValidationError } from "./reminders.js";
 
 function toRecord(row) {
   return { id: row.id, ...row.body };
@@ -77,6 +81,36 @@ function assertValidRepeat(repeat) {
 function assertRepeatHasAnchorDate(repeat, due, scheduled) {
   if (repeat && !due && !scheduled) {
     throw new RepeatValidationError("A repeating task needs a due or scheduled date to repeat from.");
+  }
+}
+
+const TASK_TIME_RE = /^\d{2}:\d{2}$/;
+
+// Phase 4. A task may carry a time, which is what makes "remind me at the time
+// of" mean anything for a task at all -- without one there is nothing to count
+// back from. It attaches to whichever date the task shows on (due beats
+// scheduled), the same rule buildAgendaIndex applies.
+//
+// Same family as assertRepeatHasAnchorDate above, and blocked the same way: a
+// task with reminders and no date can never fire one, and would sit there
+// looking configured forever.
+function assertValidTaskExtras(body) {
+  if (body.at && !TASK_TIME_RE.test(body.at)) {
+    throw new RepeatValidationError("That time isn't a time.");
+  }
+  if (body.at && !body.due && !body.scheduled) {
+    throw new RepeatValidationError("A task needs a due or scheduled date before it can have a time.");
+  }
+  if (Array.isArray(body.reminders) && body.reminders.length > 0) {
+    if (!body.due && !body.scheduled) {
+      throw new RepeatValidationError("A task needs a due or scheduled date to be reminded about.");
+    }
+    try {
+      normaliseReminders(body.reminders, !body.at);
+    } catch (err) {
+      if (err instanceof ReminderValidationError) throw new RepeatValidationError(err.message);
+      throw err;
+    }
   }
 }
 
@@ -197,12 +231,15 @@ export function createTasksModel(store) {
 
       assertValidRepeat(repeat);
       assertRepeatHasAnchorDate(repeat, fields.due, fields.scheduled);
+      assertValidTaskExtras(fields);
       const id = crypto.randomUUID();
       await store.put("task", id, {
         title: String(fields.title || "").trim(),
         notes: fields.notes || "",
         due: fields.due || null,
         scheduled: fields.scheduled || null,
+        at: fields.at || null,
+        reminders: Array.isArray(fields.reminders) ? fields.reminders : [],
         project: fields.project || null,
         parentId,
         // A real position, never null. Every task Phase 1 and Phase 1.1
@@ -238,6 +275,9 @@ export function createTasksModel(store) {
       // repeating task depended on) must both be caught, and neither is
       // visible from `fields` alone.
       assertRepeatHasAnchorDate(merged.repeat, merged.due, merged.scheduled);
+      // Merged, not `fields`, for the same reason as the line above: clearing
+      // the one date a reminder depended on is only visible in the result.
+      assertValidTaskExtras(merged);
       await store.put("task", id, merged);
     },
 
