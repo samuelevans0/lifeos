@@ -12,6 +12,7 @@ import { buildAgendaIndex } from "../core/expand.js";
 import { createEventsModel } from "../core/events-model.js";
 import { createFeedClient } from "../core/feed.js";
 import { buildEventForm } from "./event-form.js";
+import { buildDayView } from "./day-view.js";
 import { currentToday } from "./task-form.js";
 import { addDays, weekdayOf, compare } from "../core/civil.js";
 import { makeOverallVerdict } from "../core/streak.js";
@@ -26,6 +27,13 @@ const MONTHS = [
 ];
 
 const MAX_MARKERS = 3;
+
+// Local wall-clock minutes past midnight, for the timeline's now line. Reads
+// the real clock deliberately -- it is the one thing on this screen that is
+// about the instant rather than the civil date.
+function minutesNow(now = new Date()) {
+  return now.getHours() * 60 + now.getMinutes();
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function el(tag, className, text) {
@@ -106,6 +114,13 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   let editing = null;
   let adding = false;
 
+  // Day is what opens. The owner asked for a today view and said it should be
+  // the default: he opens this to ask what is left today far more often than
+  // to look at a month. Month is one tap away, and the choice survives every
+  // render for the life of the overlay, so paging through months is not
+  // interrupted by a re-render dropping back to Day.
+  let view = "day";
+
   let events = [];
   let tasks = [];
   let habits = [];
@@ -155,7 +170,19 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     ]);
   }
 
+  // The arrows mean what the current view means: a day in Day, a month in
+  // Month. In Day they also drag the month grid along, so switching back to
+  // Month lands on the month you were actually looking at.
   function step(delta) {
+    if (view === "day") {
+      selected = addDays(selected, delta);
+      year = Number(selected.slice(0, 4));
+      month = Number(selected.slice(5, 7));
+      adding = false;
+      editing = null;
+      render();
+      return;
+    }
     month += delta;
     if (month < 1) { month = 12; year -= 1; }
     if (month > 12) { month = 1; year += 1; }
@@ -164,14 +191,37 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   function buildHeader() {
     const header = el("header", "calendar-header");
-    header.append(el("h2", "calendar-title", `${MONTHS[month - 1]} ${year}`));
+    header.append(el(
+      "h2", "calendar-title",
+      view === "day" ? agendaHeading(selected, today) : `${MONTHS[month - 1]} ${year}`,
+    ));
+
+    const views = el("div", "calendar-views");
+    for (const [id, label] of [["day", "Day"], ["month", "Month"]]) {
+      const button = el("button", "calendar-view", label);
+      button.type = "button";
+      button.dataset.view = id;
+      if (view === id) {
+        button.classList.add("calendar-view-on");
+        button.setAttribute("aria-current", "true");
+      }
+      button.addEventListener("click", () => {
+        if (view === id) return;
+        view = id;
+        adding = false;
+        editing = null;
+        render();
+      });
+      views.append(button);
+    }
+    header.append(views);
 
     const nav = el("div", "calendar-nav");
 
     const prev = el("button", "calendar-step", "‹");
     prev.type = "button";
     prev.dataset.step = "prev";
-    prev.setAttribute("aria-label", "Previous month");
+    prev.setAttribute("aria-label", view === "day" ? "Previous day" : "Previous month");
     prev.addEventListener("click", () => step(-1));
 
     const todayBtn = el("button", "calendar-today", "Today");
@@ -180,13 +230,15 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
       year = Number(today.slice(0, 4));
       month = Number(today.slice(5, 7));
       selected = today;
+      adding = false;
+      editing = null;
       render();
     });
 
     const next = el("button", "calendar-step", "›");
     next.type = "button";
     next.dataset.step = "next";
-    next.setAttribute("aria-label", "Next month");
+    next.setAttribute("aria-label", view === "day" ? "Next day" : "Next month");
     next.addEventListener("click", () => step(1));
 
     const done = el("button", "calendar-close", "Close");
@@ -354,7 +406,24 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     const notice = stalenessLine(feed, offline);
     if (notice) body.append(el("p", "calendar-notice", notice));
 
-    body.append(buildGrid(weeks, index));
+    // Day shows the timeline plus the agenda beneath it (the agenda is where
+    // add/edit lives, and a form inside an absolutely-positioned block would
+    // be unusable). Month shows the grid plus the same agenda -- so the agenda
+    // is common to both and only the thing above it changes.
+    if (view === "day") {
+      body.append(buildDayView({
+        rows: index.get(selected) || [],
+        nowMinutes: selected === today ? minutesNow() : null,
+        onEdit: (row) => { editing = row.id; adding = false; render(); },
+        onDelete: async (row) => {
+          await eventsModel.remove(row.id);
+          await loadLocal();
+          render();
+        },
+      }));
+    } else {
+      body.append(buildGrid(weeks, index));
+    }
     body.append(buildAgenda(index));
   }
 

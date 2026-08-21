@@ -80,6 +80,17 @@ async function seed(cookie) {
       title: "seeded-event", notes: "", date: TODAY, endDate: null,
       start: "09:00", end: "10:00", location: "Somewhere", repeat: null, createdAt: now,
     }, "c-event-seed"),
+    // A deliberately overlapping pair, for the timeline's column split. The
+    // seeded 09:00 event and the feed's 08:30 standup only TOUCH once the
+    // standup is padded to its minimum height, which is not the same test.
+    row("event", {
+      title: "overlap-a", notes: "", date: TODAY, endDate: null,
+      start: "11:00", end: "12:00", location: "", repeat: null, createdAt: now,
+    }, "c-event-ov-a"),
+    row("event", {
+      title: "overlap-b", notes: "", date: TODAY, endDate: null,
+      start: "11:30", end: "12:30", location: "", repeat: null, createdAt: now,
+    }, "c-event-ov-b"),
   ];
 
   // Own this harness's state rather than assuming a clean machine: a shared
@@ -151,14 +162,34 @@ const rowTitles = (page) =>
 const heading = (page) =>
   page.$eval(".calendar-agenda-title", (n) => n.textContent);
 
+// Phase 4 made Day the view the app OPENS on, so the month grid is no longer
+// present at mount. Waiting for .calendar-grid here would hang forever, which
+// is exactly what it did the first time this ran after Task 6.
 async function openCalendar(page) {
-  await page.click('.tile[data-app="calendar"]');
-  await page.waitForSelector(".calendar-grid", { timeout: 10000 });
+  // IDEMPOTENT, and it has to be. A reload with "#/calendar" still in the URL
+  // re-opens the app on boot (that is the direct-link path working), and the
+  // overlay is position:fixed inset:0 -- so clicking the tile's coordinates
+  // would land on the SCRIM, which since Phase 4 closes the app. The harness
+  // would then sit waiting for a view its own click had just dismissed.
+  const already = await page.$(".calendar-panel");
+  if (!already) await page.click('.tile[data-app="calendar"]');
+  await page.waitForSelector(".day-view", { timeout: 10000 });
   // The overlay paints from cache, then repaints once the feed load resolves.
   await page.waitForFunction(
     () => document.querySelectorAll(".calendar-row").length > 0,
     { timeout: 10000 },
   );
+}
+
+// Month is a tap away, and several checks below are about the grid.
+async function showMonth(page) {
+  await page.click('.calendar-view[data-view="month"]');
+  await page.waitForSelector(".calendar-grid", { timeout: 10000 });
+}
+
+async function showDay(page) {
+  await page.click('.calendar-view[data-view="day"]');
+  await page.waitForSelector(".day-view", { timeout: 10000 });
 }
 
 const cookie = await auth();
@@ -180,7 +211,42 @@ try {
   check("the calendar tile opens the calendar",
     await page.$(".calendar-panel") !== null);
 
+  // ---- Day is what opens, per the owner's explicit choice --------------
+  check("the calendar opens on the Day view, not the month grid",
+    await page.$(".day-view") !== null && await page.$(".calendar-grid") === null,
+    await page.$eval(".calendar-view-on", (n) => n.textContent));
+
+  // ---- the timeline draws overlapping events side by side --------------
+  // Measures the real layout, not the class names: the seeded 09:00-10:00
+  // event and the feed's 08:30-08:45 standup overlap once the standup is
+  // padded to its 30-minute minimum height, so they must not intersect
+  // horizontally.
+  const boxes = await page.$$eval(".day-block", (nodes) => nodes.map((n) => {
+    const r = n.getBoundingClientRect();
+    return {
+      title: n.querySelector(".day-block-title").textContent,
+      left: Math.round(r.left), right: Math.round(r.right),
+      top: Math.round(r.top), bottom: Math.round(r.bottom),
+    };
+  }));
+  // The fixture seeds "overlap-a" 11:00-12:00 and "overlap-b" 11:30-12:30.
+  const a = boxes.find((b) => b.title === "overlap-a");
+  const b = boxes.find((b) => b.title === "overlap-b");
+  // Vertical overlap is the PRECONDITION -- two events at different times are
+  // both full width and that is correct. Only a pair sharing screen rows has
+  // to be split into columns. The first version of this check omitted the
+  // vertical test and failed on a perfectly good layout.
+  const shareRows = a && b && a.top < b.bottom && b.top < a.bottom;
+  const sideBySide = a && b && (a.right <= b.left || b.right <= a.left);
+  check("overlapping events are drawn side by side, not on top of each other",
+    Boolean(shareRows && sideBySide),
+    a && b ? `a[${a.left}-${a.right}] b[${b.left}-${b.right}]` : "blocks missing");
+
+  check("the timeline draws a now line on today",
+    await page.$(".day-now") !== null);
+
   // ---- the grid is the shape it claims to be -------------------------
+  await showMonth(page);
   const cells = await page.$$eval(".calendar-day", (n) => n.length);
   const weekdayHeads = await page.$$eval(".calendar-weekday", (n) => n.map((e) => e.textContent));
   check("the month grid has six rows and 42 day cells",
@@ -330,7 +396,68 @@ try {
   await phone.reload({ waitUntil: "networkidle0" });
   await phone.waitForSelector('.tile[data-app="calendar"]', { timeout: 15000 });
 
+  // ---- the mobile shell, before opening anything --------------------------
+  const dockLine = await phone.$$eval(".dock", (n) => getComputedStyle(n[0]).borderTopWidth);
+  const dockColour = await phone.$$eval(".dock", (n) => getComputedStyle(n[0]).borderTopColor);
+  // --ink is #d6dbd2. Anything that bright on the top edge is the rule he
+  // asked to be rid of, whatever variable it came from.
+  const inkish = /rgb\((2[0-4]\d|25[0-5]), *(2[0-4]\d|25[0-5])/.test(dockColour);
+  check("MOBILE: the app bar has a hairline separator, not a bright rule",
+    dockLine === "1px" && !inkish, dockLine + " " + dockColour);
+
+  // Five equal columns spanning the bar, and every one a real touch target.
+  const tileBoxes = await phone.$$eval(".tile", (nodes) => nodes.map((n) => {
+    const r = n.getBoundingClientRect();
+    const label = n.querySelector(".tile-label");
+    return { w: Math.round(r.width), h: Math.round(r.height), label: label && label.textContent };
+  }));
+  const widths = new Set(tileBoxes.map((t) => t.w));
+  check("MOBILE: five labelled tiles span the bar with 44px targets",
+    tileBoxes.length === 5
+      && widths.size === 1
+      && tileBoxes.every((t) => t.h >= 44)
+      && tileBoxes.every((t) => t.label),
+    tileBoxes.map((t) => t.label + ":" + t.w + "x" + t.h).join(" "));
+
+  // The Calendar card first, which is what he asked for. Read from the real
+  // laid-out position rather than DOM order, because it is done with CSS
+  // order -- a check against DOM order would pass while the screen was wrong.
+  const cardOrder = await phone.$$eval(".card", (nodes) => nodes
+    .map((n) => ({ id: n.dataset.card, top: Math.round(n.getBoundingClientRect().top) }))
+    .sort((a, b) => a.top - b.top)
+    .map((c) => c.id));
+  check("MOBILE: the Calendar card is the first card on the dashboard",
+    cardOrder[0] === "calendar", cardOrder.join(" > "));
+
+  // And no dead space under it: the gap between the end of the Calendar card
+  // and the start of the next one is the grid gap, not most of a screen.
+  const cardGap = await phone.evaluate(() => {
+    const cards = [...document.querySelectorAll(".card")]
+      .map((n) => ({ id: n.dataset.card, box: n.getBoundingClientRect() }))
+      .sort((a, b) => a.box.top - b.box.top);
+    return Math.round(cards[1].box.top - cards[0].box.bottom);
+  });
+  check("MOBILE: no dead space below the calendar card",
+    cardGap < 40, cardGap + "px gap");
+
   await phone.tap('.tile[data-app="calendar"]');
+  await phone.waitForSelector(".day-view", { timeout: 10000 });
+
+  // ---- the page behind an open app must not scroll ------------------------
+  const lockedScroll = await phone.evaluate(() => {
+    const before = window.scrollY;
+    window.scrollBy(0, 400);
+    return {
+      before, after: window.scrollY,
+      locked: getComputedStyle(document.body).overflow,
+    };
+  });
+  check("MOBILE: the dashboard does not scroll while an app is open",
+    lockedScroll.after === lockedScroll.before && lockedScroll.locked === "hidden",
+    "scrollY " + lockedScroll.before + " -> " + lockedScroll.after
+      + ", body overflow " + lockedScroll.locked);
+
+  await phone.tap('.calendar-view[data-view="month"]');
   await phone.waitForSelector(".calendar-grid", { timeout: 10000 });
 
   // The specific way a seven-column grid fails on a narrow screen.
@@ -348,6 +475,9 @@ try {
     phoneHeadingAfter !== phoneHeadingBefore,
     `${phoneHeadingBefore} -> ${phoneHeadingAfter}`);
 
+  // Tapping inside the panel must NOT close it -- only the scrim does.
+  await phone.tap(".calendar-title");
+  const stillOpenAfterInside = await phone.$(".calendar-panel") !== null;
   await phone.tap(".calendar-add");
   await phone.waitForSelector(".event-form", { timeout: 5000 });
   await phone.type(".event-form .event-input", "typed-on-phone");
@@ -359,6 +489,35 @@ try {
   ).then(() => check("MOBILE: + opens the form and an event can be added by touch", true))
     .catch(async () => check("MOBILE: + opens the form and an event can be added by touch",
       false, (await rowTitles(phone)).join() || "(none)"));
+
+  // The desktop page closed the calendar during the dashboard-card check, so
+  // reopen it before testing how it closes.
+  await openCalendar(page);
+
+  // Below 480px the panel is full-bleed, so there is no scrim to hit. The
+  // scrim test therefore runs on the desktop page, where the window has
+  // margins around it -- which is also where the behaviour matters most.
+  await page.evaluate(() => {
+    const overlay = document.querySelector(".calendar-overlay");
+    const r = overlay.getBoundingClientRect();
+    overlay.dispatchEvent(new MouseEvent("click", {
+      bubbles: true, clientX: r.left + 4, clientY: r.top + 4,
+    }));
+  });
+  // close() clears the hash, and the actual unmount happens in the hashchange
+  // listener -- a separate task. Reading the DOM in the same evaluate() as the
+  // dispatch reports "still open" every time, which is a stale read, not a bug
+  // in the product. Wait for the thing itself.
+  const closedByScrim = await page.waitForFunction(
+    () => document.querySelector(".calendar-panel") === null,
+    { timeout: 5000 },
+  ).then(() => true).catch(() => false);
+  check("clicking the scrim closes the app, clicking inside it does not",
+    closedByScrim && stillOpenAfterInside,
+    "inside kept open: " + stillOpenAfterInside + ", scrim closed: " + closedByScrim);
+
+  check("closing the app unlocks the page behind it",
+    await page.evaluate(() => !document.body.classList.contains("app-open")));
 } finally {
   if (phoneContext) await phoneContext.close();
   await browser.close();

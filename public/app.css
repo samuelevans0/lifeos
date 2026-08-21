@@ -41,8 +41,14 @@ body {
 #root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
 
 /* Set by client/main.js while any dock app is open. The apps are windows over
-   the dashboard; the dashboard must hold still underneath them. */
-body.app-open { overflow: hidden; }
+   the dashboard; the dashboard must hold still underneath them.
+
+   BOTH elements, and the html one is the one that actually matters. On mobile
+   #root is height:auto, so the document overflows and the SCROLLING ELEMENT is
+   documentElement, not body -- overflow:hidden on body alone left the
+   dashboard scrolling freely behind an open app. Caught by the harness
+   (scrollY 0 -> 170 with body overflow already hidden), not by reading it. */
+html:has(body.app-open), body.app-open { overflow: hidden; }
 
 .greeting {
   font-family: var(--sans);
@@ -1563,3 +1569,139 @@ body.dnd-active {
    pixels on tinted days only. */
 .calendar-day-ok { box-shadow: inset 0 -2px 0 var(--ok); }
 .calendar-day-bad { box-shadow: inset 0 -2px 0 var(--bad); }
+
+/* --- Phase 4: the Today timeline ---------------------------------------- */
+
+/* --minute is the SINGLE minute-to-pixel scale for this whole view.
+   client/ui/day-view.js sets --top, --height and --span in MINUTES and never
+   in pixels, so changing the zoom of the timeline is this one number. */
+.day-view { --minute: 0.9px; display: grid; gap: 0.6rem; }
+
+/* All-day rows and untimed tasks. Pinned above the clock because they have no
+   position on it -- putting them at midnight would be a claim about a time
+   nobody set. */
+.day-allday { list-style: none; display: grid; gap: 0.3rem; }
+.day-allday-row {
+  display: flex; align-items: center; gap: 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--dim);
+  border-radius: 0.3rem;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.85rem;
+}
+.day-allday-row-feed { border-left-color: var(--warn); }
+.day-allday-row-task { border-left-color: var(--accent); }
+.day-allday-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+.day-grid {
+  position: relative;
+  height: calc(var(--span) * var(--minute));
+  margin-left: 3rem;
+}
+
+.day-hour {
+  position: absolute;
+  left: 0; right: 0;
+  top: calc(var(--top) * var(--minute));
+  border-top: 1px solid var(--line);
+}
+.day-hour-label {
+  position: absolute;
+  left: -3rem;
+  top: -0.5em;
+  width: 2.6rem;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  color: var(--dim);
+}
+
+/* Position and width both come from the layout function. --col/--cols is how
+   overlapping events share the row: two overlapping blocks are each half
+   width, three are each a third. */
+.day-block {
+  position: absolute;
+  top: calc(var(--top) * var(--minute));
+  height: calc(var(--height) * var(--minute));
+  left: calc(var(--col) / var(--cols) * 100%);
+  width: calc(100% / var(--cols));
+  overflow: hidden;
+  display: flex; flex-direction: column; gap: 0.05rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 0.3rem;
+  padding: 0.25rem 0.4rem;
+}
+.day-block + .day-block { margin-left: 0; }
+.day-block-feed { border-left-color: var(--warn); }
+.day-block-task { border-left-color: var(--ok); }
+.day-block-editable { cursor: pointer; }
+.day-block-editable:hover { border-color: var(--accent); }
+.day-block-editable:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.day-block-time {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+.day-block-title { font-size: 0.8rem; overflow-wrap: anywhere; }
+.day-block-place { font-size: 0.68rem; color: var(--dim); overflow-wrap: anywhere; }
+
+.day-block-delete {
+  position: absolute; top: 0.1rem; right: 0.15rem;
+  background: transparent; border: none;
+  color: var(--dim);
+  font-size: 0.9rem; line-height: 1;
+  padding: 0.1rem 0.25rem;
+  cursor: pointer;
+  opacity: 0;
+}
+.day-block:hover .day-block-delete,
+.day-block-delete:focus-visible { opacity: 1; }
+.day-block-delete:hover { color: var(--bad); }
+
+/* Rendered only when the selected day IS today and the time falls inside the
+   visible range -- see day-view.js. */
+.day-now {
+  position: absolute;
+  left: 0; right: 0;
+  top: calc(var(--top) * var(--minute));
+  border-top: 1px solid var(--bad);
+}
+.day-now::before {
+  content: "";
+  position: absolute;
+  left: -0.2rem; top: -0.2rem;
+  width: 0.4rem; height: 0.4rem;
+  border-radius: 50%;
+  background: var(--bad);
+}
+
+/* The Day/Month segmented control in the calendar header. */
+.calendar-views { display: flex; gap: 0.15rem; }
+.calendar-view {
+  font-family: var(--mono); font-size: 0.62rem;
+  text-transform: uppercase; letter-spacing: 0.1em;
+  background: transparent; color: var(--dim);
+  border: 1px solid var(--line);
+  padding: 0.3rem 0.55rem;
+  cursor: pointer;
+}
+.calendar-view:first-child { border-radius: 0.25rem 0 0 0.25rem; }
+.calendar-view:last-child { border-radius: 0 0.25rem 0.25rem 0; }
+.calendar-view:hover { color: var(--ink); }
+.calendar-view-on { background: var(--bg); color: var(--accent); border-color: var(--accent); }
+
+/* The bell on a subscribed-calendar row. Phase 4 Task 10 wires it. */
+.calendar-remind {
+  font-family: var(--mono); font-size: 0.6rem;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  background: transparent; color: var(--dim);
+  border: 1px solid var(--line); border-radius: 0.2rem;
+  padding: 0.2rem 0.4rem;
+  cursor: pointer;
+}
+.calendar-remind:hover { color: var(--accent); border-color: var(--accent); }
