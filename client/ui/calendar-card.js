@@ -78,10 +78,11 @@ export function mountCalendarCard(root, { store }) {
 
     const { rows, overflow } = upcomingRows(index, { today });
 
-    if (!rows.length) {
-      root.append(el("p", "calendar-card-empty", "Nothing scheduled."));
-      return;
-    }
+    // Nothing at all rather than a sentence saying so. An empty card is
+    // already legible as empty, and on a phone -- where cards size to their
+    // content now -- a placeholder line is a row of dead space pretending to
+    // be information.
+    if (!rows.length) return;
 
     const list = el("ul", "calendar-card-rows");
     for (const entry of rows) {

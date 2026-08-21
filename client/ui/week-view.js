@@ -23,6 +23,22 @@ function hourLabel(minutes) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:00`;
 }
 
+// Same box as the day view's, and for the same reason: a reminder is removed
+// by ticking it and by nothing else, so every surface that shows one has to
+// offer the tick.
+function reminderCheck(row, onComplete) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "overdue-check check";
+  box.setAttribute("aria-label", `Done: ${row.title}`);
+  box.addEventListener("click", (e) => e.stopPropagation());
+  box.addEventListener("change", () => {
+    box.disabled = true;
+    onComplete(row);
+  });
+  return box;
+}
+
 function weekdayOfIso(iso) {
   return new Date(`${iso}T00:00:00Z`).getUTCDay();
 }
@@ -33,6 +49,8 @@ export function buildWeekView({
   nowMinutes = null,
   onEdit,
   onPickDay,
+  onCompleteReminder,
+  onEditReminder,
 }) {
   const { columns, range } = layoutWeek(days);
   const span = range.endMinutes - range.startMinutes;
@@ -64,8 +82,19 @@ export function buildWeekView({
     if (col.allDay.length) {
       const strip = el("ul", "week-allday");
       for (const row of col.allDay) {
-        const item = el("li", `week-allday-row week-allday-row-${row.kind}`, row.title);
+        const item = el("li", `week-allday-row week-allday-row-${row.kind}`);
+        if (row.kind === "reminder" && onCompleteReminder) {
+          item.append(reminderCheck(row, onCompleteReminder));
+        }
+        item.append(el("span", "week-allday-text", row.title));
         item.title = row.title;
+        if (row.kind === "reminder" && onEditReminder) {
+          item.classList.add("week-allday-editable");
+          item.addEventListener("click", (e) => {
+            if (e.target.type === "checkbox") return;
+            onEditReminder(row);
+          });
+        }
         strip.append(item);
       }
       cell.append(strip);
@@ -112,7 +141,20 @@ export function buildWeekView({
       // block often shows only its first line.
       node.title = [row.title, row.location, row.notes].filter(Boolean).join(" · ");
 
-      if (row.kind === "feed") {
+      if (row.kind === "reminder") {
+        if (onCompleteReminder) node.prepend(reminderCheck(row, onCompleteReminder));
+        if (onEditReminder) {
+          node.classList.add("day-block-editable");
+          node.tabIndex = 0;
+          node.setAttribute("role", "button");
+          node.setAttribute("aria-label", `Edit ${row.title}`);
+          const open = () => onEditReminder(row);
+          node.addEventListener("click", open);
+          node.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+          });
+        }
+      } else if (row.kind === "feed") {
         node.append(el("span", "calendar-tag", "SUB"));
       } else if (row.kind === "event" && onEdit) {
         node.classList.add("day-block-editable");

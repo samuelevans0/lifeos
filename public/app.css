@@ -1078,6 +1078,8 @@ body.dnd-active {
 
 .settings-panel {
   width: min(34rem, 100%);
+  /* Settings still sizes to its content -- it has one view, so there is
+     nothing for it to jump between. Only the Calendar has modes. */
   max-height: 88dvh;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -1386,7 +1388,10 @@ body.dnd-active {
 }
 .calendar-panel {
   width: min(46rem, 100%);
-  max-height: 88dvh;
+  /* A FIXED height, not a max. With max-height the panel shrank to its
+     content, so Month (a short grid) was a different size from Day (a full
+     timeline) and the window jumped every time the view changed. */
+  height: 88dvh;
   background: var(--panel); border: 1px solid var(--line);
   border-radius: 0.6rem;
   display: grid; grid-template-rows: auto 1fr;
@@ -1402,6 +1407,11 @@ body.dnd-active {
    underneath -- that is half of "no scrolling on mobile in all apps"; the
    body.app-open lock in client/main.js is the other half. */
 .calendar-body {
+  /* A column flex, so the month grid's `flex: 1` has something to grow
+     against. Without it the grid sizes to its content and the panel's extra
+     height goes to blank space below the agenda instead of to the days. */
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1432,7 +1442,15 @@ body.dnd-active {
 }
 
 .calendar-grid {
-  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* One auto row for the weekday names, then six EQUAL rows sharing whatever
+     height is left. Every view is the same height now, so the month grid
+     should spend that height showing what is on each day rather than leaving
+     it blank under the agenda. */
+  grid-template-rows: auto repeat(6, minmax(0, 1fr));
+  flex: 1;
+  min-height: 22rem;
   gap: 2px; background: var(--line); border: 1px solid var(--line);
   border-radius: 0.25rem; overflow: hidden;
 }
@@ -1444,8 +1462,12 @@ body.dnd-active {
 .calendar-day {
   background: var(--bg); border: none; cursor: pointer;
   min-height: 3.4rem; padding: 0.3rem 0.35rem;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem;
+  /* `stretch`, not `flex-start`: the chips below need the cell's full width to
+     have anywhere to truncate to. */
+  display: flex; flex-direction: column; align-items: stretch; gap: 0.15rem;
   color: var(--ink); text-align: left;
+  overflow: hidden;
+  min-width: 0;
 }
 .calendar-daynum {
   font-family: var(--mono); font-size: 0.78rem;
@@ -1455,12 +1477,41 @@ body.dnd-active {
 .calendar-day-today { outline: 1px solid var(--accent); outline-offset: -1px; }
 .calendar-day-selected { background: var(--panel); }
 .calendar-day-selected .calendar-daynum { color: var(--accent); }
-.calendar-bars { display: flex; flex-direction: column; gap: 2px; width: 100%; }
-.calendar-bar { height: 3px; border-radius: 1px; width: 100%; display: block; }
-.calendar-bar-event { background: var(--accent); }
-.calendar-bar-feed { background: var(--dim); }
-.calendar-bar-task { background: var(--warn); }
-.calendar-more { font-family: var(--mono); font-size: 0.55rem; color: var(--dim); }
+/* Named chips, one per thing on the day. These replaced three anonymous 3px
+   bars that told you something existed and nothing whatever about what -- you
+   had to click the day to find out. */
+.calendar-chips {
+  display: flex; flex-direction: column; gap: 2px;
+  width: 100%; min-width: 0; overflow: hidden;
+}
+.calendar-chip {
+  display: flex; align-items: baseline; gap: 0.25rem;
+  min-width: 0;
+  padding: 1px 0.25rem;
+  border-radius: 0.15rem;
+  border-left: 2px solid var(--dim);
+  background: var(--panel);
+  font-size: 0.6rem;
+  line-height: 1.25;
+}
+/* The time first when there is one, so reading down a week scans as a
+   schedule rather than as a list of names. */
+.calendar-chip-time {
+  font-family: var(--mono); font-size: 0.55rem;
+  color: var(--dim); flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-chip-title {
+  flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.calendar-chip-event { border-left-color: var(--accent); }
+.calendar-chip-feed { border-left-color: var(--warn); }
+.calendar-chip-reminder { border-left-color: var(--bad); }
+.calendar-more {
+  font-family: var(--mono); font-size: 0.55rem; color: var(--dim);
+  padding-left: 0.25rem;
+}
 
 .calendar-agenda { margin-top: 1rem; }
 .calendar-agenda-head {
@@ -2006,6 +2057,12 @@ body.dnd-active {
   background: transparent; border: none; cursor: pointer;
   padding: 0.35rem 0.2rem;
   border-radius: 0.35rem;
+  /* A <button> DOES NOT INHERIT color. Without this the day numbers render
+     in the UA's default button colour -- near-black on a near-black app,
+     which is why only today's number was legible: it sits on the accent
+     chip. Every other button in this stylesheet already declares a colour;
+     this one was the omission. */
+  color: var(--ink);
 }
 .week-head-day:hover { background: var(--bg); }
 .week-head-name {
@@ -2165,3 +2222,30 @@ body.dnd-active {
 /* The Event | Reminder toggle at the top of the add sheet. Reuses the view
    segmented control -- it is the same gesture, so it should look the same. */
 .calendar-kinds { flex: 1; }
+
+/* A reminder in the week's all-day strip: tickable and editable in place. */
+.week-allday-row { gap: 0.3rem; display: flex; align-items: center; }
+.week-allday-text {
+  flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.week-allday-editable { cursor: pointer; }
+.week-allday-editable:hover { border-left-color: var(--accent); }
+.week-allday-row .overdue-check,
+.day-allday-row .overdue-check,
+.day-block .overdue-check { width: 0.95rem; height: 0.95rem; flex: none; }
+.day-block-reminder .overdue-check { margin-right: 0.1rem; }
+
+/* Month cells: cap the agenda beneath so the grid gets the height instead.
+   Without this the six rows share whatever the agenda leaves, which was 61px
+   -- not enough for a day number plus two named chips, so the second chip
+   clipped mid-row and looked broken. */
+.calendar-agenda {
+  flex: none;
+  /* 9rem, not 13: the grid takes what the agenda leaves, and at 13rem the
+     six rows got 61px each -- one pixel short of a day number plus two chips,
+     so the second chip clipped mid-row and looked broken. */
+  max-height: 9rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

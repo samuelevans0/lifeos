@@ -33,7 +33,11 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-const MAX_MARKERS = 3;
+// How many named chips fit in a month cell before it starts clipping one
+// mid-row, which looks broken. TWO, not three: a cell is about 60px and a day
+// number plus three chips overflows it. Two names plus "+N more" tells you
+// more than three names with the third sliced in half.
+const MAX_MARKERS = 2;
 
 // Local wall-clock minutes past midnight, for the timeline's now line. Reads
 // the real clock deliberately -- it is the one thing on this screen that is
@@ -317,13 +321,25 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
         const rows = index.get(date) || [];
         if (rows.length) {
-          const bars = el("span", "calendar-bars");
+          // NAMES, not anonymous coloured bars. The month grid used to show
+          // three 3px lines per day, which told you that something existed
+          // and nothing about what -- you had to click the day to find out.
+          // Now that every view is the same height there is room to say.
+          const list = el("span", "calendar-chips");
           for (const row of rows.slice(0, MAX_MARKERS)) {
-            bars.append(el("span", `calendar-bar calendar-bar-${row.kind}`));
+            const chip = el("span", `calendar-chip calendar-chip-${row.kind}`);
+            // The time first when there is one, so a glance down a week reads
+            // as a schedule rather than a list of names.
+            if (!row.allDay) chip.append(el("span", "calendar-chip-time", row.start));
+            chip.append(el("span", "calendar-chip-title", row.title));
+            // The full text on hover, since a month cell is narrow enough
+            // that most titles are clipped.
+            chip.title = row.title;
+            list.append(chip);
           }
-          cell.append(bars);
+          cell.append(list);
           if (rows.length > MAX_MARKERS) {
-            cell.append(el("span", "calendar-more", `+${rows.length - MAX_MARKERS}`));
+            cell.append(el("span", "calendar-more", `+${rows.length - MAX_MARKERS} more`));
           }
         }
 
@@ -483,7 +499,6 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     agenda.append(head);
 
     const rows = index.get(selected) || [];
-    if (!rows.length) agenda.append(el("p", "calendar-empty", "Nothing on this day."));
 
     const list = el("ul", "calendar-rows");
     for (const row of rows) list.append(buildRow(row));
@@ -649,6 +664,20 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     queueMicrotask(() => built.titleInput.focus());
     return sheet;
   }
+  // Passed to every view that can show a reminder. One definition of what
+  // ticking and editing one means, rather than three.
+  async function completeReminder(row) {
+    await remindersModel.complete(row.id, today);
+    await loadLocal();
+    render();
+  }
+  function editReminder(row) {
+    editingReminder = row.id;
+    editing = null;
+    adding = false;
+    render();
+  }
+
   function render() {
     const weeks = monthGrid(year, month);
     const index = buildAgendaIndex({
@@ -684,6 +713,8 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
         rows: index.get(selected) || [],
         nowMinutes: selected === today ? minutesNow() : null,
         onEdit: (row) => { editing = row.id; adding = false; render(); },
+        onCompleteReminder: completeReminder,
+        onEditReminder: editReminder,
         onDelete: async (row) => {
           await eventsModel.remove(row.id);
           await loadLocal();
@@ -699,6 +730,8 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
         today,
         nowMinutes: minutesNow(),
         onEdit: (row) => { editing = row.id; adding = false; render(); },
+        onCompleteReminder: completeReminder,
+        onEditReminder: editReminder,
         onPickDay: (date) => { selected = date; view = "day"; render(); },
       }));
     } else {

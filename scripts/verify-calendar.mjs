@@ -251,6 +251,28 @@ try {
     hourRows.length > 1 && hourRows.every((r) => JSON.stringify(r) === JSON.stringify(hourRows[0])),
     `${hourRows[0]?.length} hour lines per column`);
 
+  // All-day items sit at the TOP on desktop, pinned, in their own column.
+  // Asserted STRUCTURALLY -- they are inside the sticky header -- rather than
+  // by comparing rectangles: a timed block scrolled up behind the header still
+  // has a small viewport top, so a naive "is it above?" reads as false while
+  // the layout is perfectly correct. Ask the question the design actually
+  // makes: are they in the pinned header, and is that header pinned?
+  const allDayPlacement = await page.evaluate(() => {
+    const head = document.querySelector(".week-head");
+    const rows = [...document.querySelectorAll(".week-allday-row")];
+    return {
+      count: rows.length,
+      allInHead: rows.length > 0 && rows.every((r) => head.contains(r)),
+      sticky: getComputedStyle(head).position,
+      inOwnColumn: rows.every((r) => r.closest(".week-head-cell") !== null),
+    };
+  });
+  check("all-day items are pinned at the top of the week, in their own column",
+    allDayPlacement.allInHead
+      && allDayPlacement.sticky === "sticky"
+      && allDayPlacement.inOwnColumn,
+    JSON.stringify(allDayPlacement));
+
   await showDay(page);
   check("Day is one tap away and shows no agenda list beneath it",
     await page.$(".day-view") !== null && await page.$(".calendar-agenda") === null);

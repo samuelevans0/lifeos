@@ -26,6 +26,24 @@ function timeLabel(row) {
 // The blocks carry their position in MINUTES and never in pixels; app.css
 // multiplies by --minute. That is what makes the whole view's zoom one number
 // in the stylesheet rather than a constant duplicated in here.
+// The tick box. A reminder is removed by this and by NOTHING else, so it has
+// to be reachable from every surface a reminder appears on -- which the Day
+// and Week views were not, at first: they rendered reminders as timeline
+// blocks and only wired up editing for events. A reminder you can see and
+// cannot tick is worse than one you cannot see.
+function reminderCheck(row, onComplete) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "overdue-check check";
+  box.setAttribute("aria-label", `Done: ${row.title}`);
+  box.addEventListener("click", (e) => e.stopPropagation());
+  box.addEventListener("change", () => {
+    box.disabled = true;
+    onComplete(row);
+  });
+  return box;
+}
+
 function positionBlock(node, block) {
   node.style.setProperty("--top", String(block.topMinutes));
   node.style.setProperty("--height", String(block.heightMinutes));
@@ -39,6 +57,8 @@ export function buildDayView({
   onEdit,
   onDelete,
   onRemind,
+  onCompleteReminder,
+  onEditReminder,
 }) {
   const { blocks, allDay, range } = layoutDay(rows);
   const wrap = el("div", "day-view");
@@ -49,9 +69,20 @@ export function buildDayView({
     const strip = el("ul", "day-allday");
     for (const row of allDay) {
       const item = el("li", `day-allday-row day-allday-row-${row.kind}`);
+      if (row.kind === "reminder" && onCompleteReminder) {
+        item.append(reminderCheck(row, onCompleteReminder));
+      }
       item.append(el("span", "day-allday-title", row.title));
       if (row.kind === "feed") item.append(el("span", "calendar-tag", "SUB"));
-      if (row.kind === "task") item.append(el("span", "calendar-tag", "TASK"));
+      if (row.kind === "reminder") {
+        item.append(el("span", "calendar-tag", "REM"));
+        if (onEditReminder) {
+          const edit = el("button", "calendar-edit", "Edit");
+          edit.type = "button";
+          edit.addEventListener("click", () => onEditReminder(row));
+          item.append(edit);
+        }
+      }
       strip.append(item);
     }
     wrap.append(strip);
@@ -85,7 +116,24 @@ export function buildDayView({
       node.append(el("span", "day-block-notes", row.notes.trim()));
     }
 
-    if (row.kind === "feed") {
+    if (row.kind === "reminder") {
+      if (onCompleteReminder) node.prepend(reminderCheck(row, onCompleteReminder));
+      if (onEditReminder) {
+        // The whole block opens the editor, like an event's does -- a block
+        // can be twenty pixels tall and a button inside one is not a control
+        // anybody can hit. The checkbox stops propagation so ticking does
+        // not also open the form.
+        node.classList.add("day-block-editable");
+        node.tabIndex = 0;
+        node.setAttribute("role", "button");
+        node.setAttribute("aria-label", `Edit ${row.title}`);
+        const open = () => onEditReminder(row);
+        node.addEventListener("click", open);
+        node.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+        });
+      }
+    } else if (row.kind === "feed") {
       node.append(el("span", "calendar-tag", "SUB"));
       if (onRemind) {
         const bell = el("button", "calendar-remind", "Remind");
@@ -144,9 +192,8 @@ export function buildDayView({
 
   wrap.append(grid);
 
-  if (blocks.length === 0 && allDay.length === 0) {
-    wrap.append(el("p", "calendar-empty", "Nothing on this day."));
-  }
+  // No empty-state line. The hour grid is already on screen and an empty one
+  // says "nothing on this day" more plainly than the sentence did.
 
   // Bring the interesting part of the day into view once the node is in the
   // document. Opening at 07:00 when it is half past ten means the first thing
