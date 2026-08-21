@@ -310,6 +310,12 @@ let calendarUnmount = null;
 // first one's document-level Escape listener.
 let calendarOpen = false;
 
+// The live shell handle, kept so syncOverlaysWithHash can mark the open app in
+// the dock. enterShell() can run a second time after a mid-session 401 forces
+// a relogin, which replaces this rather than adding to it -- the same reason
+// cardRefreshers is keyed rather than pushed.
+let shellHandle = null;
+
 function ensureCalendarMount() {
   if (!calendarMount) {
     calendarMount = document.createElement("div");
@@ -378,10 +384,21 @@ function syncOverlaysWithHash() {
   // One decision for both overlays rather than two independently-maintained
   // ones, for the reason the original comment gives: a direct link, a dock
   // tile and an in-screen close button must all funnel through the same place.
-  if (location.hash === "#/settings") { closeCalendar(); openSettings(); return; }
-  if (location.hash === "#/calendar") { closeSettings(); openCalendar(); return; }
+  // Phase 4 hangs two more things off that same decision: the dock's active
+  // tile, and the body scroll lock (via each open/close function).
+  if (location.hash === "#/settings") {
+    closeCalendar(); openSettings();
+    if (shellHandle) shellHandle.setActiveApp("settings");
+    return;
+  }
+  if (location.hash === "#/calendar") {
+    closeSettings(); openCalendar();
+    if (shellHandle) shellHandle.setActiveApp("calendar");
+    return;
+  }
   closeSettings();
   closeCalendar();
+  if (shellHandle) shellHandle.setActiveApp(null);
 }
 
 function onNavigate(id) {
@@ -441,7 +458,7 @@ function mountShell(offline = false) {
 // is ever actually called -- push()/pull() only reach it after at least one
 // IndexedDB round trip (store.outbox()/store.meta()), which is always later
 // than the synchronous wiring below.
-function wireSync(store, shellHandle) {
+function wireSync(store, shell) {
   let handleUnauthorized = () => {};
   const guardedFetch = async (url, init) => {
     const res = await fetch(url, init);
@@ -452,7 +469,7 @@ function wireSync(store, shellHandle) {
   const sync = createSync({
     store,
     fetchImpl: guardedFetch,
-    onStatus: (status) => shellHandle.setSyncStatus(syncStatusLabel(status)),
+    onStatus: (status) => shell.setSyncStatus(syncStatusLabel(status)),
     // The fix for an empty dashboard with "Synced" written above it: on a
     // device whose IndexedDB is empty but whose server has data (a fresh
     // PWA install, a new browser, cleared site data), the cards paint from
@@ -494,7 +511,7 @@ function wireSync(store, shellHandle) {
 // starts one -- screenFor()'s "shell-offline" is the only way `offline` gets
 // here true, and that path has no server to sync against anyway.
 function enterShell(offline) {
-  const shellHandle = mountShell(offline);
+  shellHandle = mountShell(offline);
 
   // Registered once for the page's whole lifetime, not once per enterShell()
   // call -- enterShell can run again after a mid-session 401 forces a

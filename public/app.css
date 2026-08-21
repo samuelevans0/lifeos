@@ -118,22 +118,49 @@ body.app-open { overflow: hidden; }
 
 .dock {
   height: var(--dock-h);
-  border-top: 2px solid var(--ink);
+  /* Was `2px solid var(--ink)`. --ink is #d6dbd2 -- near-white on a
+     near-black app, which is the bright line the owner asked to be rid of.
+     A separator should be a separator, not a rule. */
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
 .tile {
-  width: 2.75rem; height: 2.75rem;
+  display: grid; place-items: center; gap: 0.2rem;
+  min-width: 2.75rem; min-height: 2.75rem;
+  padding: 0.3rem 0.5rem;
   border-radius: 0.5rem;
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink);
-  font-size: 1.1rem;
   cursor: pointer;
 }
 .tile:hover { border-color: var(--accent); }
+
+.tile-mark {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+.tile-label {
+  font-family: var(--mono);
+  font-size: 0.55rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* The open app, so the bar says where you are and not only where you can go. */
+.tile-active { border-color: var(--accent); }
+.tile-active .tile-mark, .tile-active .tile-label { color: var(--accent); }
 
 /* Pending tiles are dim but fully clickable. Using :disabled here would
    make them unfocusable and swallow the click silently -- which is the
@@ -143,6 +170,9 @@ body.app-open { overflow: hidden; }
 
 .dock-tiles { display: flex; gap: 0.75rem; align-items: center; justify-content: center; }
 
+/* Only ever visible right after tapping an unbuilt tile. It no longer has to
+   name the tile you tapped -- every tile carries its own label now -- so it
+   also no longer reserves height for a string that is usually absent. */
 .dock-caption {
   font-family: var(--mono);
   font-size: 0.62rem;
@@ -150,17 +180,60 @@ body.app-open { overflow: hidden; }
   letter-spacing: 0.12em;
   color: var(--dim);
   text-align: center;
-  min-height: 0.9rem;
   margin-top: 0.3rem;
 }
+.dock-caption[hidden] { display: none; }
 
 @media (max-width: 860px) {
-  /* Mobile: one column, the page scrolls, the dock stays pinned. */
+  /* Mobile: one column, the page scrolls, the dock is pinned to the viewport. */
   #root { height: auto; min-height: 100dvh; }
-  .grid { grid-template-columns: 1fr; }
-  .card { min-height: 60vh; }
+  .grid {
+    grid-template-columns: 1fr;
+    /* The dock is `fixed` on mobile now, so the last card needs somewhere to
+       end that isn't underneath it. */
+    padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom) + 0.75rem);
+  }
+
+  /* Calendar first: what is on today is the thing worth seeing without
+     scrolling for it. `order` rather than reordering CARDS in client/main.js,
+     because the desktop three-column layout wants the original order and
+     renderShell already stamps data-card on every section. */
+  .card[data-card="calendar"] { order: -1; }
+
+  /* NO min-height. Cards size to their content -- a card holding two rows is
+     two rows tall. The rule that used to live here (`min-height: 60vh`) padded
+     every card to 60% of the viewport whether it had twelve rows or two, and
+     was the entire cause of the dead space under the Calendar's list. */
   .card-body { overflow-y: visible; }
-  .dock { position: sticky; bottom: 0; background: var(--bg); }
+
+  /* A real tab bar: pinned to the viewport, full width, five equal columns,
+     44px targets, and the home-indicator inset respected.
+
+     `fixed` rather than `sticky`. #root is `height: auto` on mobile, and a
+     sticky element inside an auto-height grid row pins to THAT ROW rather than
+     to the viewport -- so the old rule let the bar scroll away with the page,
+     which is most of why it read as broken. */
+  .dock {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    height: auto;
+    padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
+  }
+  .dock-tiles {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.25rem;
+    width: 100%;
+  }
+  .tile {
+    width: 100%;
+    min-height: 2.9rem;
+    border: none;
+    background: transparent;
+    padding: 0.4rem 0.2rem;
+  }
+  .tile:hover { border-color: transparent; }
+  .tile-active { background: var(--panel); border-color: transparent; }
+  .tile-label { font-size: 0.5rem; }
 }
 
 /* Login / first-run setup gate. Extends the same panel/mono-label language

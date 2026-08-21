@@ -76,24 +76,38 @@ export function renderShell({
   const tiles = document.createElement("div");
   tiles.className = "dock-tiles";
 
-  // Names what an unbuilt tile will be and which phase builds it. Four of
-  // the five tiles rendered `disabled` and did nothing when clicked, which
-  // the owner correctly read as broken rather than pending -- a disabled
-  // control that never says why is indistinguishable from one that is
-  // failing.
+  // Says which phase builds an unbuilt tile, and only while that tile is the
+  // last thing tapped. Phase 4 moved every tile's NAME onto the tile itself
+  // (.tile-label below), so this line no longer has to carry it -- it used to
+  // reserve 0.9rem of height on every screen to say nothing most of the time.
   const caption = document.createElement("p");
   caption.className = "dock-caption";
+  caption.hidden = true;
 
   for (const tile of dock) {
     const button = document.createElement("button");
     button.className = "tile";
     button.type = "button";
     button.dataset.app = tile.id;
-    button.textContent = tile.icon;
+
+    // Two-letter mono mark plus a permanent label. The mark alone is what the
+    // owner read as a bad app bar: tracked uppercase mono IS this app's
+    // language (every card header uses it), but five unlabelled pairs of
+    // letters is a puzzle, not a tab bar.
+    const mark = document.createElement("span");
+    mark.className = "tile-mark";
+    mark.textContent = tile.icon;
+
+    const label = document.createElement("span");
+    label.className = "tile-label";
+    label.textContent = tile.label;
+
+    button.append(mark, label);
 
     if (tile.enabled) {
       button.setAttribute("aria-label", tile.label);
       button.addEventListener("click", () => {
+        caption.hidden = true;
         caption.textContent = "";
         onNavigate(tile.id);
       });
@@ -106,6 +120,7 @@ export function renderShell({
       button.setAttribute("aria-label", `${tile.label}, not built yet, Phase ${tile.phase}`);
       button.addEventListener("click", () => {
         caption.textContent = `${tile.label} — Phase ${tile.phase}`;
+        caption.hidden = false;
       });
     }
 
@@ -123,6 +138,19 @@ export function renderShell({
     // never starts sync) -- there is no element here to update.
     setSyncStatus(text) {
       if (syncNotice) syncNotice.textContent = text;
+    },
+
+    // Marks which app is open, so the bar says where you are rather than only
+    // where you can go. Called from client/main.js's syncOverlaysWithHash,
+    // which is already the single place that decides that -- passing null
+    // when neither overlay is up.
+    setActiveApp(id) {
+      for (const button of tiles.querySelectorAll(".tile")) {
+        const on = button.dataset.app === id;
+        button.classList.toggle("tile-active", on);
+        if (on) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
     },
   };
 }
