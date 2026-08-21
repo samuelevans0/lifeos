@@ -299,8 +299,16 @@ try {
   // ---- the dashboard card -------------------------------------------------
   await page.click(".calendar-close");
   await page.waitForSelector('[data-card="calendar"]', { timeout: 5000 });
+  // Wait for the card to reflect the EDIT, not merely for it to have rows.
+  // The card already has stale rows at this point, so waiting on "any row"
+  // resolves instantly and reads the list before closeCalendar's refresh has
+  // landed -- which produced a false failure on one run and a pass on the
+  // next. A harness that can report a false failure will eventually report a
+  // false pass. If the refresh never happens this still fails, on the
+  // assertion below rather than on the wait.
   await page.waitForFunction(
-    () => document.querySelectorAll('[data-card="calendar"] .calendar-card-row').length > 0,
+    () => [...document.querySelectorAll('[data-card="calendar"] .calendar-card-title')]
+      .some((n) => n.textContent === "renamed-event"),
     { timeout: 8000 },
   ).catch(() => {});
   const cardTitles = await page.$$eval(
