@@ -1889,3 +1889,202 @@ body.dnd-active {
   min-width: 0;
   max-width: 100%;
 }
+
+/* --- Phase 4, second pass: the calendar as a real app ------------------- */
+
+/* The panel is a window; the floating button and the form sheet hang off it
+   rather than off the scrolling body. */
+.calendar-panel { position: relative; }
+
+/* Wide enough for six day columns. Only applied when the week view is
+   actually available -- calendar.js adds the class, because the view is
+   chosen in JS and the panel has to agree with it. */
+.calendar-panel-wide { width: min(92vw, 84rem); }
+
+/* The one way to add an event, in every view. Bottom right, over everything,
+   never scrolling away -- the Google Calendar placement, and the fix for
+   having to scroll past a whole day of timeline to reach a "+". */
+.calendar-add {
+  position: absolute;
+  right: 1.1rem;
+  bottom: 1.1rem;
+  z-index: 3;
+  width: 3.25rem; height: 3.25rem;
+  border-radius: 1rem;
+  border: none;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.45);
+}
+.calendar-add:hover { filter: brightness(1.08); }
+.calendar-add:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* The event form, as a sheet over the panel. Every option on screen at once. */
+.calendar-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(4, 6, 5, 0.6);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border-radius: inherit;
+}
+.calendar-sheet-panel {
+  width: min(30rem, 100%);
+  max-height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.5);
+}
+.calendar-sheet-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+.calendar-sheet-title {
+  font-family: var(--sans); font-weight: 700; font-size: 1rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.calendar-sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 0.9rem 1rem 1.1rem;
+}
+
+/* --- the week view ------------------------------------------------------ */
+
+.week-view {
+  --gutter: 3.25rem;
+  --minute: 0.9px;
+  /* Deliberately NOT a grid. position: sticky inside a GRID ITEM is confined
+     to its grid area, and the header row is auto-height -- exactly its own
+     height -- so it had nowhere to travel and simply scrolled away with the
+     clock. As a block container the header stays put against the scroller,
+     which is the whole point of putting all-day items at the top. */
+  display: block;
+  min-width: 0;
+}
+
+/* Pinned. All-day items belong at the top and have to STAY there while the
+   clock scrolls -- and they have to stay aligned with their own column, which
+   is why they live in this grid rather than in an element beside it. */
+.week-head {
+  position: sticky;
+  /* NEGATIVE, matching .calendar-body's top padding. A sticky element sticks
+     to the scrollport's PADDING edge, so top: 0 left a 14px gap above the
+     header through which timed blocks scrolled, visible as a sliver of an
+     event floating over the day names. Pulling it up by the padding and
+     adding the same padding back inside keeps the spacing and closes the gap. */
+  top: -0.85rem;
+  padding-top: 0.85rem;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
+  gap: 0 0.25rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.35rem;
+}
+
+.week-head-cell { min-width: 0; display: grid; gap: 0.25rem; align-content: start; }
+
+.week-head-day {
+  display: grid; justify-items: center; gap: 0.1rem;
+  background: transparent; border: none; cursor: pointer;
+  padding: 0.35rem 0.2rem;
+  border-radius: 0.35rem;
+}
+.week-head-day:hover { background: var(--bg); }
+.week-head-name {
+  font-family: var(--mono); font-size: 0.58rem;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--dim);
+}
+.week-head-num {
+  font-family: var(--sans); font-weight: 700; font-size: 1.05rem;
+  line-height: 1;
+}
+/* Today reads as today at a glance, the way it does on a phone calendar. */
+.week-head-today .week-head-num {
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 50%;
+  width: 1.7rem; height: 1.7rem;
+  display: grid; place-items: center;
+}
+.week-head-today .week-head-name { color: var(--accent); }
+
+.week-allday { list-style: none; display: grid; gap: 0.15rem; padding: 0 0.15rem; }
+.week-allday-row {
+  font-size: 0.66rem;
+  line-height: 1.25;
+  padding: 0.15rem 0.3rem;
+  border-radius: 0.2rem;
+  background: var(--bg);
+  border-left: 2px solid var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.week-allday-row-feed { border-left-color: var(--warn); }
+.week-allday-row-task { border-left-color: var(--ok); }
+.week-allday-row-event { border-left-color: var(--accent); }
+
+.week-body {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
+  gap: 0 0.25rem;
+  height: calc(var(--span) * var(--minute, 0.9px));
+  position: relative;
+}
+
+.week-gutter { position: relative; }
+.week-hour-label {
+  position: absolute;
+  right: 0.4rem;
+  top: calc(var(--top) * var(--minute, 0.9px) - 0.5em);
+  font-family: var(--mono); font-size: 0.58rem;
+  color: var(--dim);
+}
+.week-gutter-cell { min-width: 0; }
+
+.week-col { position: relative; min-width: 0; }
+.week-col-today { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.week-hour {
+  position: absolute; left: 0; right: 0;
+  top: calc(var(--top) * var(--minute, 0.9px));
+  border-top: 1px solid var(--line);
+}
+/* The blocks reuse .day-block wholesale -- one definition of what an event
+   looks like, whichever view you are in. */
+.week-col .day-block { font-size: 0.72rem; padding: 0.2rem 0.3rem; }
+.week-col .day-block-time { font-size: 0.54rem; }
+.week-col .day-block-title { font-size: 0.72rem; }
+
+/* --- the day view's all-day strip is pinned too ------------------------- */
+.day-allday {
+  position: sticky;
+  /* Same reason as .week-head above. */
+  top: -0.85rem;
+  padding-top: 0.85rem;
+  z-index: 2;
+  background: var(--panel);
+  padding-bottom: 0.35rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Room for the floating button at the end of a scroll, so the last event of
+   the day is never sitting underneath it. */
+.calendar-body { padding-bottom: 5rem; }

@@ -15,6 +15,8 @@ import { createFeedReminderModel } from "../core/feed-reminders.js";
 import { buildReminderPicker } from "./reminder-picker.js";
 import { buildEventForm } from "./event-form.js";
 import { buildDayView } from "./day-view.js";
+import { buildWeekView } from "./week-view.js";
+import { WEEK_DAYS } from "../core/day-timeline.js";
 import { currentToday } from "./task-form.js";
 import { addDays, weekdayOf, compare } from "../core/civil.js";
 import { makeOverallVerdict } from "../core/streak.js";
@@ -117,12 +119,16 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   let editing = null;
   let adding = false;
 
-  // Day is what opens. The owner asked for a today view and said it should be
-  // the default: he opens this to ask what is left today far more often than
-  // to look at a month. Month is one tap away, and the choice survives every
-  // render for the life of the overlay, so paging through months is not
-  // interrupted by a re-render dropping back to Day.
-  let view = "day";
+  // What opens depends on the screen, because the right answer genuinely
+  // differs. On a phone: Day -- he opens this to ask what is left today. On a
+  // desktop: Week -- a single day in a narrow column left most of a 1900px
+  // screen empty, which is what he drew arrows at.
+  //
+  // Measured once, at mount. Resizing a desktop window narrow should not
+  // silently throw away the view you were looking at.
+  const WIDE = typeof window !== "undefined"
+    && window.matchMedia("(min-width: 861px)").matches;
+  let view = WIDE ? "week" : "day";
 
   let events = [];
   let tasks = [];
@@ -140,6 +146,10 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   const overlay = el("div", "calendar-overlay");
   const panel = el("section", "calendar-panel");
+  // The week view needs room; the other two do not want it. One class rather
+  // than a media query, because the view is chosen in JS and the panel has to
+  // agree with it.
+  if (WIDE) panel.classList.add("calendar-panel-wide");
   // Two rows, created once and refilled by render(). The header must stay put
   // while the body scrolls -- a month you have to scroll back up to page is
   // the difference between a window and a document.
@@ -182,12 +192,22 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     feedReminderMap = map;
   }
 
-  // The arrows mean what the current view means: a day in Day, a month in
-  // Month. In Day they also drag the month grid along, so switching back to
-  // Month lands on the month you were actually looking at.
+  // The heading says what you are looking at, in the words a person uses.
+  function titleFor() {
+    if (view === "month") return `${MONTHS[month - 1]} ${year}`;
+    if (view === "day") return agendaHeading(selected, today);
+    const last = addDays(selected, WEEK_DAYS - 1);
+    const from = `${Number(selected.slice(8, 10))} ${MONTHS[Number(selected.slice(5, 7)) - 1]}`;
+    const to = `${Number(last.slice(8, 10))} ${MONTHS[Number(last.slice(5, 7)) - 1]}`;
+    return selected === today ? `This week · ${from} – ${to}` : `${from} – ${to}`;
+  }
+
+  // The arrows mean what the current view means: a day in Day, a week in
+  // Week, a month in Month. The first two also drag the month grid along, so
+  // switching to Month lands on the month you were actually looking at.
   function step(delta) {
-    if (view === "day") {
-      selected = addDays(selected, delta);
+    if (view === "day" || view === "week") {
+      selected = addDays(selected, view === "week" ? delta * WEEK_DAYS : delta);
       year = Number(selected.slice(0, 4));
       month = Number(selected.slice(5, 7));
       adding = false;
@@ -203,13 +223,15 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   function buildHeader() {
     const header = el("header", "calendar-header");
-    header.append(el(
-      "h2", "calendar-title",
-      view === "day" ? agendaHeading(selected, today) : `${MONTHS[month - 1]} ${year}`,
-    ));
+    header.append(el("h2", "calendar-title", titleFor()));
 
     const views = el("div", "calendar-views");
-    for (const [id, label] of [["day", "Day"], ["month", "Month"]]) {
+    // Week is offered only where it fits. Six columns on a 390px screen is
+    // sixty pixels a day, which is not a calendar.
+    const viewOptions = WIDE
+      ? [["day", "Day"], ["week", "Week"], ["month", "Month"]]
+      : [["day", "Day"], ["month", "Month"]];
+    for (const [id, label] of viewOptions) {
       const button = el("button", "calendar-view", label);
       button.type = "button";
       button.dataset.view = id;
@@ -257,21 +279,7 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     done.type = "button";
     done.addEventListener("click", close);
 
-    // Adding lives in the header, not only under the agenda. In Day view the
-    // agenda sits below a full timeline, so the + was a long scroll away from
-    // the thing you were looking at when you decided to use it.
-    const add = el("button", "calendar-step calendar-add-top", "+");
-    add.type = "button";
-    add.setAttribute("aria-label", `Add an event on ${selected}`);
-    add.addEventListener("click", () => {
-      adding = true;
-      editing = null;
-      render();
-      const field = body.querySelector(".event-form .event-input");
-      if (field) field.scrollIntoView({ block: "center" });
-    });
-
-    nav.append(prev, todayBtn, next, add, done);
+    nav.append(prev, todayBtn, next, done);
     header.append(nav);
     return header;
   }
@@ -426,48 +434,86 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     return item;
   }
 
+  // MONTH VIEW ONLY since Phase 4's second pass. The Day view has no list
+  // under it any more: the timeline IS the day, and a second copy of the same
+  // information below it was something to scroll past to reach the add
+  // button. In Month the grid only shows dots, so the list still earns its
+  // place -- you need somewhere to read the day you just clicked.
   function buildAgenda(index) {
     const agenda = el("div", "calendar-agenda");
 
     const head = el("div", "calendar-agenda-head");
     head.append(el("h3", "calendar-agenda-title", agendaHeading(selected, today)));
-
-    const add = el("button", "calendar-add", "+");
-    add.type = "button";
-    add.setAttribute("aria-label", `Add an event on ${selected}`);
-    add.addEventListener("click", () => { adding = true; editing = null; render(); });
-    head.append(add);
     agenda.append(head);
 
-    if (adding || editing) {
-      const existing = editing ? events.find((e) => e.id === editing) : null;
-      const { form, titleInput } = buildEventForm({
-        initial: existing || { date: selected },
-        submitLabel: editing ? "Save" : "Add",
-        onCancel: () => { adding = false; editing = null; render(); },
-        onDone: async (body) => {
-          if (editing) await eventsModel.update(editing, body);
-          else await eventsModel.add(body);
-          adding = false;
-          editing = null;
-          await loadLocal();
-          render();
-        },
-      });
-      agenda.append(form);
-      titleInput.focus();
-    }
-
     const rows = index.get(selected) || [];
-    if (!rows.length && !adding && !editing) {
-      agenda.append(el("p", "calendar-empty", "Nothing on this day."));
-    }
+    if (!rows.length) agenda.append(el("p", "calendar-empty", "Nothing on this day."));
 
     const list = el("ul", "calendar-rows");
     for (const row of rows) list.append(buildRow(row));
     agenda.append(list);
-
     return agenda;
+  }
+
+  // The one way to add an event, in every view. Floating bottom-right over
+  // the panel rather than inline in a list -- reachable without scrolling
+  // past a whole day of timeline to find it.
+  //
+  // Keeps the class name .calendar-add: it is still the add button, and the
+  // verification harness drives it by that name.
+  function buildAddButton() {
+    const add = el("button", "calendar-add", "+");
+    add.type = "button";
+    add.setAttribute("aria-label", `Add an event on ${selected}`);
+    add.addEventListener("click", () => { adding = true; editing = null; render(); });
+    return add;
+  }
+
+  // The event form as a sheet over the panel rather than a block shoved into
+  // a list: every option on screen at once, and no scrolling to reach it.
+  function buildSheet() {
+    const existing = editing ? events.find((e) => e.id === editing) : null;
+    const close = () => { adding = false; editing = null; render(); };
+
+    const sheet = el("div", "calendar-sheet");
+    // Identity check, never `contains` -- a drag that starts inside the form
+    // and releases outside it must not discard what you were typing. Same
+    // convention as the app overlay itself.
+    sheet.addEventListener("click", (e) => { if (e.target === sheet) close(); });
+
+    const sheetPanel = el("div", "calendar-sheet-panel");
+    const sheetHead = el("div", "calendar-sheet-head");
+    sheetHead.append(el(
+      "h3", "calendar-sheet-title",
+      editing ? "Edit event" : `New event · ${agendaHeading(selected, today)}`,
+    ));
+    const sheetClose = el("button", "calendar-close", "Close");
+    sheetClose.type = "button";
+    sheetClose.addEventListener("click", close);
+    sheetHead.append(sheetClose);
+    sheetPanel.append(sheetHead);
+
+    const { form, titleInput } = buildEventForm({
+      initial: existing || { date: selected },
+      submitLabel: editing ? "Save" : "Add",
+      onCancel: close,
+      onDone: async (body) => {
+        if (editing) await eventsModel.update(editing, body);
+        else await eventsModel.add(body);
+        adding = false;
+        editing = null;
+        await loadLocal();
+        render();
+      },
+    });
+
+    const scroller = el("div", "calendar-sheet-body");
+    scroller.append(form);
+    sheetPanel.append(scroller);
+    sheet.append(sheetPanel);
+    // After the caller appends it, so the caret lands somewhere that exists.
+    queueMicrotask(() => titleInput.focus());
+    return sheet;
   }
 
   function render() {
@@ -479,6 +525,13 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
       tasks,
       feedEvents: feed ? feed.events : [],
     });
+
+    // The panel owns the floating button and the sheet directly, so neither
+    // scrolls with the body. render() is the only thing that paints; leaving
+    // stragglers behind would stack a second + on every repaint.
+    for (const node of panel.querySelectorAll(".calendar-add, .calendar-sheet")) {
+      node.remove();
+    }
 
     head.textContent = "";
     head.append(buildHeader());
@@ -502,10 +555,24 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
           render();
         },
       }));
+    } else if (view === "week") {
+      body.append(buildWeekView({
+        days: Array.from({ length: WEEK_DAYS }, (_, i) => {
+          const date = addDays(selected, i);
+          return { date, rows: index.get(date) || [] };
+        }),
+        today,
+        nowMinutes: minutesNow(),
+        onEdit: (row) => { editing = row.id; adding = false; render(); },
+        onPickDay: (date) => { selected = date; view = "day"; render(); },
+      }));
     } else {
       body.append(buildGrid(weeks, index));
+      body.append(buildAgenda(index));
     }
-    body.append(buildAgenda(index));
+
+    panel.append(buildAddButton());
+    if (adding || editing) panel.append(buildSheet());
   }
 
   // Paint from local data and the cache immediately -- this is a local-first

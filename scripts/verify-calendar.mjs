@@ -165,31 +165,42 @@ const heading = (page) =>
 // Phase 4 made Day the view the app OPENS on, so the month grid is no longer
 // present at mount. Waiting for .calendar-grid here would hang forever, which
 // is exactly what it did the first time this ran after Task 6.
+// IDEMPOTENT, and it has to be. A reload with "#/calendar" still in the URL
+// re-opens the app on boot (that is the direct-link path working), and the
+// overlay is position:fixed inset:0 -- so clicking the tile's coordinates
+// would land on the SCRIM, which since Phase 4 closes the app.
+//
+// Deliberately does NOT wait for a particular view. Which one opens depends
+// on the screen: Week on a desktop, Day on a phone. Every check below says
+// which view it needs.
 async function openCalendar(page) {
-  // IDEMPOTENT, and it has to be. A reload with "#/calendar" still in the URL
-  // re-opens the app on boot (that is the direct-link path working), and the
-  // overlay is position:fixed inset:0 -- so clicking the tile's coordinates
-  // would land on the SCRIM, which since Phase 4 closes the app. The harness
-  // would then sit waiting for a view its own click had just dismissed.
   const already = await page.$(".calendar-panel");
   if (!already) await page.click('.tile[data-app="calendar"]');
-  await page.waitForSelector(".day-view", { timeout: 10000 });
-  // The overlay paints from cache, then repaints once the feed load resolves.
+  await page.waitForSelector(".calendar-panel", { timeout: 10000 });
   await page.waitForFunction(
-    () => document.querySelectorAll(".calendar-row").length > 0,
+    () => document.querySelector(".week-view, .day-view, .calendar-grid") !== null,
     { timeout: 10000 },
   );
 }
 
-// Month is a tap away, and several checks below are about the grid.
-async function showMonth(page) {
-  await page.click('.calendar-view[data-view="month"]');
-  await page.waitForSelector(".calendar-grid", { timeout: 10000 });
+async function showView(page, id, selector) {
+  await page.click(`.calendar-view[data-view="${id}"]`);
+  await page.waitForSelector(selector, { timeout: 10000 });
 }
 
-async function showDay(page) {
-  await page.click('.calendar-view[data-view="day"]');
-  await page.waitForSelector(".day-view", { timeout: 10000 });
+const showMonth = (page) => showView(page, "month", ".calendar-grid");
+const showDay = (page) => showView(page, "day", ".day-view");
+const showWeek = (page) => showView(page, "week", ".week-view");
+
+// The agenda list lives ONLY in Month view now. Anything reading
+// .calendar-row has to get there first.
+async function openAgenda(page) {
+  await openCalendar(page);
+  await showMonth(page);
+  await page.waitForFunction(
+    () => document.querySelectorAll(".calendar-row").length > 0,
+    { timeout: 10000 },
+  );
 }
 
 const cookie = await auth();
@@ -211,10 +222,28 @@ try {
   check("the calendar tile opens the calendar",
     await page.$(".calendar-panel") !== null);
 
-  // ---- Day is what opens, per the owner's explicit choice --------------
-  check("the calendar opens on the Day view, not the month grid",
-    await page.$(".day-view") !== null && await page.$(".calendar-grid") === null,
+  // ---- what opens depends on the screen --------------------------------
+  // A desktop opens on Week: a single day in a narrow column left most of a
+  // wide screen empty, which is what the owner drew arrows at.
+  check("a desktop opens the calendar on the Week view",
+    await page.$(".week-view") !== null && await page.$(".calendar-grid") === null,
     await page.$eval(".calendar-view-on", (n) => n.textContent));
+
+  const weekCols = await page.$$eval(".week-col", (n) => n.length);
+  const weekToday = await page.$$eval(".week-col-today", (n) => n.length);
+  check("the week shows six days with today marked exactly once",
+    weekCols === 6 && weekToday === 1, `${weekCols} columns, ${weekToday} marked today`);
+
+  // Every column shares one clock, which is the whole point of the view.
+  const hourRows = await page.$$eval(".week-col", (cols) => cols.map((c) =>
+    [...c.querySelectorAll(".week-hour")].map((h) => Math.round(h.getBoundingClientRect().top))));
+  check("every day column lines its hours up with the others",
+    hourRows.length > 1 && hourRows.every((r) => JSON.stringify(r) === JSON.stringify(hourRows[0])),
+    `${hourRows[0]?.length} hour lines per column`);
+
+  await showDay(page);
+  check("Day is one tap away and shows no agenda list beneath it",
+    await page.$(".day-view") !== null && await page.$(".calendar-agenda") === null);
 
   // ---- the timeline draws overlapping events side by side --------------
   // Measures the real layout, not the class names: the seeded 09:00-10:00
@@ -324,7 +353,7 @@ try {
   // ---- and it persists ----------------------------------------------------
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForSelector('.tile[data-app="calendar"]');
-  await openCalendar(page);
+  await openAgenda(page);
   const afterReload = await rowTitles(page);
   check("the new event survives a reload",
     afterReload.includes("typed-into-calendar"), afterReload.join() || "(none)");
@@ -380,8 +409,13 @@ try {
   const cardTitles = await page.$$eval(
     '[data-card="calendar"] .calendar-card-title', (n) => n.map((e) => e.textContent),
   );
-  check("the dashboard Calendar card lists what is coming up",
-    cardTitles.includes("renamed-event") && cardTitles.includes("pay-rent"),
+  // TODAY AND TOMORROW ONLY, at the owner's request. A card listing the next
+  // seven days is a second calendar; what he wants from a glance at the
+  // dashboard is what is left today and what is coming tomorrow. `pay-rent` is
+  // due in two days and must therefore NOT be here -- asserting its absence is
+  // the half of this check that can actually fail if the window creeps back.
+  check("the dashboard Calendar card shows today and tomorrow, and nothing further",
+    cardTitles.includes("renamed-event") && !cardTitles.includes("pay-rent"),
     cardTitles.join() || "(none)");
 
   // ---- the phone ----------------------------------------------------------
@@ -463,6 +497,25 @@ try {
 
   await phone.tap('.tile[data-app="calendar"]');
   await phone.waitForSelector(".day-view", { timeout: 10000 });
+  check("MOBILE: a phone opens the calendar on the Day view",
+    await phone.$(".week-view") === null);
+  check("MOBILE: Week is not offered on a phone -- six columns would be 60px each",
+    await phone.$('.calendar-view[data-view="week"]') === null);
+  // The add button floats over the panel rather than sitting under a whole
+  // day of timeline. Measured against the panel, not just "it exists".
+  const fab = await phone.$eval(".calendar-add", (n) => {
+    const r = n.getBoundingClientRect();
+    return { bottom: Math.round(r.bottom), right: Math.round(r.right), pos: getComputedStyle(n).position };
+  });
+  const panelBox = await phone.$eval(".calendar-panel", (n) => {
+    const r = n.getBoundingClientRect();
+    return { bottom: Math.round(r.bottom), right: Math.round(r.right) };
+  });
+  check("MOBILE: the add button floats in the bottom-right of the panel",
+    fab.pos === "absolute"
+      && panelBox.bottom - fab.bottom < 40
+      && panelBox.right - fab.right < 40,
+    JSON.stringify(fab));
 
   // ---- the page behind an open app must not scroll ------------------------
   const lockedScroll = await phone.evaluate(() => {
@@ -500,6 +553,9 @@ try {
   await phone.tap(".calendar-title");
   const stillOpenAfterInside = await phone.$(".calendar-panel") !== null;
   await phone.tap(".calendar-add");
+  await phone.waitForSelector(".calendar-sheet", { timeout: 5000 });
+  check("MOBILE: + opens the form as a sheet with every option on screen",
+    await phone.$(".calendar-sheet .event-form") !== null);
   await phone.waitForSelector(".event-form", { timeout: 5000 });
   await phone.type(".event-form .event-input", "typed-on-phone");
   await phone.tap(".event-submit");

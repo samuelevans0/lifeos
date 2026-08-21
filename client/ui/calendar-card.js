@@ -11,7 +11,11 @@ import { createEventsModel } from "../core/events-model.js";
 import { createFeedClient } from "../core/feed.js";
 import { currentToday } from "./task-form.js";
 
-const DAYS_AHEAD = 7;
+// Today and tomorrow, and nothing else. The owner's call: a dashboard card
+// listing the next seven days is a second calendar, and what he wants from a
+// glance at the dashboard is what is left today and what is coming tomorrow.
+// Everything further out is what the Calendar app is for.
+const DAYS_AHEAD = 1;
 const ROW_LIMIT = 12;
 
 export function upcomingRows(index, { today, days = DAYS_AHEAD, limit = ROW_LIMIT }) {

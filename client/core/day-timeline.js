@@ -129,3 +129,36 @@ export function layoutDay(rows = [], { minRange = DEFAULT_RANGE } = {}) {
 
   return { blocks: assignColumns(blocks), allDay, range };
 }
+
+// How many days the desktop week view shows: today plus the next five.
+// "Today on the left, the next 4-6 days to the right" -- six columns is the
+// most that stays readable at 1280px once the hour gutter is taken out.
+export const WEEK_DAYS = 6;
+
+// The week view is N days sharing ONE clock. Laying each day out
+// independently would give every column its own range, so 09:00 in Monday's
+// column would not line up with 09:00 in Tuesday's -- which is the entire
+// point of putting them side by side.
+//
+// So: lay out every day once to discover what the week needs, take the union,
+// then lay them out again against that shared range. Two passes rather than a
+// separate range-computing function, because "what range does this day need"
+// is knowledge layoutDay already has and must not be reimplemented.
+export function layoutWeek(days = [], { minRange = DEFAULT_RANGE } = {}) {
+  const first = days.map(({ date, rows }) => ({ date, ...layoutDay(rows, { minRange }) }));
+
+  const range = first.reduce(
+    (acc, day) => ({
+      startMinutes: Math.min(acc.startMinutes, day.range.startMinutes),
+      endMinutes: Math.max(acc.endMinutes, day.range.endMinutes),
+    }),
+    { ...minRange },
+  );
+
+  const columns = days.map(({ date, rows }) => ({
+    date,
+    ...layoutDay(rows, { minRange: range }),
+  }));
+
+  return { columns, range };
+}

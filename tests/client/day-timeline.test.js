@@ -3,7 +3,9 @@
 // genuinely fiddly computation in the view, and it is not something a
 // screenshot can tell you is subtly wrong.
 import { describe, it, expect } from "vitest";
-import { layoutDay, MIN_BLOCK_MINUTES, DEFAULT_RANGE } from "../../client/core/day-timeline.js";
+import {
+  layoutDay, layoutWeek, MIN_BLOCK_MINUTES, DEFAULT_RANGE, WEEK_DAYS,
+} from "../../client/core/day-timeline.js";
 
 const timed = (title, start, end) => ({
   kind: "event", id: title, title, allDay: false, start, end, location: "",
@@ -107,5 +109,78 @@ describe("layoutDay", () => {
       timed("Apple", "09:00", "10:00"),
     ]);
     expect(blocks.map((b) => b.row.title)).toEqual(["Apple", "Zebra"]);
+  });
+});
+
+// The week view is N days sharing ONE clock. If each column computed its own
+// range, 09:00 in Monday's column would sit at a different height from 09:00
+// in Tuesday's -- which defeats the entire point of putting them side by side.
+describe("layoutWeek", () => {
+  const timed = (title, start, end) => ({
+    kind: "event", id: title, title, allDay: false, start, end, location: "",
+  });
+
+  it("gives every column the same range", () => {
+    const { columns, range } = layoutWeek([
+      { date: "2026-08-21", rows: [timed("Early", "05:00", "06:00")] },
+      { date: "2026-08-22", rows: [timed("Late", "23:00", "23:45")] },
+      { date: "2026-08-23", rows: [] },
+    ]);
+    expect(columns).toHaveLength(3);
+    for (const col of columns) expect(col.range).toEqual(range);
+  });
+
+  it("widens the shared range to fit the earliest and latest across the week", () => {
+    const { range } = layoutWeek([
+      { date: "2026-08-21", rows: [timed("Early", "05:00", "06:00")] },
+      { date: "2026-08-22", rows: [timed("Late", "23:00", "23:45")] },
+    ]);
+    expect(range.startMinutes).toBeLessThanOrEqual(4 * 60);
+    expect(range.endMinutes).toBe(24 * 60);
+  });
+
+  it("positions the same clock time identically in every column", () => {
+    // The invariant the whole view rests on.
+    const { columns } = layoutWeek([
+      { date: "2026-08-21", rows: [timed("A", "09:00", "10:00")] },
+      { date: "2026-08-22", rows: [timed("B", "09:00", "10:00"), timed("C", "20:00", "21:00")] },
+    ]);
+    expect(columns[0].blocks[0].topMinutes).toBe(columns[1].blocks[0].topMinutes);
+  });
+
+  it("keeps each day's all-day rows with that day", () => {
+    const holiday = { kind: "event", id: "h", title: "Holiday", allDay: true, start: null, end: null };
+    const { columns } = layoutWeek([
+      { date: "2026-08-21", rows: [holiday] },
+      { date: "2026-08-22", rows: [] },
+    ]);
+    expect(columns[0].allDay.map((r) => r.title)).toEqual(["Holiday"]);
+    expect(columns[1].allDay).toEqual([]);
+  });
+
+  it("still splits overlaps WITHIN a column, not across the week", () => {
+    const { columns } = layoutWeek([
+      { date: "2026-08-21", rows: [timed("A", "09:00", "10:00"), timed("B", "09:30", "10:30")] },
+      { date: "2026-08-22", rows: [timed("C", "09:00", "10:00")] },
+    ]);
+    expect(columns[0].blocks.every((b) => b.columns === 2)).toBe(true);
+    expect(columns[1].blocks.every((b) => b.columns === 1)).toBe(true);
+  });
+
+  it("falls back to the default window for an empty week", () => {
+    const { range, columns } = layoutWeek([
+      { date: "2026-08-21", rows: [] },
+      { date: "2026-08-22", rows: [] },
+    ]);
+    expect(range).toEqual({ startMinutes: 420, endMinutes: 1320 });
+    expect(columns.every((c) => c.blocks.length === 0)).toBe(true);
+  });
+
+  it("handles no days at all rather than throwing", () => {
+    expect(layoutWeek([])).toEqual({ columns: [], range: { startMinutes: 420, endMinutes: 1320 } });
+  });
+
+  it("shows six days -- today plus five", () => {
+    expect(WEEK_DAYS).toBe(6);
   });
 });

@@ -1,7 +1,12 @@
-export function greetingFor(hour) {
-  if (hour < 12) return "GM";
-  if (hour < 17) return "GA";
-  if (hour < 21) return "GE";
+// Three greetings, on the owner's own boundaries. Takes MINUTES past
+// midnight, not an hour: one of the edges is 19:30, and an hour number cannot
+// express it.
+//
+// The day starts at 03:00 rather than at midnight, so the small hours read as
+// the tail of the night before -- which is what they are if you are still up.
+export function greetingFor(minutes) {
+  if (minutes >= 3 * 60 && minutes < 11 * 60) return "GM";
+  if (minutes >= 11 * 60 && minutes < 19 * 60 + 30) return "Hello";
   return "GN";
 }
 
@@ -19,7 +24,7 @@ export function renderShell({
 
   const header = document.createElement("header");
   header.className = "greeting";
-  header.textContent = `${greetingFor(now.getHours())}, ${name}`;
+  header.textContent = `${greetingFor(now.getHours() * 60 + now.getMinutes())}, ${name}`;
 
   // A quiet indicator, not a gate: `#root`'s grid-template-rows is exactly
   // `auto 1fr auto` for exactly three direct children (header/grid/dock),
