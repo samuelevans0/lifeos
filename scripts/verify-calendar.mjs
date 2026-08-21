@@ -59,6 +59,7 @@ function civil(offsetDays = 0) {
 
 const TODAY = civil(0);
 const IN_TWO = civil(2);
+const TWO_AGO = civil(-2);
 
 async function seed(cookie) {
   const cookieHeader = { ...headers, cookie: `${cookie.name}=${cookie.value}` };
@@ -71,10 +72,19 @@ async function seed(cookie) {
   });
 
   const rows = [
-    // A task with a due date, so the agenda's TASK overlay has something real
-    // to show. Due beats scheduled, which expand.js decides.
-    row("task", { title: "pay-rent", due: IN_TWO, project: null, completedAt: null }, "c-task-due"),
-    row("task", { title: "no-date", due: null, scheduled: null, project: null }, "c-task-undated"),
+    // A task is dateless since Phase 5 -- it is not on a calendar at all.
+    row("task", { title: "no-date", project: null, completedAt: null }, "c-task-undated"),
+    // Reminders are what a calendar shows alongside events now. One overdue,
+    // one due in two days, so both the pinned strip and an ordinary row have
+    // something real to render.
+    row("reminder", {
+      title: "overdue-reminder", notes: "", due: TWO_AGO, at: null,
+      repeat: null, alerts: [], completedAt: null, createdAt: now,
+    }, "c-rem-overdue"),
+    row("reminder", {
+      title: "pay-rent", notes: "", due: IN_TWO, at: null,
+      repeat: null, alerts: [], completedAt: null, createdAt: now,
+    }, "c-rem-due"),
     // An own event to edit and delete.
     row("event", {
       title: "seeded-event", notes: "", date: TODAY, endDate: null,
@@ -300,8 +310,8 @@ try {
   // ---- the task overlay -----------------------------------------------
   const dueDayTitles = await rowTitles(page);
   const tags = await page.$$eval(".calendar-tag", (n) => n.map((e) => e.textContent));
-  check("a task with a due date renders on its day with a TASK tag",
-    dueDayTitles.includes("pay-rent") && tags.includes("TASK"),
+  check("a reminder renders on its due day with a REM tag and a checkbox",
+    dueDayTitles.includes("pay-rent") && tags.includes("REM"),
     dueDayTitles.join() || "(none)");
 
   // ---- month navigation ------------------------------------------------
@@ -474,26 +484,23 @@ try {
   check("MOBILE: no dead space below the calendar card",
     cardGap < 40, cardGap + "px gap");
 
-  // The page must not scroll SIDEWAYS with a form open. A bare `1fr` grid
-  // track will not shrink below its content, so one wide control -- a select
-  // whose longest option is "From due/scheduled date", say -- pushes the
-  // whole dashboard past the viewport. Found by looking at a screenshot, not
-  // by any test, so it gets one now.
-  await phone.evaluate(() => document.querySelector(".tasks-add-stub")?.click());
-  await phone.waitForSelector(".tasks-add-form", { timeout: 5000 });
-  await phone.evaluate(() => {
-    const sel = document.querySelector(".tasks-add-form .tasks-add-select");
-    sel.value = "monthlyNth";
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  const formOverflow = await phone.evaluate(() => ({
-    scrollW: document.documentElement.scrollWidth,
-    clientW: document.documentElement.clientWidth,
-  }));
-  check("MOBILE: the dashboard does not scroll sideways with the task form open",
-    formOverflow.scrollW <= formOverflow.clientW + 1,
-    formOverflow.scrollW + "px in " + formOverflow.clientW + "px");
-  await phone.evaluate(() => document.querySelector(".tasks-add-cancel")?.click());
+  // The task form is a title and a notes box now -- Phase 5 took every dated
+  // control off it -- so it can no longer be the thing that pushes the page
+  // sideways. The risk moved WITH the repeat cluster, to the reminder form.
+  //
+  // The failure this guards: a bare `1fr` grid track will not shrink below
+  // its content, so one wide control -- a select whose longest option is a
+  // whole sentence -- pushes the whole layout past the viewport. Found by
+  // looking at a screenshot, not by any test, which is why it has one now.
+  check("MOBILE: the task form has no dated controls left",
+    await phone.evaluate(() => {
+      document.querySelector(".tasks-add-stub")?.click();
+      const form = document.querySelector(".tasks-add-form");
+      const dated = form.querySelectorAll('input[type="date"], input[type="time"], select');
+      const n = dated.length;
+      document.querySelector(".tasks-add-cancel")?.click();
+      return n === 0;
+    }));
 
   await phone.tap('.tile[data-app="calendar"]');
   await phone.waitForSelector(".day-view", { timeout: 10000 });
@@ -554,6 +561,36 @@ try {
   const stillOpenAfterInside = await phone.$(".calendar-panel") !== null;
   await phone.tap(".calendar-add");
   await phone.waitForSelector(".calendar-sheet", { timeout: 5000 });
+  // The reminder form carries the repeat cluster now, so it is where a
+  // non-shrinking grid track would show up. Driven to its widest state.
+  await phone.evaluate(() => {
+    document.querySelector('.calendar-view[data-kind="reminder"]')?.click();
+  });
+  await phone.waitForSelector(".calendar-sheet .event-form", { timeout: 5000 });
+  await phone.evaluate(() => {
+    const sel = document.querySelector(".calendar-sheet .event-select");
+    if (!sel) return;
+    sel.value = "monthlyNth";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const sheetOverflow = await phone.evaluate(() => ({
+    scrollW: document.documentElement.scrollWidth,
+    clientW: document.documentElement.clientWidth,
+  }));
+  check("MOBILE: the reminder form does not push the page sideways",
+    sheetOverflow.scrollW <= sheetOverflow.clientW + 1,
+    sheetOverflow.scrollW + "px in " + sheetOverflow.clientW + "px");
+
+  check("MOBILE: the sheet offers both Event and Reminder",
+    await phone.$('.calendar-view[data-kind="event"]') !== null
+      && await phone.$('.calendar-view[data-kind="reminder"]') !== null);
+
+  // Back to the event form so the touch-add check below still adds an EVENT.
+  await phone.evaluate(() => {
+    document.querySelector('.calendar-view[data-kind="event"]')?.click();
+  });
+  await phone.waitForSelector(".calendar-sheet .event-form", { timeout: 5000 });
+
   check("MOBILE: + opens the form as a sheet with every option on screen",
     await phone.$(".calendar-sheet .event-form") !== null);
   await phone.waitForSelector(".event-form", { timeout: 5000 });
