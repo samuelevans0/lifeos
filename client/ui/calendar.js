@@ -11,6 +11,8 @@ import { monthGrid } from "../core/calendar-grid.js";
 import { buildAgendaIndex } from "../core/expand.js";
 import { createEventsModel } from "../core/events-model.js";
 import { createFeedClient } from "../core/feed.js";
+import { createFeedReminderModel } from "../core/feed-reminders.js";
+import { buildReminderPicker } from "./reminder-picker.js";
 import { buildEventForm } from "./event-form.js";
 import { buildDayView } from "./day-view.js";
 import { currentToday } from "./task-form.js";
@@ -107,6 +109,7 @@ function stalenessLine(feed, offline) {
 export function mountCalendar(root, { store, today = currentToday() } = {}) {
   const eventsModel = createEventsModel(store);
   const feedClient = createFeedClient({ store });
+  const feedReminders = createFeedReminderModel(store);
 
   let year = Number(today.slice(0, 4));
   let month = Number(today.slice(5, 7));
@@ -128,6 +131,12 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
   let pauses = [];
   let feed = null;
   let offline = false;
+  // uid -> offsets, for the subscribed calendar. Reloaded with everything
+  // else, because it is an ordinary synced record like any other.
+  let feedReminderMap = new Map();
+  // The uid whose reminder picker is currently open, if any. One at a time:
+  // a column of open pickers down the agenda would be unreadable.
+  let remindingUid = null;
 
   const overlay = el("div", "calendar-overlay");
   const panel = el("section", "calendar-panel");
@@ -161,13 +170,16 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
   async function loadLocal() {
     const rows = (type) => store.list(type).then((r) => r.map((x) => ({ id: x.id, ...x.body })));
-    [events, tasks, habits, entries, pauses] = await Promise.all([
+    let map;
+    [events, tasks, habits, entries, pauses, map] = await Promise.all([
       eventsModel.list(),
       rows("task"),
       rows("habit"),
       rows("habit_entry"),
       rows("habit_pause"),
+      feedReminders.byUid(),
     ]);
+    feedReminderMap = map;
   }
 
   // The arrows mean what the current view means: a day in Day, a month in
@@ -324,6 +336,57 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
 
     if (row.kind === "feed") {
       item.append(el("span", "calendar-tag", "SUB"));
+
+      // A subscribed event stays non-editable and non-deletable -- it is
+      // not his event. The REMINDER is his, though, so it gets a control.
+      // The opt-in is stored against the event's iCalendar uid in a record
+      // of its own; see client/core/feed-reminders.js for why it cannot
+      // live on the event.
+      const chosen = feedReminderMap.get(row.id) || [];
+      const bell = el(
+        "button", "calendar-remind",
+        chosen.length ? `Remind (${chosen.length})` : "Remind",
+      );
+      bell.type = "button";
+      if (chosen.length) bell.classList.add("calendar-remind-on");
+      bell.setAttribute(
+        "aria-label",
+        `Reminders for ${row.title}`,
+      );
+      bell.setAttribute("aria-expanded", remindingUid === row.id ? "true" : "false");
+      bell.addEventListener("click", () => {
+        remindingUid = remindingUid === row.id ? null : row.id;
+        render();
+      });
+      item.append(bell);
+
+      if (remindingUid === row.id) {
+        const picker = buildReminderPicker({
+          initial: chosen,
+          allDay: Boolean(row.allDay),
+          classes: {
+            field: "calendar-remind-panel",
+            label: "event-label",
+            chips: "event-chips",
+            chip: "event-chip",
+          },
+        });
+        const save = el("button", "event-submit", "Save reminders");
+        save.type = "button";
+        save.addEventListener("click", async () => {
+          save.disabled = true;
+          try {
+            await feedReminders.set(row.id, picker.read(), { allDay: Boolean(row.allDay) });
+            remindingUid = null;
+            await loadLocal();
+            render();
+          } finally {
+            save.disabled = false;
+          }
+        });
+        picker.field.append(save);
+        item.append(picker.field);
+      }
       return item;
     }
     if (row.kind === "task") {

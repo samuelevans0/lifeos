@@ -1767,3 +1767,17 @@ body.dnd-active {
   color: var(--accent);
   margin-left: 0.35rem;
 }
+
+/* The reminder panel that drops out of a subscribed-calendar row. */
+.calendar-remind-on { color: var(--accent); border-color: var(--accent); }
+.calendar-remind-panel {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  padding: 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+}
