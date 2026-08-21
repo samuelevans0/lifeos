@@ -748,6 +748,207 @@ function buildSessionsSection(fetchImpl) {
 // IIFE the caller never awaits or holds a reference to.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Subscribed calendar (Phase 3)
+// ---------------------------------------------------------------------------
+
+// Everything below the form exists because "the feed has no events this week"
+// and "the feed has been 404ing since Tuesday" look identical otherwise --
+// the same reason debrief_state carries last_tick_at separately from
+// last_result.
+const CALENDAR_HINT =
+  "Paste the secret address of a calendar you already have. In Apple Calendar "
+  + "that is Share Calendar, then Public Calendar. In Google it is Settings for "
+  + "my calendars, then the secret address in iCal format. Events from it show "
+  + "up here but cannot be edited here.";
+
+function feedSummary(feed) {
+  if (!feed) return "No calendar subscribed.";
+  const parts = [`${feed.eventCount} event${feed.eventCount === 1 ? "" : "s"}`];
+  if (feed.skipped > 0) parts.push(`${feed.skipped} skipped`);
+  parts.push(
+    feed.lastSuccessAt
+      ? `last updated ${new Date(feed.lastSuccessAt).toLocaleString()}`
+      : "never successfully fetched",
+  );
+  return parts.join(" - ");
+}
+
+function buildCalendarSection(fetchImpl) {
+  const wrap = section("Subscribed calendar");
+  // Distinguishing class so a screenshot or a harness can target this one
+  // section: every section otherwise shares .settings-section.
+  wrap.classList.add("settings-section-calendar");
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = CALENDAR_HINT;
+  wrap.append(hint);
+
+  const form = document.createElement("form");
+  form.className = "settings-form";
+
+  const urlField = field("Calendar address");
+  const urlInput = document.createElement("input");
+  urlInput.type = "text";
+  urlInput.className = "settings-input";
+  urlInput.placeholder = "https://...  or  webcal://...";
+  urlInput.autocomplete = "off";
+  urlInput.spellcheck = false;
+  urlField.append(urlInput);
+
+  const labelField = field("Name it");
+  const labelInput = document.createElement("input");
+  labelInput.type = "text";
+  labelInput.className = "settings-input";
+  labelInput.maxLength = 60;
+  labelInput.placeholder = "Phone";
+  labelField.append(labelInput);
+
+  const actions = document.createElement("div");
+  actions.className = "settings-actions";
+
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.className = "settings-submit";
+  save.textContent = "Save and fetch";
+
+  const refresh = document.createElement("button");
+  refresh.type = "button";
+  refresh.className = "settings-action";
+  refresh.textContent = "Refresh now";
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "settings-action";
+  remove.textContent = "Remove";
+
+  actions.append(save, refresh, remove);
+
+  const status = statusLine("settings-hint");
+
+  const problems = document.createElement("ul");
+  problems.className = "settings-problems";
+
+  form.append(urlField, labelField, actions, status, problems);
+  wrap.append(form);
+
+  function paint(feed) {
+    urlInput.value = feed ? feed.url : "";
+    labelInput.value = feed ? feed.label : "";
+    refresh.hidden = !feed;
+    remove.hidden = !feed;
+
+    if (feed && feed.lastError) {
+      status.className = "settings-error";
+      status.textContent = `${feed.lastError} - ${feedSummary(feed)}`;
+    } else {
+      status.className = "settings-hint";
+      status.textContent = feedSummary(feed);
+    }
+
+    problems.textContent = "";
+    if (feed && feed.unsupported && feed.unsupported.length) {
+      const head = document.createElement("li");
+      head.className = "settings-problem-head";
+      head.textContent =
+        `${feed.unsupported.length} event${feed.unsupported.length === 1 ? "" : "s"} `
+        + "use a repeat rule I don't fully understand. Worth double-checking these:";
+      problems.append(head);
+      for (const item of feed.unsupported.slice(0, 8)) {
+        const li = document.createElement("li");
+        li.className = "settings-problem";
+        // textContent, always: this title comes from whoever writes events in
+        // the subscribed calendar.
+        li.textContent = item.title;
+        problems.append(li);
+      }
+    }
+  }
+
+  async function callFeed(path, init) {
+    const res = await fetchImpl(path, init);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
+    return body;
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    status.className = "settings-hint";
+    status.textContent = "Fetching...";
+    try {
+      const body = await callFeed("/api/calendar-feed", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: urlInput.value, label: labelInput.value }),
+      });
+      paint(body.feed);
+    } catch (err) {
+      status.className = "settings-error";
+      status.textContent = err.message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  refresh.addEventListener("click", async () => {
+    refresh.disabled = true;
+    status.className = "settings-hint";
+    status.textContent = "Fetching...";
+    try {
+      const body = await callFeed("/api/calendar-feed/refresh", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      paint(body.feed);
+    } catch (err) {
+      status.className = "settings-error";
+      status.textContent = err.message;
+    } finally {
+      refresh.disabled = false;
+    }
+  });
+
+  // Two-step, like every other destructive control in this app.
+  let armed = false;
+  remove.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      remove.textContent = "Sure?";
+      remove.classList.add("settings-action-armed");
+      return;
+    }
+    try {
+      await callFeed("/api/calendar-feed", { method: "DELETE" });
+      paint(null);
+    } catch (err) {
+      status.className = "settings-error";
+      status.textContent = err.message;
+    } finally {
+      armed = false;
+      remove.textContent = "Remove";
+      remove.classList.remove("settings-action-armed");
+    }
+  });
+
+  paint(null);
+
+  callFeed("/api/calendar-feed")
+    .then((body) => paint(body.feed))
+    .catch(() => {
+      // Offline. The section still renders, it just cannot say anything
+      // useful yet. Leaving it silently blank would read as "no calendar
+      // subscribed", which is a different and wrong statement.
+      status.className = "settings-hint";
+      status.textContent = "Can't reach the server to check the calendar.";
+    });
+
+  return wrap;
+}
+
 export function mountSettings(el, { store, fetchImpl = fetch }) {
   el.textContent = "";
 
@@ -810,6 +1011,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
       buildPasswordSection(fetchImpl),
       buildDebriefSection(fetchImpl, store, debriefInitial),
       buildNotificationsSection(fetchImpl),
+      buildCalendarSection(fetchImpl),
       buildHabitsSection(store),
       buildBackupSection(store),
       buildSessionsSection(fetchImpl),
