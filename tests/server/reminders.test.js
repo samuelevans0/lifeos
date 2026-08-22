@@ -175,6 +175,24 @@ describe("reminders", () => {
       reminders: [{ id: "t2", title: "Sweep the garage", due: "2026-08-21", alerts: [0] }],
     });
     expect(out.map((r) => r.key)).toEqual(["t2|2026-08-21|0"]);
+    // NOT "today · all day". A reminder with no time is untimed, not all-day
+    // -- "all day" describes something that occupies the whole day, and
+    // sweeping the garage is not that. The owner asked for this specifically.
+    expect(out[0].body).toBe("Due today");
+  });
+
+  // The other half of the same rule, and the reason it is not just a string
+  // swap: an EVENT with no clock time really is an all-day thing, and must
+  // keep saying so.
+  it("still says all day for an all-day EVENT", () => {
+    const out = dueReminders({
+      ...base, now: at("2026-08-21T13:00:00Z"),
+      events: [{
+        id: "e1", title: "Mum's birthday", date: "2026-08-21", endDate: null,
+        start: null, end: null, alerts: [0],
+      }],
+    });
+    expect(out.map((r) => r.key)).toEqual(["e1|2026-08-21|0"]);
     expect(out[0].body).toBe("today · all day");
   });
 

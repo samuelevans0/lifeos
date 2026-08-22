@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { syncStatusLabel, startSyncing } from "../../client/main.js";
+import { syncStatusLabel, startSyncing, reconnectAction } from "../../client/main.js";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
 
@@ -111,5 +111,35 @@ describe("startSyncing", () => {
     // absence of a call, in case a future edit threads one in.
     const after = await store.list("task");
     expect(after).toEqual(before);
+  });
+});
+
+// "change offline to online if I gain internet while using the app, not
+// waiting until I reopen the app."
+//
+// The prompt to re-check is a window event, but the DECISION is this: an app
+// that was never offline must ignore it (the listener fires on every focus),
+// and a probe that still cannot reach the server must change nothing --
+// navigator.onLine reports a network interface, not a reachable server, so
+// "online" fires on captive portals and hotel splash pages too.
+describe("reconnectAction", () => {
+  it("upgrades an offline shell once the server answers", () => {
+    expect(reconnectAction(true, "shell")).toBe("shell");
+  });
+
+  it("sends him to the password screen if the session died meanwhile", () => {
+    expect(reconnectAction(true, "login")).toBe("login");
+  });
+
+  it("does nothing when the server is still unreachable", () => {
+    expect(reconnectAction(true, "shell-offline")).toBe("none");
+  });
+
+  it("does nothing at all when the shell is already online", () => {
+    // Every branch, because this listener fires on every window focus and a
+    // second sync engine stacked on a working one is the failure mode.
+    expect(reconnectAction(false, "shell")).toBe("none");
+    expect(reconnectAction(false, "login")).toBe("none");
+    expect(reconnectAction(false, "shell-offline")).toBe("none");
   });
 });

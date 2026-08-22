@@ -511,7 +511,59 @@ function wireSync(store, shell) {
 // online case also means "start the sync engine over it." Offline never
 // starts one -- screenFor()'s "shell-offline" is the only way `offline` gets
 // here true, and that path has no server to sync against anyway.
+// Whether the shell currently on screen is the offline one -- the version
+// with the banner and no sync engine behind it. Read by reconnect() below,
+// which must upgrade that shell exactly once and must never stack a second
+// sync engine on top of a working one.
+let shellOffline = false;
+
+// "change offline to online while I'm using the app, don't make me reopen it."
+//
+// The boot probe decides online-or-offline once and nothing revisited it, so
+// an app opened on a dead connection stayed in offline mode until it was
+// closed and reopened -- even with five bars back.
+//
+// navigator.onLine is NOT the test. It reports whether there is a network
+// interface, not whether this server can be reached: a captive portal, a VPN
+// mid-handshake and a hotel wifi splash page all report online. So the event
+// is only the prompt to go and ASK, and checkSession's real answer is what
+// decides -- the same function and the same screenFor() branch boot() uses,
+// rather than a second opinion about what "connected" means.
+// The decision, separated from the doing so it can be tested as plain data --
+// the same shape screenFor() and syncStatusLabel() already use here.
+//
+// "none" is the answer to both of the cases that look like they need handling
+// and do not: an app that was never offline (the listener fires on every
+// window focus), and a probe that still cannot reach the server.
+export function reconnectAction(offline, screen) {
+  if (!offline) return "none";
+  if (screen === "shell-offline") return "none";
+  if (screen === "login") return "login";
+  return "shell";
+}
+
+function reconnect() {
+  if (!shellOffline) return;
+  checkSession(fetch)
+    .then((result) => {
+      const action = reconnectAction(shellOffline, screenFor(result));
+      if (action === "login") {
+        mountLoginScreen();
+        return;
+      }
+      // Remount rather than patch. Going online means starting a sync engine,
+      // dropping the banner and re-reading every card from a store that is
+      // about to be written to -- which is precisely what enterShell(false)
+      // already does, correctly, in one place.
+      if (action === "shell") enterShell(false);
+    })
+    .catch(() => {
+      // checkSession rejecting IS the offline answer. Nothing to do but wait.
+    });
+}
+
 function enterShell(offline) {
+  shellOffline = offline;
   shellHandle = mountShell(offline);
 
   // Registered once for the page's whole lifetime, not once per enterShell()
@@ -522,6 +574,18 @@ function enterShell(offline) {
   if (!settingsWired) {
     settingsWired = true;
     window.addEventListener("hashchange", syncOverlaysWithHash);
+
+    // Two prompts, not one, and registered here for the same reason the
+    // hashchange listener is: once for the page's lifetime, because
+    // enterShell runs again after a relogin or a reconnect.
+    //
+    // The `online` event is the obvious one. `focus` is the one that actually
+    // saves it: a phone that regains signal while the app is backgrounded
+    // often never fires `online` to a suspended page, and coming back to it
+    // is exactly the moment the answer has changed. Both funnel into
+    // reconnect(), which no-ops unless the shell is offline.
+    window.addEventListener("online", reconnect);
+    window.addEventListener("focus", reconnect);
   }
   // Covers the direct-link case (shot.mjs navigating straight to
   // "/#/settings", per the task brief) as well as a relogin landing back on

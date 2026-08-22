@@ -72,4 +72,74 @@ describe("handlePush", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  // ---- the home-screen badge -------------------------------------------
+  //
+  // The count rides on the push payload so the icon is right while the app is
+  // closed, which is the only state that matters for a badge.
+
+  it("sets the badge from the payload", async () => {
+    const showNotification = vi.fn();
+    const setBadge = vi.fn();
+    const payload = JSON.stringify({ title: "t", body: "b", badge: 3 });
+
+    await handlePush(fakeEvent(payload), { showNotification, setBadge });
+
+    expect(setBadge).toHaveBeenCalledWith(3);
+  });
+
+  it("passes zero through, so a cleared list clears the icon", async () => {
+    const showNotification = vi.fn();
+    const setBadge = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ title: "t", body: "b", badge: 0 })),
+      { showNotification, setBadge });
+
+    expect(setBadge).toHaveBeenCalledWith(0);
+  });
+
+  // undefined, not 0. A push carrying no count must LEAVE the badge alone --
+  // writing 0 would wipe a real count every time any other push arrived.
+  it("leaves the badge untouched when the payload carries no count", async () => {
+    const showNotification = vi.fn();
+    const setBadge = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ title: "t", body: "b" })),
+      { showNotification, setBadge });
+
+    expect(setBadge).not.toHaveBeenCalled();
+  });
+
+  it("ignores a nonsense count rather than passing it on", async () => {
+    const showNotification = vi.fn();
+    const setBadge = vi.fn();
+
+    for (const badge of ["3", -1, 1.5, null, {}]) {
+      await handlePush(fakeEvent(JSON.stringify({ title: "t", body: "b", badge })),
+        { showNotification, setBadge });
+    }
+
+    expect(setBadge).not.toHaveBeenCalled();
+  });
+
+  // The badge is the smaller of the two jobs. A browser without setAppBadge,
+  // or one that refuses, must not cost him the notification.
+  it("still notifies when the badge cannot be set", async () => {
+    const showNotification = vi.fn();
+    const setBadge = vi.fn(() => Promise.reject(new Error("unsupported")));
+
+    await handlePush(fakeEvent(JSON.stringify({ title: "t", body: "b", badge: 2 })),
+      { showNotification, setBadge });
+
+    expect(showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("still notifies when no setBadge is supplied at all", async () => {
+    const showNotification = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ title: "t", body: "b", badge: 2 })),
+      { showNotification });
+
+    expect(showNotification).toHaveBeenCalledTimes(1);
+  });
 });

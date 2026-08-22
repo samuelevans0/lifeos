@@ -8,20 +8,45 @@
 import { addDays } from "../core/civil.js";
 import { buildAgendaIndex } from "../core/expand.js";
 import { createEventsModel } from "../core/events-model.js";
-import { createRemindersModel } from "../core/reminders-model.js";
+import { createRemindersModel, sectionReminders, badgeCount } from "../core/reminders-model.js";
 import { createFeedClient } from "../core/feed.js";
+import { applyBadge } from "../core/badge.js";
 import { currentToday } from "./task-form.js";
 
-// Today and tomorrow, and nothing else. The owner's call: a dashboard card
-// listing the next seven days is a second calendar, and what he wants from a
-// glance at the dashboard is what is left today and what is coming tomorrow.
-// Everything further out is what the Calendar app is for.
+// EVENTS run today and tomorrow. REMINDERS run overdue and today, and stop --
+// the owner's call, and the two windows are deliberately different because the
+// two things are. An event tomorrow is worth knowing about in advance; a
+// reminder tomorrow is not actionable today and only makes the list longer,
+// while an overdue one is the single most worth showing and sits before today
+// so a "today and tomorrow" window misses it entirely.
 const DAYS_AHEAD = 1;
 const ROW_LIMIT = 12;
 
-export function upcomingRows(index, { today, days = DAYS_AHEAD, limit = ROW_LIMIT }) {
+// A reminder record in the shape the agenda draws, so overdue rows can share
+// every line of rendering with the dated ones instead of growing a second
+// branch in paint().
+function overdueRow(reminder) {
+  return {
+    kind: "reminder",
+    id: reminder.id,
+    title: reminder.title,
+    start: reminder.at || "",
+    allDay: !reminder.at,
+    notes: reminder.notes || "",
+  };
+}
+
+export function upcomingRows(index, { today, days = DAYS_AHEAD, limit = ROW_LIMIT, overdue = [] }) {
   const rows = [];
-  let total = 0;
+  let total = overdue.length;
+
+  // Before today's, always. Something already missed outranks something that
+  // has not happened yet, and it is the reason the card is worth a glance.
+  for (let i = 0; i < overdue.length; i += 1) {
+    if (rows.length < limit) {
+      rows.push({ date: overdue[i].due, row: overdueRow(overdue[i]), firstOfDay: i === 0, overdue: true });
+    }
+  }
 
   for (let offset = 0; offset <= days; offset += 1) {
     const date = offset === 0 ? today : addDays(today, offset);
@@ -61,11 +86,25 @@ export function mountCalendarCard(root, { store }) {
   function paint({ events, reminders, today }) {
     root.textContent = "";
 
+    // Only TODAY's reminders go into the agenda. Passing them all would put
+    // tomorrow's in the Tomorrow group, which is the thing he asked to stop:
+    // a reminder is a job to do on its day, and listing it a day early is
+    // noise he cannot act on. Overdue ones are handled separately below --
+    // they fall outside this window entirely, being in the past.
+    const sections = sectionReminders(reminders, today);
+
+    // Here rather than in main.js because this is the one place in the app
+    // that already reloads reminders on every trigger that matters: mount, a
+    // sync pull that wrote rows, and the Calendar app closing after an edit.
+    // Ticking a reminder off updates the icon before the phone is back in a
+    // pocket, instead of waiting for the next push to correct it.
+    applyBadge(badgeCount(reminders, today));
+
     const index = buildAgendaIndex({
       from: today,
       to: addDays(today, DAYS_AHEAD),
       events,
-      reminders,
+      reminders: sections.today,
       feedEvents: feed ? feed.events : [],
     });
 
@@ -76,7 +115,7 @@ export function mountCalendarCard(root, { store }) {
       ));
     }
 
-    const { rows, overflow } = upcomingRows(index, { today });
+    const { rows, overflow } = upcomingRows(index, { today, overdue: sections.overdue });
 
     // Nothing at all rather than a sentence saying so. An empty card is
     // already legible as empty, and on a phone -- where cards size to their
@@ -87,10 +126,21 @@ export function mountCalendarCard(root, { store }) {
     const list = el("ul", "calendar-card-rows");
     for (const entry of rows) {
       if (entry.firstOfDay) {
-        list.append(el("li", "calendar-card-day", dayHeading(entry.date, today)));
+        const heading = el(
+          "li",
+          entry.overdue ? "calendar-card-day calendar-card-day-overdue" : "calendar-card-day",
+          entry.overdue ? "Overdue" : dayHeading(entry.date, today),
+        );
+        list.append(heading);
       }
       const item = el("li", `calendar-card-row calendar-card-row-${entry.row.kind}`);
-      item.append(el("span", "calendar-card-time", entry.row.allDay ? "—" : entry.row.start));
+      if (entry.overdue) item.classList.add("calendar-card-row-overdue");
+      // An overdue reminder shows the day it was due, not a time. "—" would
+      // say nothing, and the useful fact is how long it has been sitting.
+      item.append(el(
+        "span", "calendar-card-time",
+        entry.overdue ? entry.date.slice(5) : (entry.row.allDay ? "—" : entry.row.start),
+      ));
       item.append(el("span", "calendar-card-title", entry.row.title));
       list.append(item);
     }

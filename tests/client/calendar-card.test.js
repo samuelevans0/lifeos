@@ -53,4 +53,62 @@ describe("upcomingRows", () => {
     expect(rows).toHaveLength(3);
     expect(overflow).toBe(1);
   });
+
+  // ---- overdue reminders ------------------------------------------------
+  //
+  // The owner asked for reminders on this card to be "today, and overdue" --
+  // a narrower window than the events beside them, and one that reaches
+  // BACKWARDS. An overdue reminder is due before today, so the agenda index
+  // (built from today forwards) cannot contain it at all; it is passed in
+  // separately and merged here.
+
+  const remOverdue = (id, due, at = null) => ({ id, title: id, due, at, notes: "" });
+
+  it("puts overdue reminders above everything, oldest first as given", () => {
+    const idx = indexFor([ev("today-event", TODAY)]);
+    const { rows } = upcomingRows(idx, {
+      today: TODAY, days: 1, limit: 12,
+      overdue: [remOverdue("missed-monday", "2026-08-17"), remOverdue("missed-tuesday", "2026-08-18")],
+    });
+    expect(rows.map((r) => r.row.title))
+      .toEqual(["missed-monday", "missed-tuesday", "today-event"]);
+  });
+
+  it("flags them so the view can head them Overdue rather than with a date", () => {
+    const idx = indexFor([ev("today-event", TODAY)]);
+    const { rows } = upcomingRows(idx, {
+      today: TODAY, days: 1, limit: 12, overdue: [remOverdue("missed", "2026-08-17")],
+    });
+    expect(rows[0].overdue).toBe(true);
+    expect(rows[0].firstOfDay).toBe(true);
+    // Only the first, or the view would print the heading twice.
+    expect(rows[1].overdue).toBeUndefined();
+  });
+
+  it("gives them the agenda row shape so nothing downstream special-cases them", () => {
+    const idx = indexFor([]);
+    const { rows } = upcomingRows(idx, {
+      today: TODAY, days: 1, limit: 12,
+      overdue: [remOverdue("untimed", "2026-08-17"), remOverdue("timed", "2026-08-18", "14:30")],
+    });
+    expect(rows[0].row).toMatchObject({ kind: "reminder", title: "untimed", allDay: true });
+    expect(rows[1].row).toMatchObject({ kind: "reminder", title: "timed", allDay: false, start: "14:30" });
+  });
+
+  it("counts overdue toward the limit and the overflow", () => {
+    const idx = indexFor([ev("a", TODAY), ev("b", TODAY)]);
+    const { rows, overflow } = upcomingRows(idx, {
+      today: TODAY, days: 1, limit: 2,
+      overdue: [remOverdue("x", "2026-08-17"), remOverdue("y", "2026-08-18")],
+    });
+    expect(rows.map((r) => r.row.title)).toEqual(["x", "y"]);
+    expect(overflow).toBe(2);
+  });
+
+  it("behaves exactly as before when there is nothing overdue", () => {
+    const idx = indexFor([ev("now", TODAY)]);
+    const { rows, overflow } = upcomingRows(idx, { today: TODAY, days: 1, limit: 12, overdue: [] });
+    expect(rows.map((r) => r.row.title)).toEqual(["now"]);
+    expect(overflow).toBe(0);
+  });
 });

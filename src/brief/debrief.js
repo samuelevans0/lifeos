@@ -126,5 +126,10 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
   // Nothing outstanding is not worth a notification.
   if (lines.length === 0) return null;
 
-  return { title: "GM, Samuel", body: lines.join("\n").slice(0, MAX_BODY) };
+  // The number for the home-screen icon, carried on the push so the badge is
+  // correct even though the app has not been opened. Exactly the two sections
+  // listed above, so the icon and the notification body agree.
+  const badge = sections.overdue.length + sections.today.length;
+
+  return { title: "GM, Samuel", body: lines.join("\n").slice(0, MAX_BODY), badge };
 }

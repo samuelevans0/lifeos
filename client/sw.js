@@ -46,9 +46,13 @@ const FALLBACK_TITLE = "SamuelOS";
 const FALLBACK_BODY = "You have an update.";
 
 export async function handlePush(event, deps) {
-  const { showNotification } = deps;
+  const { showNotification, setBadge } = deps;
   let title = FALLBACK_TITLE;
   let body = FALLBACK_BODY;
+  // undefined, not 0. A payload that carries no count must leave the badge
+  // alone -- writing 0 would clear a genuine count every time any other kind
+  // of push arrived.
+  let badge;
 
   try {
     if (event && event.data) {
@@ -56,6 +60,9 @@ export async function handlePush(event, deps) {
       if (parsed && typeof parsed.title === "string" && typeof parsed.body === "string") {
         title = parsed.title;
         body = parsed.body;
+      }
+      if (parsed && Number.isInteger(parsed.badge) && parsed.badge >= 0) {
+        badge = parsed.badge;
       }
     }
   } catch {
@@ -71,6 +78,18 @@ export async function handlePush(event, deps) {
     // A showNotification rejection (permission revoked mid-flight, a
     // browser quirk) must not propagate out of handlePush either, for the
     // same reason.
+  }
+
+  // AFTER the notification, and in its own try. The badge is the smaller of
+  // the two jobs -- if setAppBadge is missing or refuses (it is iOS 16.4+ and
+  // home-screen-installed only), that must not cost him the notification he
+  // was actually waiting for.
+  if (badge !== undefined && typeof setBadge === "function") {
+    try {
+      await setBadge(badge);
+    } catch {
+      // Unsupported, or permission-shaped. Nothing to recover.
+    }
   }
 }
 
@@ -141,8 +160,25 @@ if (typeof self !== "undefined") {
           self.registration.showNotification(title, {
             ...options,
             icon: "/icons/icon-192.png",
+            // The MONOCHROME glyph beside the notification text, unrelated to
+            // the red count on the app icon -- two different things that the
+            // web platform unhelpfully both calls "badge". The count is
+            // setBadge below.
             badge: "/icons/icon-192.png",
           }),
+        // The red count on the home-screen icon. self.navigator exists in a
+        // service worker but setAppBadge is iOS 16.4+ and only for an app
+        // added to the home screen, so every hop is feature-checked. Zero
+        // clears rather than drawing a "0", which is what the Badging API
+        // asks for and what every native app does.
+        setBadge: (count) => {
+          const nav = self.navigator;
+          if (!nav) return Promise.resolve();
+          if (count > 0) {
+            return typeof nav.setAppBadge === "function" ? nav.setAppBadge(count) : Promise.resolve();
+          }
+          return typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : Promise.resolve();
+        },
       })
     );
   });

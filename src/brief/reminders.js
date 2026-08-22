@@ -62,8 +62,18 @@ function offsetsOn(row, own, feedReminders) {
 // stops being true the moment it is written.
 function compose(row, offset) {
   const lead = describeLead(offset, row.allDay);
-  const when = row.allDay ? "all day" : row.start;
-  const parts = [lead, when];
+
+  // "all day" is an EVENT word. It means a thing that occupies the whole day
+  // -- a birthday, a holiday, a flight day -- and for an event with no clock
+  // time that is exactly right. A REMINDER with no time is not all-day, it is
+  // untimed: "Wash my sleepmask · today · all day" reads as a job that runs
+  // until midnight rather than one to do at some point. Say when it is due and
+  // stop there.
+  const untimed = row.kind === "reminder" && row.allDay;
+
+  const parts = untimed
+    ? [`Due ${lead}`]
+    : [lead, row.allDay ? "all day" : row.start];
   if (row.location) parts.push(cleanTitle(row.location));
   return { title: cleanTitle(row.title), body: parts.join(" · ") };
 }

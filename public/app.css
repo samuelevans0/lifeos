@@ -1654,6 +1654,14 @@ body.dnd-active {
 }
 .calendar-card-title { font-size: 0.85rem; min-width: 0; overflow-wrap: anywhere; }
 .calendar-card-row-feed .calendar-card-title { color: var(--dim); }
+
+/* Overdue reminders, pinned above Today on the dashboard card. Same --bad
+   language as the Calendar app's overdue strip, so the two surfaces agree
+   about what "you have missed this" looks like -- but a heading tint and no
+   panel, because the card is already a panel and nesting one inside another
+   just draws boxes. */
+.calendar-card-day-overdue { color: var(--bad); border-bottom-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.calendar-card-row-overdue .calendar-card-time { color: var(--bad); }
 .calendar-card-row-task .calendar-card-time { color: var(--warn); }
 .calendar-card-empty, .calendar-card-more, .calendar-card-notice {
   font-family: var(--mono); font-size: 0.68rem; color: var(--dim); padding: 0.3rem 0;

@@ -14,6 +14,7 @@ import { sendPush } from "../lib/webpush.js";
 import { todayCivil } from "../../shared/civil.js";
 import { getFeed } from "../db/calendar.js";
 import { dueReminders } from "../brief/reminders.js";
+import { badgeCount } from "../../client/core/reminders-model.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 
@@ -89,7 +90,9 @@ async function sendAndRecord(env, debrief, subs, now) {
     for (const sub of subs) {
       let outcome;
       try {
-        outcome = await sendPush(env, sub, { title: debrief.title, body: debrief.body });
+        outcome = await sendPush(env, sub, {
+          title: debrief.title, body: debrief.body, badge: debrief.badge,
+        });
       } catch {
         // sendPush's own fetch call already can't throw (webpush.js catches
         // it internally); this guards the encryption step instead -- a
@@ -193,6 +196,13 @@ async function runReminders(env, now) {
       getFeed(env.DB).catch(() => null),
     ]);
 
+    // The home-screen icon count, sent with every reminder push. Computed
+    // from the FULL reminder set rather than from the ones firing right now:
+    // the badge answers "how much is outstanding", not "how many notifications
+    // did I just get", and those are different numbers whenever something is
+    // overdue.
+    const badge = badgeCount(reminders, todayCivil(now, state.timezone));
+
     const candidates = dueReminders({
       now: now.getTime(),
       timezone: state.timezone,
@@ -224,7 +234,9 @@ async function runReminders(env, now) {
         for (const sub of subs) {
           let outcome;
           try {
-            outcome = await sendPush(env, sub, { title: reminder.title, body: reminder.body });
+            outcome = await sendPush(env, sub, {
+              title: reminder.title, body: reminder.body, badge,
+            });
           } catch {
             outcome = { ok: false, gone: false };
           }

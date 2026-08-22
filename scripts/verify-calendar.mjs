@@ -60,6 +60,7 @@ function civil(offsetDays = 0) {
 const TODAY = civil(0);
 const IN_TWO = civil(2);
 const TWO_AGO = civil(-2);
+const TOMORROW = civil(1);
 
 async function seed(cookie) {
   const cookieHeader = { ...headers, cookie: `${cookie.name}=${cookie.value}` };
@@ -85,6 +86,17 @@ async function seed(cookie) {
       title: "pay-rent", notes: "", due: IN_TWO, at: null,
       repeat: null, alerts: [], completedAt: null, createdAt: now,
     }, "c-rem-due"),
+    // The pair that pins the dashboard card rule: reminders stop at today,
+    // events run to tomorrow. One of each, both dated tomorrow, so the card
+    // has to treat them differently or one of these two checks fails.
+    row("reminder", {
+      title: "tomorrow-reminder", notes: "", due: TOMORROW, at: null,
+      repeat: null, alerts: [], completedAt: null, createdAt: now,
+    }, "c-rem-tomorrow"),
+    row("event", {
+      title: "tomorrow-event", notes: "", date: TOMORROW, endDate: null,
+      start: "09:00", end: "10:00", location: "", repeat: null, createdAt: now,
+    }, "c-event-tomorrow"),
     // An own event to edit and delete.
     row("event", {
       title: "seeded-event", notes: "", date: TODAY, endDate: null,
@@ -459,6 +471,24 @@ try {
   check("the dashboard Calendar card shows today and tomorrow, and nothing further",
     cardTitles.includes("renamed-event") && !cardTitles.includes("pay-rent"),
     cardTitles.join() || "(none)");
+
+  // REMINDERS on the card are today and overdue, and stop -- a narrower
+  // window than the events beside them, and his explicit call. A reminder due
+  // tomorrow is not actionable today and only lengthens the list; an overdue
+  // one is the single most worth showing, and it sits BEFORE today, so a
+  // "today and tomorrow" window misses it entirely.
+  check("the card shows an overdue reminder",
+    cardTitles.includes("overdue-reminder"), cardTitles.join() || "(none)");
+  check("the card hides a reminder due tomorrow but keeps an event due tomorrow",
+    !cardTitles.includes("tomorrow-reminder") && cardTitles.includes("tomorrow-event"),
+    cardTitles.join() || "(none)");
+
+  const overdueHeading = await page.$$eval(
+    '[data-card="calendar"] .calendar-card-day', (n) => n.map((e) => e.textContent),
+  );
+  check("overdue is headed as such, above Today",
+    overdueHeading[0] === "Overdue" && overdueHeading.includes("Today"),
+    overdueHeading.join(" > ") || "(none)");
 
   // ---- the phone ----------------------------------------------------------
   // Its own browser context, so IndexedDB starts empty: a phone is a fresh
