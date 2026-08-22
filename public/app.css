@@ -31,11 +31,24 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
 
+/* overscroll-behavior: none -- no rubber-band. Dragging past the end of a
+   list on iOS peels the whole document away from the viewport edges and
+   shows what is behind it, which on a dark app reads as a rendering bug.
+   It also stops a scroll inside a card chaining out to the document. */
+html { overscroll-behavior: none; }
+
 body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  /* Kills the double-tap-to-zoom gesture, and with it the 300ms delay every
+     tap used to wait out to find out whether a second one was coming.
+     "manipulation" keeps panning and pinching working as gestures -- pinch
+     is blocked separately, in client/core/zoom-lock.js, because on iOS it
+     cannot be blocked from CSS or from the viewport meta at all. */
+  touch-action: manipulation;
 }
 
 #root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
@@ -43,12 +56,18 @@ body {
 /* Set by client/main.js while any dock app is open. The apps are windows over
    the dashboard; the dashboard must hold still underneath them.
 
-   BOTH elements, and the html one is the one that actually matters. On mobile
-   #root is height:auto, so the document overflows and the SCROLLING ELEMENT is
-   documentElement, not body -- overflow:hidden on body alone left the
-   dashboard scrolling freely behind an open app. Caught by the harness
-   (scrollY 0 -> 170 with body overflow already hidden), not by reading it. */
+   BOTH elements, because which one is the SCROLLING ELEMENT is not something
+   you can assume: overflow:hidden on body alone left the dashboard scrolling
+   freely behind an open app on mobile, caught by the harness (scrollY 0 -> 170
+   with body overflow already hidden) and not by reading it. Kept even though
+   #root is one viewport tall on every width now and the document should no
+   longer be able to scroll at all -- it costs nothing and it is the belt to
+   the .grid rule below's braces. */
 html:has(body.app-open), body.app-open { overflow: hidden; }
+/* And the card list itself, which on mobile is now the real scroller -- the
+   two rules above only reach the document. Without this the dashboard still
+   scrolled behind an open app, exactly the bug those rules were added for. */
+body.app-open .grid { overflow: hidden; }
 
 .greeting {
   font-family: var(--sans);
@@ -191,18 +210,41 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
 .dock-caption[hidden] { display: none; }
 
 @media (max-width: 860px) {
-  /* Mobile: one column, the page scrolls, the dock is pinned to the viewport. */
-  #root { height: auto; min-height: 100dvh; }
+  /* Mobile: one column, and THE DOCUMENT DOES NOT SCROLL. The card list does.
+     
+     This was `#root { height: auto; min-height: 100dvh }` with a fixed dock, and
+     the owner photographed the result: task rows visible in a strip BELOW the
+     app bar. That is what a fixed `bottom: 0` does on iOS. Safari sizes the
+     layout viewport to the toolbar-hidden height, so the bar pins to a bottom
+     edge that is not the one you can see, and the still-scrolling page shows
+     through the difference. Chasing it with dvh units or extra padding only
+     moves the seam around, because the seam is the scrolling document itself.
+     
+     Pinning the root to exactly one viewport removes the class of bug rather
+     than this instance of it: there is no document scroll, so there is no
+     gap to scroll anything into, and the dock goes back to being an ordinary
+     third grid row that is always the last thing on screen. It also holds the
+     toolbars expanded (Safari collapses them in response to page scroll, and
+     there is none), so 100dvh stops moving. */
+  #root { height: 100dvh; }
   .grid {
+    /* The scroller. min-height: 0 (set in the base rule) is what lets this
+       1fr row shrink below its content instead of pushing the dock off the
+       bottom -- without it "overflow-y: auto" has nothing to overflow. */
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    /* Required the moment .grid stopped being content-height. A grid's
+       default align-content is stretch, so with spare room in the row every
+       auto-sized card grows to absorb it -- which is the same dead space
+       under the Calendar card that min-height: 60vh used to cause. */
+    align-content: start;
     /* minmax(0, 1fr), NOT 1fr. A bare 1fr track refuses to shrink below its
        content's min-content width, so one wide child pushes the whole grid
        past the viewport and the entire page scrolls sideways. Latent here
        until the repeat cluster gave it something wide enough to push with --
        the desktop rule above has always had the minmax. */
     grid-template-columns: minmax(0, 1fr);
-    /* The dock is `fixed` on mobile now, so the last card needs somewhere to
-       end that isn't underneath it. */
-    padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom) + 0.75rem);
   }
 
   /* Calendar first: what is on today is the thing worth seeing without
@@ -217,17 +259,27 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
      was the entire cause of the dead space under the Calendar's list. */
   .card-body { overflow-y: visible; }
 
-  /* A real tab bar: pinned to the viewport, full width, five equal columns,
-     44px targets, and the home-indicator inset respected.
+  /* A real tab bar: full width, five equal columns, 44px targets, and the
+     home-indicator inset respected.
 
-     `fixed` rather than `sticky`. #root is `height: auto` on mobile, and a
-     sticky element inside an auto-height grid row pins to THAT ROW rather than
-     to the viewport -- so the old rule let the bar scroll away with the page,
-     which is most of why it read as broken. */
+     It has been all three positioning schemes now, and the history is the
+     point. `sticky` pinned it to its own auto-height grid row rather than the
+     viewport, so it scrolled away with the page. `fixed` pinned it to an edge
+     iOS does not agree with, so the page showed underneath it. Static, in a
+     grid whose height is the viewport, is the one that has nothing left to
+     disagree with. */
   .dock {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    /* In flow, not `fixed`. See the #root note above: fixed is precisely what
+       let the page show underneath it. As the third row of a viewport-height
+       grid it is pinned by the layout, which no toolbar can disagree with. */
     height: auto;
     padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
+    /* Opaque now. It was 82% + blur so content could be seen sliding beneath
+       it; nothing passes beneath it any more, and a translucent bar over a
+       solid background is just a slightly wrong colour. */
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
   .dock-tiles {
     display: grid;
@@ -245,6 +297,30 @@ html:has(body.app-open), body.app-open { overflow: hidden; }
   .tile:hover { border-color: transparent; }
   .tile-active { background: var(--panel); border-color: transparent; }
   .tile-label { font-size: 0.5rem; }
+
+  /* 16px EXACTLY, and it has to be 16px -- not 0.95rem, not "close enough".
+     iOS zooms the whole page in when you focus a control whose computed
+     font-size is below 16px, and it does not zoom back out afterwards, so
+     one tap on the task title box left the app permanently magnified with
+     the dock cropped off the side. Every control here was 0.85rem/13.6px.
+     Checkboxes and radios are excluded: they have no text, and forcing a
+     font-size on .check would fight the em-based tick drawn in ::after.
+
+     The :root prefix is not decoration, it is the reason this works. Every
+     control in this app is styled by a single class (.tasks-add-select,
+     .event-input, .habits-add-select, ...), and a bare `select` is one
+     element -- specificity 0,0,1 against 0,1,0, so it loses and the rule does
+     nothing. The first run of this fix silently missed every select and
+     textarea in the app for exactly that reason; the probe caught it because
+     it measured computed font-size rather than reading the rule back.
+     Prefixing with :root buys a pseudo-class and wins. Deliberately generic
+     rather than a list of the eleven classes, so the next form to be added
+     inherits the fix instead of quietly reintroducing the bug. */
+  :root input:not([type="checkbox"]):not([type="radio"]),
+  :root select,
+  :root textarea {
+    font-size: 16px;
+  }
 }
 
 /* Login / first-run setup gate. Extends the same panel/mono-label language

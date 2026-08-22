@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- maximum-scale=1, user-scalable=no: this is a single-user app on a phone
+     that is meant to behave like an app, not a page. Safari on iOS ignores
+     both for pinch (that is blocked in client/core/zoom-lock.js instead), but
+     they do stop Chrome on Android and the double-tap zoom everywhere. The
+     third cause of unwanted zoom is not here at all: iOS zooms the page when
+     you focus an input whose font-size is under 16px, which every control in
+     this app was -- see the 16px rule in the mobile block of app.css. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="theme-color" content="#101312">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">

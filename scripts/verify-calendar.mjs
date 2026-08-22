@@ -113,7 +113,17 @@ async function seed(cookie) {
   const tombstones = (existing.rows || [])
     .filter((r) => !keep.has(r.id) && !r.deleted)
     .map((r) => ({
-      id: r.id, type: r.type, updated_at: now + 100000,
+      // `now`, NOT `now + 100000`. Sync is last-write-wins on updated_at,
+      // and a tombstone stamped 100 seconds into the FUTURE outranks the next
+      // harness run's fixture, which stamps itself `now + 1..n`. So running
+      // the two harnesses back to back -- which is the whole verification
+      // routine -- had the second one tombstone-block its own fixture and
+      // then time out waiting for a row it had just written. It looked
+      // exactly like a rendering regression; the database said otherwise
+      // (107 rows, live: 0). A plain `now` still beats every stale row,
+      // which were written in the past, and still loses to the app's own
+      // writes during the run, which happen after. All three orderings hold.
+      id: r.id, type: r.type, updated_at: now,
       device_id: "verify", deleted: 1, body: "{}",
     }));
 

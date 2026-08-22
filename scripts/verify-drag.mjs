@@ -94,7 +94,17 @@ async function seed(cookie) {
   const tombstones = (existing.rows || [])
     .filter((r) => !keep.has(r.id) && !r.deleted)
     .map((r) => ({
-      id: r.id, type: r.type, updated_at: now + 100000,
+      // `now`, NOT `now + 100000`. Sync is last-write-wins on updated_at,
+      // and a tombstone stamped 100 seconds into the FUTURE outranks the next
+      // harness run's fixture, which stamps itself `now + 1..n`. So running
+      // the two harnesses back to back -- which is the whole verification
+      // routine -- had the second one tombstone-block its own fixture and
+      // then time out waiting for a row it had just written. It looked
+      // exactly like a rendering regression; the database said otherwise
+      // (107 rows, live: 0). A plain `now` still beats every stale row,
+      // which were written in the past, and still loses to the app's own
+      // writes during the run, which happen after. All three orderings hold.
+      id: r.id, type: r.type, updated_at: now,
       device_id: "verify", deleted: 1, body: "{}",
     }));
 
@@ -194,8 +204,20 @@ async function touchDrag(page, fromSel, toSel) {
   await new Promise((r) => setTimeout(r, 500));
 }
 
+// How far the content has travelled, whatever is doing the travelling. The
+// document is not the scroller on a phone any more -- #root is exactly one
+// viewport tall and .grid scrolls inside it -- so reading window.scrollY
+// reports a truthful 0 for a drag that scrolled perfectly well. Summing every
+// candidate keeps this honest on both layouts without the harness having to
+// know which one it is looking at.
+const scrollPos = (page) => page.evaluate(() => {
+  let total = window.scrollY;
+  for (const el of document.querySelectorAll(".grid, .card-body")) total += el.scrollTop;
+  return total;
+});
+
 // Start a touch drag, park the finger in the bottom edge band, and report how
-// far the page scrolled on its own. Returns pixels moved.
+// far the content scrolled on its own. Returns pixels moved.
 async function holdAtBottomEdge(page, rowSel) {
   // Centre the row first. Grabbing whatever happens to be at the bottom of
   // the screen presses on the sticky dock instead of the row, and the drag
@@ -212,7 +234,7 @@ async function holdAtBottomEdge(page, rowSel) {
   // starts on the very next frame, so sampling after the move can easily
   // read a page that has already travelled -- or already hit the bottom, at
   // which point the delta is a truthful zero for an untruthful reason.
-  const before = await page.evaluate(() => window.scrollY);
+  const before = await scrollPos(page);
 
   const touch = await page.touchscreen.touchStart(box.x + box.width / 2, box.y + box.height / 2);
   const move = (x, y) => (touch?.move ? touch.move(x, y) : page.touchscreen.touchMove(x, y));
@@ -224,7 +246,7 @@ async function holdAtBottomEdge(page, rowSel) {
 
   await move(box.x + box.width / 2, vh - 24); // inside EDGE_PX of the bottom
   await new Promise((r) => setTimeout(r, 600)); // hold still and let it run
-  const after = await page.evaluate(() => window.scrollY);
+  const after = await scrollPos(page);
   await end();
   await new Promise((r) => setTimeout(r, 400));
   return after - before;
@@ -363,12 +385,15 @@ try {
   await phone.setViewport({ width: 390, height: 700, hasTouch: true, isMobile: true });
   await phone.reload({ waitUntil: "networkidle0" });
   await phone.waitForSelector(".task-row");
-  await phone.evaluate(() => window.scrollTo(0, 0));
+  await phone.evaluate(() => {
+    window.scrollTo(0, 0);
+    for (const el of document.querySelectorAll(".grid, .card-body")) el.scrollTop = 0;
+  });
   await new Promise((r) => setTimeout(r, 200));
 
   const scrolled = await holdAtBottomEdge(phone, ".task-row");
-  check("TOUCH: holding at the bottom edge scrolls the page while dragging",
-    scrolled > 0, `scrollY moved ${scrolled}px`);
+  check("TOUCH: holding at the bottom edge scrolls the list while dragging",
+    scrolled > 0, `content moved ${scrolled}px`);
 } finally {
   if (phoneContext) await phoneContext.close();
   await browser.close();

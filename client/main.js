@@ -16,6 +16,7 @@ import { mountTasks } from "./ui/tasks.js";
 import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
+import { lockZoom } from "./core/zoom-lock.js";
 
 const NAME = "Samuel";
 
@@ -579,6 +580,9 @@ async function boot() {
 // would fire a real, unhandled-rejection-prone network call against a
 // relative URL with no page to mount into.
 if (typeof document !== "undefined") {
+  // Before boot(), not after: the listener has to exist for the first pinch,
+  // and boot() awaits a network round-trip before it resolves.
+  lockZoom(document);
   boot();
 }
 

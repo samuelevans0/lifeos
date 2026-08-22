@@ -1,12 +1,18 @@
-# Reference copy only -- this file does NOT deploy anything. The pinger is
-# pasted into the Cloudflare dashboard by hand (Workers & Pages -> Create
-# Worker -> paste src/index.js's contents), because the Pages-scoped deploy
-# token used for the rest of this repo cannot deploy Workers. See
-# docs/DEPLOY.md for the exact steps.
+# The pinger IS deployed from here now (2026-08-21). It used to be a hand-paste
+# into the Cloudflare dashboard, because the Pages-scoped API token this repo's
+# automation uses has no Workers scope and cannot create a Worker at all. That
+# was never done, which is why /api/tick had never once fired in production --
+# no 9 AM brief, and after Phase 5, no reminders either, since both ride the
+# same minute tick.
 #
-# Kept here so the intended settings are version-controlled even though the
-# dashboard is the actual source of truth for what's live -- the same
-# pattern Soda City Cubing's cron-pinger/wrangler.toml already uses.
+# `npx wrangler login` (OAuth, scope `workers (write)`) fixed that. Deploy with:
+#
+#   unset CLOUDFLARE_API_TOKEN     # takes precedence over OAuth and lacks the scope
+#   cd cron-pinger && npx wrangler deploy
+#
+# TICK_SECRET is NOT here and must never be -- it is a secret, set once with
+# `npx wrangler secret put TICK_SECRET` and stored by Cloudflare. APP_ORIGIN is
+# not secret, so it lives in [vars] below where it is version-controlled.
 name = "samuelos-tick-pinger"
 main = "src/index.js"
 compatibility_date = "2026-06-01"
@@ -14,14 +20,12 @@ compatibility_date = "2026-06-01"
 [triggers]
 crons = ["* * * * *"]
 
-# Set on the Worker itself, in the dashboard (Settings -> Variables and
-# Secrets) -- NOT here, and NOT via this file:
-#   APP_ORIGIN   Plaintext variable, e.g. "https://os.374585.xyz" -- NO
-#                trailing slash (docs/DEPLOY.md explains why that matters).
-#   TICK_SECRET  Secret (not Plaintext) -- must match the Pages project's
-#                own TICK_SECRET exactly, including no trailing newline.
+[vars]
+# NO trailing slash. The pinger builds `${APP_ORIGIN}/api/tick`; a trailing
+# slash makes that `//api/tick`, which does not equal `/api/tick` under
+# src/index.js's exact-string route match, and the request dies as a bare 405
+# from the static-asset handler with no hint the endpoint exists.
 #
-# A Worker with only a cron trigger and no route correctly shows "No URLs
-# enabled" in the dashboard's Workers list -- that label describes inbound
-# routes, which this Worker has none of; it only ever makes an outbound
-# fetch. Don't mistake it for a sign the Worker is misconfigured.
+# Change this to https://os.374585.xyz once that custom domain is attached
+# (docs/DEPLOY.md section 7) -- it is not, today.
+APP_ORIGIN = "https://samuelos.pages.dev"
