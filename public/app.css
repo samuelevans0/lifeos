@@ -253,10 +253,37 @@ body.app-open .grid { overflow: hidden; }
      renderShell already stamps data-card on every section. */
   .card[data-card="calendar"] { order: -1; }
 
-  /* NO min-height. Cards size to their content -- a card holding two rows is
-     two rows tall. The rule that used to live here (`min-height: 60vh`) padded
-     every card to 60% of the viewport whether it had twelve rows or two, and
-     was the entire cause of the dead space under the Calendar's list. */
+  /* min-height: auto, undoing the base rule's `min-height: 0`.
+
+     THE CARDS OVERLAPPED. He photographed the Habits rows painting straight
+     through the Tasks card below them, and both cards' footers drawn on top
+     of each other at the bottom of the list.
+
+     Measured: the habits card's box was 267px holding 410px of content, and
+     the tasks card's 267px holding 498px -- identical heights, and the three
+     rows summed to exactly the scroller's height. That sum is the tell.
+     `min-height: 0` removes a grid item's AUTOMATIC MINIMUM SIZE, so the
+     grid's auto rows were free to size a card smaller than its content and
+     split the viewport between them instead. `overflow-y: visible` on the
+     body then did what it says and painted the remainder outside the card,
+     over whatever came next.
+
+     Latent until this media query stopped the document scrolling. With an
+     auto-height .grid the free space is infinite and every track grows to
+     max-content, so nothing ever shrank; giving .grid a definite height is
+     what made the negative-free-space case reachable at all.
+
+     The base rule stays as it is. On desktop the page does not scroll and
+     each card scrolls its own body -- shrinking a card below its content is
+     exactly what has to happen there, and `min-height: 0` is what permits
+     it. The two layouts want opposite things from the same declaration. */
+  .card { min-height: auto; }
+
+  /* NO min-height here either. Cards size to their content -- a card holding
+     two rows is two rows tall. The rule that used to live here
+     (`min-height: 60vh`) padded every card to 60% of the viewport whether it
+     had twelve rows or two, and was the entire cause of the dead space under
+     the Calendar's list. */
   .card-body { overflow-y: visible; }
 
   /* A real tab bar: full width, five equal columns, 44px targets, and the

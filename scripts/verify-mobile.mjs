@@ -63,12 +63,43 @@ async function seed(cookie) {
   const cookieHeader = { ...headers, cookie: `${cookie.name}=${cookie.value}` };
   const now = Date.now();
   const rows = [];
+  // Two projects, so the Tasks card carries headings the way his does.
+  ["Berry Hill Site", "SamuelOS"].forEach((name, i) => {
+    rows.push({
+      id: `m-proj-${i}`, type: "project", updated_at: now + i, device_id: "verify", deleted: 0,
+      body: JSON.stringify({ name, order: i }),
+    });
+  });
+
   for (let i = 0; i < 30; i += 1) {
     rows.push({
       id: `m-task-${i}`, type: "task", updated_at: now + i, device_id: "verify", deleted: 0,
-      body: JSON.stringify({ title: `Overflow task number ${i + 1}`, project: null, order: i, completedAt: null }),
+      body: JSON.stringify({
+        title: `Overflow task number ${i + 1}`,
+        project: i < 6 ? `m-proj-${i % 2}` : null,
+        order: i, completedAt: null,
+      }),
     });
   }
+
+  // FIVE HABITS, and this is the whole reason the overlap shipped.
+  //
+  // The fixture used to be thirty tasks and nothing else, so the Habits card
+  // was two lines tall and exactly one card on the dashboard could overflow.
+  // The bug needs TWO cards that each want more room than is left -- that is
+  // when the grid starts dividing the viewport between them instead of
+  // sizing them to their content -- and a one-tall-card fixture cannot
+  // produce it. Every check here passed while he was looking at habit rows
+  // painted through the middle of the Tasks card.
+  ["Workout", "Meditate", "Walk", "Read", "Stretch"].forEach((name, i) => {
+    rows.push({
+      id: `m-habit-${i}`, type: "habit", updated_at: now + i, device_id: "verify", deleted: 0,
+      body: JSON.stringify({
+        name, kind: "check", target: 1, unit: null,
+        order: i, createdOn: "2026-01-01", archived: false,
+      }),
+    });
+  });
   // Same tombstone rule as the other two harnesses: `now`, never a future
   // stamp. See the comment in verify-drag.mjs -- a tombstone in the future
   // outranks the NEXT run's fixture, and the failure then looks like a
@@ -120,6 +151,7 @@ await page.goto(ORIGIN, { waitUntil: "networkidle0" });
 await page.reload({ waitUntil: "networkidle0" });
 await page.waitForSelector(".dock", { timeout: 15000 });
 await page.waitForSelector(".task-row", { timeout: 15000 });
+await page.waitForSelector(".habit-row", { timeout: 15000 });
 
 try {
   // ---- the document itself cannot scroll ---------------------------------
@@ -160,6 +192,37 @@ try {
     `overflow-y: ${grid.overflowY}, moved ${grid.moved}px`);
   check("cards size to their content rather than stretching to fill",
     grid.alignContent === "start", `align-content: ${grid.alignContent}`);
+
+  // ---- no card paints outside its own box --------------------------------
+  //
+  // He photographed this one too: the Habits card's rows drawn straight
+  // through the Tasks card below them, and both cards' footers stacked on top
+  // of each other at the bottom of the list. The cause was `min-height: 0`
+  // on .card, which removes a grid item's automatic minimum size and so let
+  // the grid's auto rows size a card SMALLER than its content once .grid
+  // became a fixed-height scroller.
+  //
+  // Rects here, not elementFromPoint -- the opposite choice from the check
+  // above, and deliberately. That one asks what is PAINTED in a region; this
+  // one asks where the layout PUT things. A card whose content reaches past
+  // its own border box is wrong whether or not something else happens to be
+  // covering the evidence.
+  const spills = await page.evaluate(() => {
+    const out = [];
+    for (const card of document.querySelectorAll(".card")) {
+      const bottom = card.getBoundingClientRect().bottom;
+      let deepest = bottom;
+      for (const d of card.querySelectorAll("*")) {
+        const r = d.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > deepest) deepest = r.bottom;
+      }
+      const by = Math.round(deepest - bottom);
+      if (by > 1) out.push(`${card.dataset.card} by ${by}px`);
+    }
+    return out;
+  });
+  check("no card's content paints outside the card",
+    spills.length === 0, spills.join(", ") || "every card contains its own rows");
 
   // ---- and still nothing below the bar at the very end of the list -------
   const belowEnd = await paintedBelowDock(page);
