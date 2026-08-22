@@ -491,8 +491,11 @@ try {
   const overdueHeading = await page.$$eval(
     '[data-card="calendar"] .calendar-card-day', (n) => n.map((e) => e.textContent),
   );
-  check("overdue is headed as such, above Today",
-    overdueHeading[0] === "Overdue" && overdueHeading.includes("Today"),
+  // ONE reminders group, not an Overdue section and a Today section. The
+  // overdue rows carry their own red due date now, so the heading that used to
+  // be the only thing telling them apart is redundant and gone.
+  check("reminders are one group, headed once, above the events",
+    overdueHeading[0] === "Reminders" && !overdueHeading.includes("Overdue"),
     overdueHeading.join(" > ") || "(none)");
   // A reminder is removed by ticking it and by NOTHING else. This card is the
   // first thing on the dashboard and is where a reminder is actually SEEN --

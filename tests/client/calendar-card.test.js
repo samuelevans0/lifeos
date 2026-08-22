@@ -54,60 +54,82 @@ describe("upcomingRows", () => {
     expect(overflow).toBe(1);
   });
 
-  // ---- overdue reminders ------------------------------------------------
+  // ---- reminders ---------------------------------------------------------
   //
-  // The owner asked for reminders on this card to be "today, and overdue" --
-  // a narrower window than the events beside them, and one that reaches
-  // BACKWARDS. An overdue reminder is due before today, so the agenda index
-  // (built from today forwards) cannot contain it at all; it is passed in
-  // separately and merged here.
+  // One group, not an Overdue section and a Today section. Splitting them put
+  // a heading between two rows that read as one list, and the heading carried
+  // the only thing telling them apart -- so a row said nothing about itself.
+  // The overdue ones carry their own due date now, and ride at the top.
+  //
+  // They also arrive pre-sorted (sectionReminders' own order) and this must
+  // not re-sort them; the caller is the single authority on what "overdue
+  // first, oldest highest" means.
 
-  const remOverdue = (id, due, at = null) => ({ id, title: id, due, at, notes: "" });
+  const rem = (id, due, at = null) => ({ id, title: id, due, at, notes: "" });
 
-  it("puts overdue reminders above everything, oldest first as given", () => {
+  it("puts reminders above the events, in the order given", () => {
     const idx = indexFor([ev("today-event", TODAY)]);
     const { rows } = upcomingRows(idx, {
       today: TODAY, days: 1, limit: 12,
-      overdue: [remOverdue("missed-monday", "2026-08-17"), remOverdue("missed-tuesday", "2026-08-18")],
+      reminders: [rem("missed-monday", "2026-08-17"), rem("missed-tuesday", "2026-08-18")],
     });
     expect(rows.map((r) => r.row.title))
       .toEqual(["missed-monday", "missed-tuesday", "today-event"]);
   });
 
-  it("flags them so the view can head them Overdue rather than with a date", () => {
-    const idx = indexFor([ev("today-event", TODAY)]);
+  it("heads them once, as one group, however many there are", () => {
+    const idx = indexFor([]);
     const { rows } = upcomingRows(idx, {
-      today: TODAY, days: 1, limit: 12, overdue: [remOverdue("missed", "2026-08-17")],
+      today: TODAY, days: 1, limit: 12,
+      reminders: [rem("a", "2026-08-17"), rem("b", TODAY), rem("c", TODAY)],
+    });
+    expect(rows.filter((r) => r.firstOfDay).length).toBe(1);
+    expect(rows[0].firstOfDay).toBe(true);
+    expect(rows.every((r) => r.group === "reminders")).toBe(true);
+  });
+
+  it("marks which ones are actually overdue, so the row can show a red date", () => {
+    const idx = indexFor([]);
+    const { rows } = upcomingRows(idx, {
+      today: TODAY, days: 1, limit: 12,
+      reminders: [rem("late", "2026-08-17"), rem("due-now", TODAY)],
     });
     expect(rows[0].overdue).toBe(true);
-    expect(rows[0].firstOfDay).toBe(true);
-    // Only the first, or the view would print the heading twice.
-    expect(rows[1].overdue).toBeUndefined();
+    expect(rows[0].date).toBe("2026-08-17");
+    // Due today is NOT overdue -- it has all day left to be done.
+    expect(rows[1].overdue).toBe(false);
   });
 
   it("gives them the agenda row shape so nothing downstream special-cases them", () => {
     const idx = indexFor([]);
     const { rows } = upcomingRows(idx, {
       today: TODAY, days: 1, limit: 12,
-      overdue: [remOverdue("untimed", "2026-08-17"), remOverdue("timed", "2026-08-18", "14:30")],
+      reminders: [rem("untimed", "2026-08-17"), rem("timed", "2026-08-18", "14:30")],
     });
     expect(rows[0].row).toMatchObject({ kind: "reminder", title: "untimed", allDay: true });
     expect(rows[1].row).toMatchObject({ kind: "reminder", title: "timed", allDay: false, start: "14:30" });
   });
 
-  it("counts overdue toward the limit and the overflow", () => {
+  it("counts reminders toward the limit and the overflow", () => {
     const idx = indexFor([ev("a", TODAY), ev("b", TODAY)]);
     const { rows, overflow } = upcomingRows(idx, {
       today: TODAY, days: 1, limit: 2,
-      overdue: [remOverdue("x", "2026-08-17"), remOverdue("y", "2026-08-18")],
+      reminders: [rem("x", "2026-08-17"), rem("y", "2026-08-18")],
     });
     expect(rows.map((r) => r.row.title)).toEqual(["x", "y"]);
     expect(overflow).toBe(2);
   });
 
-  it("behaves exactly as before when there is nothing overdue", () => {
+  it("marks events as a day group, so they keep their Today/Tomorrow headings", () => {
+    const idx = indexFor([ev("now", TODAY), ev("later", "2026-08-21")]);
+    const { rows } = upcomingRows(idx, { today: TODAY, days: 1, limit: 12, reminders: [] });
+    expect(rows.map((r) => r.group)).toEqual(["day", "day"]);
+    expect(rows.map((r) => r.firstOfDay)).toEqual([true, true]);
+  });
+
+  it("behaves exactly as before when there are no reminders", () => {
     const idx = indexFor([ev("now", TODAY)]);
-    const { rows, overflow } = upcomingRows(idx, { today: TODAY, days: 1, limit: 12, overdue: [] });
+    const { rows, overflow } = upcomingRows(idx, { today: TODAY, days: 1, limit: 12, reminders: [] });
     expect(rows.map((r) => r.row.title)).toEqual(["now"]);
     expect(overflow).toBe(0);
   });

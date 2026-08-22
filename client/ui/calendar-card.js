@@ -22,10 +22,10 @@ import { currentToday } from "./task-form.js";
 const DAYS_AHEAD = 1;
 const ROW_LIMIT = 12;
 
-// A reminder record in the shape the agenda draws, so overdue rows can share
+// A reminder record in the shape the agenda draws, so reminder rows share
 // every line of rendering with the dated ones instead of growing a second
 // branch in paint().
-function overdueRow(reminder) {
+function reminderRow(reminder) {
   return {
     kind: "reminder",
     id: reminder.id,
@@ -36,25 +36,42 @@ function overdueRow(reminder) {
   };
 }
 
-export function upcomingRows(index, { today, days = DAYS_AHEAD, limit = ROW_LIMIT, overdue = [] }) {
+// ONE reminders group, not an Overdue section and a Today section.
+//
+// Splitting them put a heading between two rows that read as one list, and the
+// heading carried the only thing that distinguished them -- so a row said
+// nothing about itself and you had to look upward to find out what it was.
+// Overdue rows now carry their due date, in red, on the row. The heading
+// becomes redundant and goes.
+//
+// `reminders` arrives already ordered: overdue first, oldest at the top, then
+// today's. That is sectionReminders' own sort, not a second opinion about it.
+export function upcomingRows(index, { today, days = DAYS_AHEAD, limit = ROW_LIMIT, reminders = [] }) {
   const rows = [];
-  let total = overdue.length;
+  let total = reminders.length;
 
-  // Before today's, always. Something already missed outranks something that
-  // has not happened yet, and it is the reason the card is worth a glance.
-  for (let i = 0; i < overdue.length; i += 1) {
+  for (let i = 0; i < reminders.length; i += 1) {
     if (rows.length < limit) {
-      rows.push({ date: overdue[i].due, row: overdueRow(overdue[i]), firstOfDay: i === 0, overdue: true });
+      rows.push({
+        date: reminders[i].due,
+        row: reminderRow(reminders[i]),
+        firstOfDay: i === 0,
+        group: "reminders",
+        overdue: reminders[i].due < today,
+      });
     }
   }
 
+  // Events keep their day headings. "Today" and "Tomorrow" are genuinely
+  // about WHEN, which is the thing an event is organised by; a reminder is
+  // organised by whether it is done.
   for (let offset = 0; offset <= days; offset += 1) {
     const date = offset === 0 ? today : addDays(today, offset);
     const dayRows = index.get(date) || [];
     total += dayRows.length;
     for (let i = 0; i < dayRows.length; i += 1) {
       if (rows.length < limit) {
-        rows.push({ date, row: dayRows[i], firstOfDay: i === 0 });
+        rows.push({ date, row: dayRows[i], firstOfDay: i === 0, group: "day" });
       }
     }
   }
@@ -107,12 +124,12 @@ export function mountCalendarCard(root, { store }) {
   function paint({ events, reminders, today }) {
     root.textContent = "";
 
-    // Only TODAY's reminders go into the agenda. Passing them all would put
-    // tomorrow's in the Tomorrow group, which is the thing he asked to stop:
-    // a reminder is a job to do on its day, and listing it a day early is
-    // noise he cannot act on. Overdue ones are handled separately below --
-    // they fall outside this window entirely, being in the past.
+    // Overdue then today, and nothing further out: a reminder due tomorrow is
+    // not actionable today and only lengthens the list. sectionReminders sorts
+    // overdue oldest-first, so the longer something has been sitting there the
+    // higher it rides.
     const sections = sectionReminders(reminders, today);
+    const cardReminders = [...sections.overdue, ...sections.today];
 
     // Here rather than in main.js because this is the one place in the app
     // that already reloads reminders on every trigger that matters: mount, a
@@ -121,11 +138,16 @@ export function mountCalendarCard(root, { store }) {
     // pocket, instead of waiting for the next push to correct it.
     applyBadge(badgeCount(reminders, today));
 
+    // Events only. Reminders are their own group above, built straight from
+    // the records -- a reminder's stored `due` IS its current occurrence
+    // (complete() rolls it forward), so there is nothing for the expander to
+    // work out, and routing them through it would only put them back into day
+    // buckets this card no longer has.
     const index = buildAgendaIndex({
       from: today,
       to: addDays(today, DAYS_AHEAD),
       events,
-      reminders: sections.today,
+      reminders: [],
       feedEvents: feed ? feed.events : [],
     });
 
@@ -136,7 +158,7 @@ export function mountCalendarCard(root, { store }) {
       ));
     }
 
-    const { rows, overflow } = upcomingRows(index, { today, overdue: sections.overdue });
+    const { rows, overflow } = upcomingRows(index, { today, reminders: cardReminders });
 
     // Nothing at all rather than a sentence saying so. An empty card is
     // already legible as empty, and on a phone -- where cards size to their
@@ -147,22 +169,29 @@ export function mountCalendarCard(root, { store }) {
     const list = el("ul", "calendar-card-rows");
     for (const entry of rows) {
       if (entry.firstOfDay) {
-        const heading = el(
-          "li",
-          entry.overdue ? "calendar-card-day calendar-card-day-overdue" : "calendar-card-day",
-          entry.overdue ? "Overdue" : dayHeading(entry.date, today),
-        );
-        list.append(heading);
+        list.append(el(
+          "li", "calendar-card-day",
+          entry.group === "reminders" ? "Reminders" : dayHeading(entry.date, today),
+        ));
       }
       const item = el("li", `calendar-card-row calendar-card-row-${entry.row.kind}`);
       if (entry.overdue) item.classList.add("calendar-card-row-overdue");
       if (entry.row.kind === "reminder") item.append(reminderCheck(entry.row, completeReminder));
-      // An overdue reminder shows the day it was due, not a time. "—" would
-      // say nothing, and the useful fact is how long it has been sitting.
-      item.append(el(
-        "span", "calendar-card-time",
-        entry.overdue ? entry.date.slice(5) : (entry.row.allDay ? "—" : entry.row.start),
-      ));
+
+      // The left column, and the rule is: put something there or put nothing
+      // there. It used to render an em dash for anything untimed, which is a
+      // character that means nothing plus a reserved 2.1rem column holding it
+      // -- the indent he circled. An untimed reminder is not "no time", it is
+      // a thing with no time, and the honest way to draw that is to leave the
+      // space out entirely rather than fill it with a placeholder.
+      //
+      // Events keep the dash. A day's events are read as a column of times and
+      // the alignment is doing real work there; a reminders list is not.
+      const when = entry.overdue
+        ? entry.date.slice(5)
+        : (entry.row.allDay ? (entry.group === "day" ? "—" : null) : entry.row.start);
+      if (when !== null) item.append(el("span", "calendar-card-time", when));
+
       item.append(el("span", "calendar-card-title", entry.row.title));
       list.append(item);
     }
