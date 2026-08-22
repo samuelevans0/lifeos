@@ -171,7 +171,37 @@ trailing newline on one side or the other is the first thing to suspect —
 re-`printf`-pipe the secret on both the Pages project and the pinger Worker
 (§6) and retest before looking anywhere else.
 
-## 6. Paste the pinger Worker (dashboard, not CLI)
+## 6. The pinger Worker — DONE 2026-08-22, and deployed from the CLI
+
+**Superseded.** This section described a hand-paste into the dashboard because
+the Pages-scoped token this repo automates with has no Workers scope. That is
+still true of the token, but `npx wrangler login` grants `workers (write)`,
+so the Worker is now deployed from source like everything else:
+
+```
+unset CLOUDFLARE_API_TOKEN     # takes precedence over OAuth and lacks the scope
+cd cron-pinger && npx wrangler deploy
+printf %s "$TICK_SECRET" | npx wrangler secret put TICK_SECRET
+```
+
+`cron-pinger/wrangler.toml` carries the `* * * * *` trigger and `APP_ORIGIN`
+in `[vars]`; only `TICK_SECRET` is set out of band, because it is a secret.
+Deploy output must show `schedule: * * * * *` — a Worker with the code up and
+no trigger attached looks completely healthy and never runs.
+
+Confirm with the heartbeat, never with the dashboard:
+
+```
+npx wrangler d1 execute <database_id> --remote -y --command   "SELECT datetime(last_tick_at/1000,'unixepoch'), last_result FROM debrief_state"
+```
+
+It should be seconds old. If `debrief_state` returns no row at all, no
+authenticated tick has ever landed — check the secret matches the Pages
+project's byte for byte before suspecting the cron.
+
+The original dashboard walkthrough follows, still valid as a fallback.
+
+## 6b. Paste the pinger Worker (dashboard, the old way)
 
 The Pages-scoped deploy token used above cannot deploy Workers — this step
 genuinely cannot be scripted with the credentials this repo's automation
@@ -408,7 +438,10 @@ CREATE TABLE reminders_sent (
 CREATE INDEX idx_reminders_sent_fire ON reminders_sent(fire_at);
 ```
 
-### The pinger is now the thing standing between reminders and the phone
+### The pinger WAS the thing standing between reminders and the phone
+
+**Resolved 2026-08-22 — see section 6.** Kept below for the reasoning.
+
 
 §6 was never done, so `POST /api/tick` has never fired in production. That
 meant no 9 AM brief. It now also means **no reminders at all** — they are
