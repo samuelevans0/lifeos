@@ -1662,6 +1662,19 @@ body.dnd-active {
    just draws boxes. */
 .calendar-card-day-overdue { color: var(--bad); border-bottom-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
 .calendar-card-row-overdue .calendar-card-time { color: var(--bad); }
+
+/* The tick box on a reminder row. align-self: center because .calendar-card-row
+   is align-items: baseline -- correct for the time and title, which are text,
+   and wrong for a box, which would otherwise hang off the text baseline. */
+.calendar-card-check { flex: none; align-self: center; }
+.calendar-card-row-overdue .calendar-card-check:checked {
+  background: var(--bad); border-color: var(--bad);
+}
+
+/* A reminder row gives up some of the time column to make room for the box.
+   2.9rem is sized for "09:00"; a reminder shows either a short date or an
+   em dash, and neither needs it. */
+.calendar-card-row-reminder .calendar-card-time { min-width: 2.1rem; }
 .calendar-card-row-task .calendar-card-time { color: var(--warn); }
 .calendar-card-empty, .calendar-card-more, .calendar-card-notice {
   font-family: var(--mono); font-size: 0.68rem; color: var(--dim); padding: 0.3rem 0;

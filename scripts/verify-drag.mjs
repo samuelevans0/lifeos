@@ -13,6 +13,11 @@
 import puppeteer from "puppeteer";
 
 const ORIGIN = process.env.SOS_ORIGIN || "http://localhost:8787";
+// Derived, not hardcoded to "localhost". SOS_ORIGIN is advertised as
+// configurable, but a cookie pinned to localhost is simply not sent to
+// 127.0.0.1 -- so pointing the harness at another host logged it out and it
+// timed out waiting for a shell that was never going to render.
+const COOKIE_DOMAIN = new URL(ORIGIN).hostname;
 const PASSWORD = process.env.SOS_PASSWORD || "screenshot-password-1234";
 const KDF_ITERATIONS = 600000;
 
@@ -259,7 +264,7 @@ const browser = await puppeteer.launch({ headless: true });
 let phoneContext = null;
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 1600 });
-await page.setCookie({ ...cookie, domain: "localhost", path: "/" });
+await page.setCookie({ ...cookie, domain: COOKIE_DOMAIN, path: "/" });
 await page.goto(ORIGIN, { waitUntil: "networkidle0" });
 await page.reload({ waitUntil: "networkidle0" }); // sync pull lands
 await page.waitForSelector('[data-project-id="v-proj-alpha"]', { timeout: 10000 });
@@ -365,7 +370,7 @@ try {
   // the phone layout; the height only has to fit the fixture, because
   // reaching an off-screen target is the NEXT check's job, not this one's.
   await phone.setViewport({ width: 390, height: 1400, hasTouch: true, isMobile: true });
-  await phone.setCookie({ ...cookie, domain: "localhost", path: "/" });
+  await phone.setCookie({ ...cookie, domain: COOKIE_DOMAIN, path: "/" });
   await phone.goto(ORIGIN, { waitUntil: "networkidle0" });
   await phone.reload({ waitUntil: "networkidle0" });
   // Wait for the PLACEHOLDER, not just the project: the group renders from

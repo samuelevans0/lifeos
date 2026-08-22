@@ -16,6 +16,11 @@
 import puppeteer from "puppeteer";
 
 const ORIGIN = process.env.SOS_ORIGIN || "http://localhost:8787";
+// Derived, not hardcoded to "localhost". SOS_ORIGIN is advertised as
+// configurable, but a cookie pinned to localhost is simply not sent to
+// 127.0.0.1 -- so pointing the harness at another host logged it out and it
+// timed out waiting for a shell that was never going to render.
+const COOKIE_DOMAIN = new URL(ORIGIN).hostname;
 const PASSWORD = process.env.SOS_PASSWORD || "screenshot-password-1234";
 const KDF_ITERATIONS = 600000;
 
@@ -110,7 +115,7 @@ await seed(cookie);
 const browser = await puppeteer.launch({ headless: true });
 const page = await browser.newPage();
 await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
-await page.setCookie({ ...cookie, domain: "localhost", path: "/" });
+await page.setCookie({ ...cookie, domain: COOKIE_DOMAIN, path: "/" });
 await page.goto(ORIGIN, { waitUntil: "networkidle0" });
 await page.reload({ waitUntil: "networkidle0" });
 await page.waitForSelector(".dock", { timeout: 15000 });

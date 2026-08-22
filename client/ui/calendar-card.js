@@ -75,6 +75,27 @@ function dayHeading(date, today) {
   return date;
 }
 
+// A reminder is removed by ticking it and by NOTHING else -- that is the whole
+// design of the feature. So every surface that shows one has to offer the tick,
+// and this card was the last one that did not.
+//
+// It is also the one that mattered most. The Calendar app has had checkboxes
+// in the day, week and month views since the last pass, but this card is the
+// first thing on the dashboard (order: -1 on mobile) and is where a reminder is
+// actually SEEN. Putting the control only where he would have to go looking for
+// it is the same mistake as the last round, one surface further out.
+function reminderCheck(row, onComplete) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "calendar-card-check check";
+  box.setAttribute("aria-label", `Done: ${row.title}`);
+  box.addEventListener("change", () => {
+    box.disabled = true;
+    onComplete(row);
+  });
+  return box;
+}
+
 export function mountCalendarCard(root, { store }) {
   const eventsModel = createEventsModel(store);
   const remindersModel = createRemindersModel(store);
@@ -135,6 +156,7 @@ export function mountCalendarCard(root, { store }) {
       }
       const item = el("li", `calendar-card-row calendar-card-row-${entry.row.kind}`);
       if (entry.overdue) item.classList.add("calendar-card-row-overdue");
+      if (entry.row.kind === "reminder") item.append(reminderCheck(entry.row, completeReminder));
       // An overdue reminder shows the day it was due, not a time. "—" would
       // say nothing, and the useful fact is how long it has been sitting.
       item.append(el(
@@ -147,6 +169,24 @@ export function mountCalendarCard(root, { store }) {
     root.append(list);
 
     if (overflow > 0) root.append(el("p", "calendar-card-more", `+${overflow} more`));
+  }
+
+  // Repaints from local data rather than calling refresh(): the reminder is
+  // already written, and refresh() would also re-fetch the subscribed feed over
+  // the network for a change that cannot possibly have altered it. Repainting
+  // is what puts the new count on the app icon, since paint() sets the badge.
+  //
+  // A repeating reminder does not vanish here -- complete() rolls it to its
+  // next occurrence, which may well be today again. That is the model's call,
+  // not this card's, and it is the same behaviour as ticking one in the app.
+  async function completeReminder(row) {
+    try {
+      await remindersModel.complete(row.id, currentToday());
+      paint(await readLocal());
+    } catch (err) {
+      console.error("couldn't tick that reminder off:", err);
+      paint(await readLocal());
+    }
   }
 
   async function readLocal() {

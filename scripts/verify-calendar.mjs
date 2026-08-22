@@ -14,6 +14,11 @@
 import puppeteer from "puppeteer";
 
 const ORIGIN = process.env.SOS_ORIGIN || "http://localhost:8787";
+// Derived, not hardcoded to "localhost". SOS_ORIGIN is advertised as
+// configurable, but a cookie pinned to localhost is simply not sent to
+// 127.0.0.1 -- so pointing the harness at another host logged it out and it
+// timed out waiting for a shell that was never going to render.
+const COOKIE_DOMAIN = new URL(ORIGIN).hostname;
 const PASSWORD = process.env.SOS_PASSWORD || "screenshot-password-1234";
 const KDF_ITERATIONS = 600000;
 
@@ -242,7 +247,7 @@ const browser = await puppeteer.launch({ headless: true });
 let phoneContext = null;
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 1400 });
-await page.setCookie({ ...cookie, domain: "localhost", path: "/" });
+await page.setCookie({ ...cookie, domain: COOKIE_DOMAIN, path: "/" });
 await installFeedStub(page);
 await page.goto(ORIGIN, { waitUntil: "networkidle0" });
 await page.reload({ waitUntil: "networkidle0" }); // the sync pull lands
@@ -489,6 +494,54 @@ try {
   check("overdue is headed as such, above Today",
     overdueHeading[0] === "Overdue" && overdueHeading.includes("Today"),
     overdueHeading.join(" > ") || "(none)");
+  // A reminder is removed by ticking it and by NOTHING else. This card is the
+  // first thing on the dashboard and is where a reminder is actually SEEN --
+  // and it was the last surface with no box on it, which is what "there is
+  // still no checkbox for reminders" meant. Checked LAST in this section
+  // because ticking is destructive to the fixture above.
+  const cardBoxes = await page.$$eval(
+    '[data-card="calendar"] .calendar-card-row-reminder',
+    (rows) => ({
+      rows: rows.length,
+      boxed: rows.filter((r) => r.querySelector('input[type="checkbox"]')).length,
+    }),
+  );
+  check("every reminder on the dashboard card carries a checkbox",
+    cardBoxes.rows > 0 && cardBoxes.boxed === cardBoxes.rows,
+    `${cardBoxes.boxed}/${cardBoxes.rows} boxed`);
+
+  // Rendering is the precondition, never the feature -- a box that is 0px, or
+  // sits behind its own row, renders perfectly and cannot be hit.
+  const cardBoxHit = await page.$eval(".calendar-card-check", (box) => {
+    const r = box.getBoundingClientRect();
+    return {
+      w: Math.round(r.width), h: Math.round(r.height),
+      onTop: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === box,
+    };
+  });
+  check("that checkbox is a real, hittable control",
+    cardBoxHit.w >= 14 && cardBoxHit.h >= 14 && cardBoxHit.onTop,
+    `${cardBoxHit.w}x${cardBoxHit.h}, on top: ${cardBoxHit.onTop}`);
+
+  await page.click(".calendar-card-row-reminder .calendar-card-check");
+  await page.waitForFunction(
+    () => ![...document.querySelectorAll('[data-card="calendar"] .calendar-card-title')]
+      .some((n) => n.textContent === "overdue-reminder"),
+    { timeout: 8000 },
+  ).catch(() => {});
+  const afterTick = await page.$$eval(
+    '[data-card="calendar"] .calendar-card-title', (n) => n.map((e) => e.textContent));
+  check("ticking it on the dashboard removes it",
+    !afterTick.includes("overdue-reminder"), afterTick.join() || "(none)");
+
+  // And it was WRITTEN, not merely removed from the DOM.
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForSelector('[data-card="calendar"]', { timeout: 10000 });
+  await new Promise((r) => setTimeout(r, 1200));
+  const cardAfterReload = await page.$$eval(
+    '[data-card="calendar"] .calendar-card-title', (n) => n.map((e) => e.textContent));
+  check("and it stays ticked across a reload",
+    !cardAfterReload.includes("overdue-reminder"), cardAfterReload.join() || "(none)");
 
   // ---- the phone ----------------------------------------------------------
   // Its own browser context, so IndexedDB starts empty: a phone is a fresh
@@ -496,7 +549,7 @@ try {
   phoneContext = await browser.createBrowserContext();
   const phone = await phoneContext.newPage();
   await phone.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
-  await phone.setCookie({ ...cookie, domain: "localhost", path: "/" });
+  await phone.setCookie({ ...cookie, domain: COOKIE_DOMAIN, path: "/" });
   await installFeedStub(phone);
   await phone.goto(ORIGIN, { waitUntil: "networkidle0" });
   await phone.reload({ waitUntil: "networkidle0" });
