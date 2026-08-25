@@ -31,6 +31,11 @@ function timeLabel(row) {
 // and Week views were not, at first: they rendered reminders as timeline
 // blocks and only wired up editing for events. A reminder you can see and
 // cannot tick is worse than one you cannot see.
+// NO BOX ON A PROJECTED OCCURRENCE (row.projected, set by expand.js when a
+// repeating reminder is drawn on a date it has not reached yet). Ticking one
+// would roll the reminder forward from its REAL due date, so the row he
+// pressed would stay put and a different one would move -- a box that lies
+// about what it does is worse than no box at all.
 function reminderCheck(row, onComplete) {
   const box = document.createElement("input");
   box.type = "checkbox";
@@ -69,7 +74,8 @@ export function buildDayView({
     const strip = el("ul", "day-allday");
     for (const row of allDay) {
       const item = el("li", `day-allday-row day-allday-row-${row.kind}`);
-      if (row.kind === "reminder" && onCompleteReminder) {
+      if (row.projected) item.classList.add("is-projected");
+      if (row.kind === "reminder" && !row.projected && onCompleteReminder) {
         item.append(reminderCheck(row, onCompleteReminder));
       }
       item.append(el("span", "day-allday-title", row.title));
@@ -104,6 +110,7 @@ export function buildDayView({
   for (const block of blocks) {
     const { row } = block;
     const node = el("article", `day-block day-block-${row.kind}`);
+    if (row.projected) node.classList.add("is-projected");
     positionBlock(node, block);
 
     node.append(el("span", "day-block-time", timeLabel(row)));
@@ -117,7 +124,7 @@ export function buildDayView({
     }
 
     if (row.kind === "reminder") {
-      if (onCompleteReminder) node.prepend(reminderCheck(row, onCompleteReminder));
+      if (!row.projected && onCompleteReminder) node.prepend(reminderCheck(row, onCompleteReminder));
       if (onEditReminder) {
         // The whole block opens the editor, like an event's does -- a block
         // can be twenty pixels tall and a button inside one is not a control

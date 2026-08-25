@@ -39,13 +39,20 @@ function makeLookup(events, reminders) {
     if (record && record.id) own.set(record.id, record.alerts);
   }
   // A REMINDER also alerts at its own due moment, not only at its offsets --
-  // the due moment IS the thing being announced. Offset 0 means "at start" for
-  // a timed one and "on the day" for an all-day one, which is exactly right in
-  // both cases, so it is simply added to whatever offsets were chosen.
+  // the due moment IS the thing being announced. Offset 0 means "at the time"
+  // for a timed one and "on the day" for an untimed one, which is exactly
+  // right in both cases, so it is always present whatever the record says.
+  //
+  // AN UNTIMED ONE GETS NOTHING ELSE: "reminders with a date and no time
+  // should not be reminded of any time besides the day of". The forms stopped
+  // offering lead times for those, but the records he had already saved still
+  // carry them, and this is what decides whether a stored offset ever fires --
+  // so the rule is enforced here rather than left to a migration that would
+  // have to catch every device's copy.
   for (const record of reminders) {
     if (!record || !record.id) continue;
     const chosen = Array.isArray(record.alerts) ? record.alerts : [];
-    own.set(record.id, chosen.includes(0) ? chosen : [0, ...chosen]);
+    own.set(record.id, record.at ? [0, ...chosen.filter((v) => v !== 0)] : [0]);
   }
   return own;
 }

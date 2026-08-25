@@ -26,6 +26,11 @@ function hourLabel(minutes) {
 // Same box as the day view's, and for the same reason: a reminder is removed
 // by ticking it and by nothing else, so every surface that shows one has to
 // offer the tick.
+// NO BOX ON A PROJECTED OCCURRENCE (row.projected, set by expand.js when a
+// repeating reminder is drawn on a date it has not reached yet). Ticking one
+// would roll the reminder forward from its REAL due date, so the row he
+// pressed would stay put and a different one would move -- a box that lies
+// about what it does is worse than no box at all.
 function reminderCheck(row, onComplete) {
   const box = document.createElement("input");
   box.type = "checkbox";
@@ -83,7 +88,8 @@ export function buildWeekView({
       const strip = el("ul", "week-allday");
       for (const row of col.allDay) {
         const item = el("li", `week-allday-row week-allday-row-${row.kind}`);
-        if (row.kind === "reminder" && onCompleteReminder) {
+        if (row.projected) item.classList.add("is-projected");
+        if (row.kind === "reminder" && !row.projected && onCompleteReminder) {
           item.append(reminderCheck(row, onCompleteReminder));
         }
         item.append(el("span", "week-allday-text", row.title));
@@ -129,6 +135,7 @@ export function buildWeekView({
     for (const block of col.blocks) {
       const { row } = block;
       const node = el("article", `day-block day-block-${row.kind}`);
+      if (row.projected) node.classList.add("is-projected");
       node.style.setProperty("--top", String(block.topMinutes));
       node.style.setProperty("--height", String(block.heightMinutes));
       node.style.setProperty("--col", String(block.column));
@@ -142,7 +149,7 @@ export function buildWeekView({
       node.title = [row.title, row.location, row.notes].filter(Boolean).join(" · ");
 
       if (row.kind === "reminder") {
-        if (onCompleteReminder) node.prepend(reminderCheck(row, onCompleteReminder));
+        if (!row.projected && onCompleteReminder) node.prepend(reminderCheck(row, onCompleteReminder));
         if (onEditReminder) {
           node.classList.add("day-block-editable");
           node.tabIndex = 0;

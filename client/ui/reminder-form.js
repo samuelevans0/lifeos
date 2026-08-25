@@ -9,6 +9,7 @@
 
 import { buildRepeatControls, repeatFormValues, repeatFromFormValues } from "./repeat-controls.js";
 import { buildReminderPicker } from "./reminder-picker.js";
+import { reminderOptionsFor, reminderLockedFor, reminderAlertNote } from "../core/reminders.js";
 import { RepeatValidationError } from "../core/tasks-model.js";
 import { assertValidReminder, ReminderRecordError } from "../core/reminders-model.js";
 
@@ -54,7 +55,11 @@ export function reminderFromFormValues(values) {
     due: values.due || null,
     at: timed ? (values.at || null) : null,
     repeat,
-    alerts: Array.isArray(values.alerts) ? values.alerts : [],
+    // Untimed means ON THE DAY AND NOTHING ELSE. Enforced here as well as in
+    // the picker, because this function is the tested one -- a caller that
+    // builds values by hand must not be able to smuggle "1 day before" back
+    // in through a form that no longer offers it.
+    alerts: timed && Array.isArray(values.alerts) ? values.alerts : [],
     completedAt: values.completedAt ?? null,
     createdAt: values.createdAt || Date.now(),
   };
@@ -144,6 +149,12 @@ export function buildReminderForm({ initial = {}, submitLabel = "Save", onDone, 
   const alerts = buildReminderPicker({
     initial: values.alerts,
     allDay: !values.timed,
+    // A reminder's menu is not an event's -- see client/core/reminders.js.
+    // Untimed: no menu at all, just the sentence saying it fires on the day.
+    // Timed: "At the time" locked on, and the menu is the nudges before it.
+    options: reminderOptionsFor,
+    locked: reminderLockedFor,
+    note: reminderAlertNote,
     classes: {
       field: "event-field event-field-wide",
       label: "event-label",
@@ -169,9 +180,9 @@ export function buildReminderForm({ initial = {}, submitLabel = "Save", onDone, 
   cancel.addEventListener("click", () => onCancel && onCancel());
   actions.append(submit, cancel);
 
-  // A reminder alerts at its due moment whatever else is chosen, so the picker
-  // is offering EXTRA nudges before it. Said in the label rather than left for
-  // him to work out from an empty selection that still buzzes.
+  // Unticking "At a particular time" empties the alert menu, which is the
+  // whole of the new rule and would otherwise look like a rendering fault --
+  // hence the sentence the picker paints in its place.
   function syncEnabled() {
     atField.hidden = !timedBox.checked;
     alerts.setAllDay(!timedBox.checked);

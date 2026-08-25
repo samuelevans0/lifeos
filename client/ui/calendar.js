@@ -328,6 +328,10 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
           const list = el("span", "calendar-chips");
           for (const row of rows.slice(0, MAX_MARKERS)) {
             const chip = el("span", `calendar-chip calendar-chip-${row.kind}`);
+            // A future turn of a repeating reminder. Drawn, because seeing
+            // where it lands is the whole point of putting it on a month
+            // grid, but drawn quieter than the one that is actually due.
+            if (row.projected) chip.classList.add("is-projected");
             // The time first when there is one, so a glance down a week reads
             // as a schedule rather than a list of names.
             if (!row.allDay) chip.append(el("span", "calendar-chip-time", row.start));
@@ -430,18 +434,25 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
     }
     if (row.kind === "reminder") {
       // Tickable in place. The box is the ONLY thing that removes a
-      // reminder, so it has to be reachable everywhere one is shown.
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.className = "overdue-check check";
-      box.setAttribute("aria-label", `Done: ${row.title}`);
-      box.addEventListener("change", async () => {
-        box.disabled = true;
-        await remindersModel.complete(row.id, today);
-        await loadLocal();
-        render();
-      });
-      item.prepend(box);
+      // reminder, so it has to be reachable everywhere one is shown --
+      // EXCEPT on a projected occurrence (expand.js sets row.projected when a
+      // repeating reminder is drawn on a date it has not reached yet).
+      // Ticking one of those would roll the reminder forward from its real due
+      // date, leaving the row he pressed exactly where it was.
+      if (!row.projected) {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.className = "overdue-check check";
+        box.setAttribute("aria-label", `Done: ${row.title}`);
+        box.addEventListener("change", async () => {
+          box.disabled = true;
+          await remindersModel.complete(row.id, today);
+          await loadLocal();
+          render();
+        });
+        item.prepend(box);
+      }
+      if (row.projected) item.classList.add("is-projected");
       item.append(el("span", "calendar-tag", "REM"));
 
       const edit = el("button", "calendar-edit", "Edit");
@@ -686,6 +697,12 @@ export function mountCalendar(root, { store, today = currentToday() } = {}) {
       events,
       reminders,
       feedEvents: feed ? feed.events : [],
+      // A repeating reminder draws its future occurrences HERE and only here.
+      // This is the surface that answers "what does my month look like", where
+      // a fortnightly reminder appearing once was simply wrong. The dashboard
+      // card lists what is outstanding today and the push pass decides what to
+      // buzz about -- neither wants a date he has not reached yet.
+      expandReminders: true,
     });
 
     // The panel owns the floating button and the sheet directly, so neither

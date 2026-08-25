@@ -12,6 +12,17 @@ export function buildReminderPicker({
   initial = [],
   allDay = false,
   classes,
+  // The three seams a REMINDER uses and an event does not. Defaulted to the
+  // event behaviour, so event-form.js and the feed bell are untouched.
+  //
+  //   options -- the clickable menu.
+  //   locked  -- offsets that are ALWAYS on: drawn pressed, not clickable,
+  //              and never part of read(). A reminder's due moment is one.
+  //   note    -- the sentence shown when the menu is empty, so a control that
+  //              vanishes still says what happens instead.
+  options = offsetsFor,
+  locked = () => [],
+  note = () => "",
 }) {
   const { field, label, chips: chipsClass, chip: chipClass } = classes;
 
@@ -26,14 +37,41 @@ export function buildReminderPicker({
   chips.className = chipsClass;
   wrap.append(chips);
 
+  const noteEl = document.createElement("p");
+  noteEl.className = "picker-note";
+  wrap.append(noteEl);
+
   let mode = Boolean(allDay);
   // Kept as a Set rather than read back off the DOM, so setAllDay can decide
   // what survives a unit change without the buttons it is about to destroy.
-  let chosen = new Set(normaliseReminders(initial, mode));
+  //
+  // Filtered to what is actually on OFFER, not merely to what is a legal
+  // offset for the unit. An untimed reminder saved before this rule existed
+  // carries "1 day before"; that value is still legal for an all-day EVENT, so
+  // normaliseReminders keeps it, and without this filter read() would hand it
+  // straight back and re-save the behaviour he asked to be rid of.
+  const offered = () => new Set(options(mode).map((o) => o.value));
+  let chosen = new Set([...normaliseReminders(initial, mode)].filter((v) => offered().has(v)));
 
   function paint() {
     chips.textContent = "";
-    for (const option of offsetsFor(mode)) {
+
+    // Before the choices, because it is the thing that happens first.
+    for (const option of locked(mode)) {
+      const fixed = document.createElement("span");
+      fixed.className = `${chipClass} ${chipClass}-on ${chipClass}-fixed`;
+      fixed.textContent = option.label;
+      // Not a <button aria-pressed>: it is not a control, and offering one
+      // that refuses to toggle is the same lie in a different shape.
+      fixed.title = "Always on — the due moment is the thing being announced.";
+      chips.append(fixed);
+    }
+
+    const menu = options(mode);
+    noteEl.textContent = menu.length === 0 ? note(mode) : "";
+    noteEl.hidden = noteEl.textContent === "";
+
+    for (const option of menu) {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = chipClass;
@@ -61,7 +99,7 @@ export function buildReminderPicker({
 
     applyValues(values, nextAllDay = mode) {
       mode = Boolean(nextAllDay);
-      chosen = new Set(normaliseReminders(values, mode));
+      chosen = new Set([...normaliseReminders(values, mode)].filter((v) => offered().has(v)));
       paint();
     },
 
@@ -73,8 +111,7 @@ export function buildReminderPicker({
       const next = Boolean(nextAllDay);
       if (next === mode) return;
       mode = next;
-      const allowed = new Set(offsetsFor(mode).map((o) => o.value));
-      chosen = new Set([...chosen].filter((v) => allowed.has(v)));
+      chosen = new Set([...chosen].filter((v) => offered().has(v)));
       paint();
     },
   };

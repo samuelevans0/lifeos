@@ -82,6 +82,25 @@ async function seed(cookie) {
     });
   }
 
+  // ONE task with a note longer than the row can show. The row clamps notes to
+  // two lines, so "does the panel show more than the row did" is not a
+  // question a fixture of bare titles can even ask -- every task here had an
+  // empty note, and a panel that rendered nothing at all would have passed.
+  rows.push({
+    id: "m-task-noted", type: "task", updated_at: now + 40, device_id: "verify", deleted: 0,
+    body: JSON.stringify({
+      title: "A task with a long note",
+      notes: [
+        "First line of a long note, which the row clamps away.",
+        "Second line, still visible in the row.",
+        "Third line, which is the first thing the row hides.",
+        "Fourth line, here to make the block taller than two lines by a clear margin.",
+        "Fifth line, so that a clamp of any small number still fails this.",
+      ].join("\n"),
+      project: null, order: -1, completedAt: null,
+    }),
+  });
+
   // FIVE HABITS, and this is the whole reason the overlap shipped.
   //
   // The fixture used to be thirty tasks and nothing else, so the Habits card
@@ -224,6 +243,76 @@ try {
   check("no card's content paints outside the card",
     spills.length === 0, spills.join(", ") || "every card contains its own rows");
 
+  // ---- tapping a task opens it, and it is readable -----------------------
+  //
+  // "Let me click onto a task with a long notes section, to see the whole
+  // thing, check it off (or uncheck it before I close it) and also copy/paste
+  // the note." Four claims, and every one of them is invisible to a unit test:
+  // whether a REAL tap (not element.click()) reaches the handler at all,
+  // whether the note is still line-clamped, whether selection is on, and
+  // whether ticking leaves the panel standing.
+  const taskBox = await page.evaluate(() => {
+    const row = [...document.querySelectorAll(".task-row")].find((r) => /a long note/.test(r.textContent));
+    if (!row) return null;
+    row.scrollIntoView({ block: "center" });
+    const r = row.querySelector(".task-info").getBoundingClientRect();
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + 10) };
+  });
+  if (taskBox) await page.touchscreen.tap(taskBox.x, taskBox.y);
+  await page.waitForSelector(".task-detail-panel", { timeout: 5000 }).catch(() => {});
+
+  const panel = await page.evaluate(() => {
+    const p = document.querySelector(".task-detail-panel");
+    if (!p) return null;
+    const notes = document.querySelector(".task-detail-notes");
+    const cs = getComputedStyle(notes);
+    return {
+      // The row clamps to two lines; the panel must not, or opening a task
+      // shows exactly what the row already showed.
+      clamped: cs.webkitLineClamp !== "none",
+      // scrollHeight <= clientHeight means the whole note is laid out, not cut.
+      whole: notes.scrollHeight <= notes.clientHeight + 1,
+      selectable: cs.userSelect === "text",
+      hasClose: Boolean(document.querySelector(".task-detail-close")),
+      closeTarget: (() => {
+        const c = document.querySelector(".task-detail-close").getBoundingClientRect();
+        return Math.min(c.width, c.height);
+      })(),
+    };
+  });
+  check("a tap on a task row opens the task", panel !== null,
+    panel ? "panel is up" : "nothing opened");
+  check("the panel shows the whole note, unclamped and selectable",
+    Boolean(panel) && !panel.clamped && panel.whole && panel.selectable,
+    panel ? `clamped ${panel.clamped}, whole ${panel.whole}, select ${panel.selectable}` : "no panel");
+  check("the close X is a real touch target",
+    Boolean(panel) && panel.closeTarget >= 44,
+    panel ? `${panel.closeTarget}px` : "no panel");
+
+  // Ticking must NOT close it -- he asked to be able to untick before closing,
+  // and a top-level task leaves the list the moment it is completed, so
+  // auto-closing would take the undo away at exactly the wrong moment.
+  await page.evaluate(() => document.querySelector(".task-detail-check").click());
+  await new Promise((r) => setTimeout(r, 800));
+  const afterTick = await page.evaluate(() => {
+    const p = document.querySelector(".task-detail-panel");
+    if (!p) return null;
+    return { checked: document.querySelector(".task-detail-check").checked };
+  });
+  check("ticking the box in the panel does not close the panel",
+    afterTick !== null && afterTick.checked === true,
+    afterTick ? "still open, box ticked" : "the panel closed");
+
+  // Put it back, so the rest of the run sees the fixture it expects.
+  if (afterTick) {
+    await page.evaluate(() => document.querySelector(".task-detail-check").click());
+    await new Promise((r) => setTimeout(r, 800));
+  }
+
+  await page.evaluate(() => document.querySelector(".task-detail-close")?.click());
+  await new Promise((r) => setTimeout(r, 300));
+  check("the X closes it", await page.$(".task-detail-panel") === null);
+
   // ---- and still nothing below the bar at the very end of the list -------
   const belowEnd = await paintedBelowDock(page);
   check("still nothing below the app bar with the list scrolled to its end",
@@ -298,16 +387,28 @@ try {
     `${formScroll.down}px down, ${formScroll.across}px across`);
 
   // ---- the dashboard holds still behind an open app ----------------------
-  const behind = await page.evaluate(() => {
-    const g = document.querySelector(".grid");
-    const before = g.scrollTop;
-    g.scrollTop = 5000;
-    window.scrollTo(0, 5000);
-    return { gridMoved: g.scrollTop !== before, windowMoved: window.scrollY !== 0 };
-  });
+  //
+  // A REAL GESTURE, not `g.scrollTop = 5000`. Assigning scrollTop scrolls a
+  // scrollable element unconditionally -- no overlay, and no
+  // overscroll-behavior, can stop a script from doing it. This check used to
+  // do exactly that and passed for an accident: an earlier check had already
+  // scrolled the grid to its maximum, so the assignment had nowhere to go and
+  // "did not move" meant "was already at the end". Adding a task above the
+  // list moved the grid off its maximum and the accident showed itself.
+  //
+  // Wheeling over the open panel is the thing he would actually do, and it is
+  // what overscroll-behavior: contain exists to answer.
+  const before = await page.evaluate(() => document.querySelector(".grid").scrollTop);
+  await page.mouse.move(195, 500);
+  await page.mouse.wheel({ deltaY: 1200 });
+  await new Promise((r) => setTimeout(r, 300));
+  const behind = await page.evaluate(() => ({
+    grid: document.querySelector(".grid").scrollTop,
+    scrollY: window.scrollY,
+  }));
   check("the dashboard cannot scroll behind an open app",
-    !behind.gridMoved && !behind.windowMoved,
-    `grid moved: ${behind.gridMoved}, window moved: ${behind.windowMoved}`);
+    behind.grid === before && behind.scrollY === 0,
+    `grid ${before} -> ${behind.grid}, window scrollY ${behind.scrollY}`);
 } finally {
   await browser.close();
 }

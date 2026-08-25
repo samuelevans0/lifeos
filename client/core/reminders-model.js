@@ -73,6 +73,13 @@ function normalise(fields) {
     // normalise() runs first and must not be the thing that throws.
     alerts = Array.isArray(fields.alerts) ? fields.alerts : [];
   }
+  // An untimed reminder fires on the day and at no other time -- see
+  // reminderOptionsFor in reminders.js. STRIPPED here rather than rejected,
+  // which is the one place this codebase's "block, never normalise" rule does
+  // not apply: records written before the rule existed carry "1 day before",
+  // and refusing them would make an old reminder impossible to edit at all.
+  if (!at) alerts = [];
+
   return {
     title: String(fields.title ?? "").trim(),
     notes: String(fields.notes ?? ""),

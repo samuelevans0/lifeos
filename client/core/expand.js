@@ -82,7 +82,13 @@ function sortRows(rows) {
   });
 }
 
-export function buildAgendaIndex({ from, to, events = [], feedEvents = [], reminders = [] }) {
+export function buildAgendaIndex({
+  from, to, events = [], feedEvents = [], reminders = [],
+  // Whether a repeating reminder draws its FUTURE occurrences as well as the
+  // one it is currently sitting on. Opt-in, and the reason is in the reminder
+  // loop at the bottom of this function.
+  expandReminders = false,
+}) {
   const index = new Map();
 
   for (const event of events) {
@@ -140,19 +146,42 @@ export function buildAgendaIndex({ from, to, events = [], feedEvents = [], remin
   for (const reminder of reminders) {
     if (reminder.completedAt) continue;
     if (!reminder.due) continue;
-    if (compare(reminder.due, from) < 0 || compare(reminder.due, to) > 0) continue;
-    pushRow(index, reminder.due, {
-      kind: "reminder",
-      id: reminder.id,
-      title: reminder.title,
-      allDay: !reminder.at,
-      start: reminder.at || null,
-      end: null,
-      location: "",
-      notes: reminder.notes || "",
-      spanStart: reminder.due,
-      spanEnd: reminder.due,
-    });
+
+    // A repeating reminder's stored `due` IS its current occurrence -- ticking
+    // it is the only thing that rolls it forward -- so for a long time the
+    // calendar drew "every other Tuesday" exactly once and nothing after it.
+    // Right for the dashboard card, which lists what is outstanding; wrong for
+    // a month grid, where a fortnightly reminder should look fortnightly.
+    //
+    // OPT-IN, because the other caller is the push pass (src/brief/
+    // reminders.js) and an occurrence he has not reached yet is not something
+    // to buzz about. Expanding there would make an unticked daily reminder
+    // alert every single morning while still being overdue from the first one
+    // -- turning "stays until it is ticked" into a nag, which is the exact
+    // behaviour reminders were built to avoid.
+    const dates = expandReminders
+      ? expandOwn({ date: reminder.due, repeat: reminder.repeat }, from, to)
+      : (compare(reminder.due, from) < 0 || compare(reminder.due, to) > 0 ? [] : [reminder.due]);
+
+    for (const date of dates) {
+      pushRow(index, date, {
+        kind: "reminder",
+        id: reminder.id,
+        title: reminder.title,
+        allDay: !reminder.at,
+        start: reminder.at || null,
+        end: null,
+        location: "",
+        notes: reminder.notes || "",
+        // TRUE for an occurrence the record has not reached yet. It carries no
+        // checkbox anywhere it is drawn: ticking one would roll the reminder
+        // forward from its REAL due date, which is neither what the box says
+        // nor what pressing it would appear to have done.
+        projected: date !== reminder.due,
+        spanStart: date,
+        spanEnd: date,
+      });
+    }
   }
   for (const rows of index.values()) sortRows(rows);
   return index;

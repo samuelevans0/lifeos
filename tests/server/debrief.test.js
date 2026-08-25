@@ -60,6 +60,20 @@ describe("composeDebrief", () => {
     await env.DB.prepare("DELETE FROM calendar_feeds").run();
   });
 
+  // He reported seeing "From SamuelOS" above the morning brief and asked for
+  // just "GM, Samuel". Nothing in this codebase writes that phrase -- the app
+  // name over a notification is the browser's own attribution row, and the
+  // Push API gives a page no way to set or suppress it. This pins the half we
+  // DO control, so that if the phrase ever does start coming from here, the
+  // suite says so rather than a person having to read a lock screen.
+  it("sends a title of exactly 'GM, Samuel', with no sender prefix", async () => {
+    await seed("event", "e1", event({ title: "Dentist", start: "14:30" }));
+    const { title } = await composeDebrief(env.DB, OPTS);
+    expect(title).toBe("GM, Samuel");
+    expect(title).not.toMatch(/samuelos/i);
+    expect(title).not.toMatch(/from/i);
+  });
+
   describe("events", () => {
     it("names each one on its own line, with its time", async () => {
       await seed("event", "e1", event({ title: "Dentist", start: "14:30" }));

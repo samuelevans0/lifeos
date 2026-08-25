@@ -1,4 +1,5 @@
 import { buildTaskForm, currentToday } from "./task-form.js";
+import { openTaskDetail } from "./task-detail.js";
 import { makeSortable } from "./dnd.js";
 
 // ---------------------------------------------------------------------------
@@ -63,6 +64,46 @@ function buildAddSection(model, refresh) {
   wrap.append(stub);
   return wrap;
 }
+// Opening one task. Shared by tapping the row and by the menu's Edit item, so
+// there is one place a task is read and edited rather than two that drift.
+//
+// Re-reads through load() rather than trusting the closed-over `task`: the
+// row's copy can be one edit stale if a sync pull landed between paints. This
+// is the same reasoning the old inline Edit handler carried, kept with it.
+async function openDetail(task, ctx, { edit = false } = {}) {
+  // One at a time. There is an await before the panel is mounted, so a
+  // double-tap -- or a tap on one row while another row's panel is still
+  // loading -- would otherwise stack two overlays, and closing the top one
+  // would reveal the second rather than the list.
+  if (document.querySelector(".task-detail-overlay")) return;
+
+  const { model, today, projectsById, refresh } = ctx;
+  const tasks = await model.load();
+  const current = tasks.find((t) => t.id === task.id) || task;
+
+  const handle = openTaskDetail({
+    task: current,
+    projectName: current.project ? projectsById.get(current.project) || "" : "",
+    onToggle: async (t) => {
+      if (t.completedAt) await model.uncomplete(t.id);
+      else await model.complete(t.id, today);
+      await refresh();
+      // Read the result back instead of assuming it. complete() on a task
+      // with a repeat rule RESCHEDULES rather than completing, so "I ticked
+      // it, therefore it is done" is not a safe inference -- and the box in
+      // the panel has to show what actually happened.
+      const after = (await model.load()).find((x) => x.id === t.id);
+      return after ? after.completedAt ?? null : null;
+    },
+    onSave: async (fields) => {
+      await model.update(current.id, fields);
+      await refresh();
+    },
+  });
+
+  if (edit) handle.edit();
+}
+
 function buildRow(task, ctx) {
   const { model, today, projectsById, refresh, sectionKey } = ctx;
 
@@ -94,6 +135,28 @@ function buildRow(task, ctx) {
 
     const info = document.createElement("div");
     info.className = "task-info";
+
+    // Tapping the title or the note opens the task. A DIV with a click
+    // listener, deliberately not a <button>: dnd.js refuses to start a drag
+    // from `button, input, textarea, select, a, form`, so making this a button
+    // would take away the only comfortable place on the row to grab it.
+    //
+    // Guarded by DISTANCE rather than by a drag flag. Three gestures end in a
+    // click here and only one of them means "open me": a tap, a drag that was
+    // dropped back where it started, and a swipe to select the note's text.
+    // Measuring how far the pointer travelled separates them without knowing
+    // anything about the drag machinery.
+    let downAt = null;
+    info.addEventListener("pointerdown", (event) => {
+      downAt = { x: event.clientX, y: event.clientY };
+    });
+    info.addEventListener("click", (event) => {
+      if (event.target.closest("button, input, a")) return;
+      if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 5) return;
+      openDetail(task, ctx);
+    });
+    // The row is not focusable (see above), so the keyboard route in is the
+    // menu's Edit. This only exists for a pointer.
 
     const title = document.createElement("div");
     title.className = task.completedAt ? "task-title task-title-done" : "task-title";
@@ -186,27 +249,14 @@ function buildRow(task, ctx) {
       menuButton.setAttribute("aria-expanded", String(opening));
     });
 
-    addItem("Edit", async () => {
-      // Re-read the task's current fields via load() rather than reusing
-      // the closed-over `task` from the last refresh() -- the row's own
-      // in-memory copy could be one edit stale if another change landed
-      // between paints (e.g. a sync pull). This is load()'s one call site;
-      // see its comment on the model.
-      const tasks = await model.load();
-      const current = tasks.find((t) => t.id === task.id) || task;
-      row.textContent = "";
-      const { form, titleInput } = buildTaskForm({
-        initial: current,
-        submitLabel: "Save",
-        onCancel: () => renderContent(),
-        onDone: async (fields) => {
-          await model.update(task.id, fields);
-          await refresh();
-        },
-      });
-      row.append(form);
-      titleInput.focus();
-    });
+    // Opens the same panel a tap opens, already in edit mode.
+    //
+    // It used to build the form INTO the row, which put it in the row grid's
+    // first (checkbox-width) column: 185px of form beside 226px of nothing,
+    // on a 430px row. The panel is the fix for that as well as for reading a
+    // long note -- one wide surface for both, instead of a cramped one for
+    // editing and no surface at all for reading.
+    addItem("Edit", () => openDetail(task, ctx, { edit: true }));
 
     addItem("Delete", async () => {
       await model.remove(task.id);

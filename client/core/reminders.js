@@ -52,6 +52,45 @@ export function offsetsFor(allDay) {
   return allDay ? ALL_DAY_OFFSETS : TIMED_OFFSETS;
 }
 
+// ---------------------------------------------------------------------------
+// What a REMINDER offers, as against an event. Two differences, both asked for
+// after he had lived with the first version.
+//
+// UNTIMED: nothing to choose at all. "Reminders with a date and no time should
+// not be reminded of any time besides the day of." An event with no clock time
+// is a thing that OCCUPIES the day -- a flight, a holiday -- and knowing about
+// it a week out is the point. A reminder with no clock time is a job to do at
+// some point that day, and a buzz on Tuesday about Friday's is just noise you
+// cannot act on. So the menu is empty and the only alert is the one at
+// ALL_DAY_HOUR on the day itself.
+//
+// TIMED: the due moment is not a choice either, and never was. It is the thing
+// being announced, and src/brief/reminders.js has always fired it whether the
+// form asked for it or not. Rendering it as an UNPRESSED chip was therefore a
+// lie in both directions: pressing it changed nothing and leaving it alone
+// changed nothing. It is locked on now (reminderLockedFor) and what the menu
+// below offers is the extra nudges BEFORE it.
+// ---------------------------------------------------------------------------
+
+// "At the time", not "At start". A reminder does not start; it comes due.
+const AT_THE_TIME = { value: 0, label: "At the time" };
+
+export function reminderOptionsFor(allDay) {
+  return allDay ? [] : TIMED_OFFSETS.filter((o) => o.value !== AT_THE_TIME.value);
+}
+
+// Rendered pressed and not clickable. Empty for an untimed reminder, which
+// says what it does in words instead -- see reminderAlertNote.
+export function reminderLockedFor(allDay) {
+  return allDay ? [] : [AT_THE_TIME];
+}
+
+// The sentence that replaces an empty menu. Never let a control disappear
+// without saying what happens now that it is gone.
+export function reminderAlertNote(allDay) {
+  return allDay ? `On the day, at ${ALL_DAY_HOUR}.` : "";
+}
+
 export function reminderLabel(offset, allDay) {
   const hit = offsetsFor(allDay).find((o) => o.value === offset);
   return hit ? hit.label : `${offset}`;

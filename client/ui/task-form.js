@@ -48,7 +48,11 @@ export function buildTaskForm({ initial, submitLabel, onDone, onCancel }) {
   const notesField = fieldWrap("Notes");
   const notesInput = document.createElement("textarea");
   notesInput.className = "tasks-add-textarea";
-  notesInput.rows = 2;
+  // Four, not two. Two rows is a slot, not a notes field -- he pasted a
+  // paragraph into it and could see a line and a half of what he had written.
+  // The panel gives it more still (see .task-detail-form in app.css); this is
+  // the floor for the two places the form is still inline.
+  notesInput.rows = 4;
   notesInput.maxLength = 2000;
   notesInput.value = initial.notes || "";
   notesField.append(notesInput);

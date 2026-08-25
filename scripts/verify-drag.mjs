@@ -284,6 +284,15 @@ try {
     projBefore.join() === projAfter.join(),
     `projects ${projAfter.join()}`);
 
+  // A drag ends in a pointerup over the row, and a pointerup over a row is
+  // one `click` away from being a tap -- which now OPENS the task. The row's
+  // handler tells them apart by how far the pointer travelled; this is the
+  // check that says so, because every assertion above reads the STORE and
+  // would stay green with a panel sitting open over the whole list.
+  check("a drag does not open the task panel",
+    await page.$(".task-detail-panel") === null,
+    "no panel after the drop");
+
   // ---- 2. Unfiled task dragged onto a project gets filed ----
   await drag(page, '[data-id="v-u1"]', '[data-id="v-b1"]', "below");
   const betaIds = await idsIn(page, '[data-project-id="v-proj-beta"] > li');
