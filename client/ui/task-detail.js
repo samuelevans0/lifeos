@@ -19,6 +19,12 @@
 //   and there is a Copy button for the case where selecting a scrolled block
 //   of text with a thumb is the wrong thing to ask of anybody.
 //
+// Ticking and SAVING are deliberately opposite: ticking leaves the panel
+// standing (he asked to be able to untick before closing) and saving closes it
+// (he asked not to be shown the task again afterwards). Both are the same
+// rule underneath -- end where he expected to end up, not where the code
+// happens to have a view lying around.
+//
 // An overlay on document.body, not a node inside the card: mountTasks'
 // refresh() clears and rebuilds the whole list, and a panel parented to a row
 // would vanish the instant its own checkbox wrote something.
@@ -177,23 +183,33 @@ export function openTaskDetail({
     const actions = el("div", "task-detail-actions");
     const edit = el("button", "task-detail-edit", "Edit");
     edit.type = "button";
-    edit.addEventListener("click", renderEdit);
+    edit.addEventListener("click", () => renderEdit({ cameFromRead: true }));
     actions.append(edit);
     body.append(actions);
 
     close.focus();
   }
 
-  function renderEdit() {
+  // SAVING CLOSES. Asked for directly: "when I save a notes section, don't
+  // automatically have the task pop up show." Save is a finishing move -- the
+  // panel bouncing back to a read view he did not ask for means a second
+  // dismissal every single time he edits anything.
+  //
+  // Cancel is not the same gesture and does not get the same answer. It means
+  // "undo this edit", and where that lands depends on where the edit started:
+  // back to the task if he opened it to read and then chose Edit, closed if he
+  // came straight in through the row menu's Edit. Either way it returns him to
+  // where he was, which is the only thing Cancel ever promises.
+  function renderEdit({ cameFromRead = false } = {}) {
     body.textContent = "";
     const { form, titleInput } = buildTaskForm({
       initial: current,
       submitLabel: "Save",
-      onCancel: renderRead,
+      onCancel: cameFromRead ? renderRead : dismiss,
       onDone: async (fields) => {
         await onSave(fields);
         current = { ...current, ...fields };
-        renderRead();
+        dismiss();
       },
     });
     // The whole reason editing was moved in here: inside a .task-row the form
@@ -207,5 +223,8 @@ export function openTaskDetail({
   renderRead();
   mountTo.append(overlay);
 
-  return { overlay, close: dismiss, edit: renderEdit };
+  // `edit` is the row menu's entry point, so it did NOT come from the read
+  // view -- Cancel there closes rather than revealing a task he never asked
+  // to look at.
+  return { overlay, close: dismiss, edit: () => renderEdit({ cameFromRead: false }) };
 }

@@ -309,6 +309,34 @@ try {
     await new Promise((r) => setTimeout(r, 800));
   }
 
+  // Saving an edit CLOSES, rather than returning to the read view: "when I
+  // save a notes section, don't automatically have the task pop up show."
+  // The opposite of the tick above, and for the same reason -- end where he
+  // expected to end up.
+  await page.evaluate(() => document.querySelector(".task-detail-edit").click());
+  await page.waitForSelector(".task-detail-form", { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => {
+    const area = document.querySelector(".task-detail-form .tasks-add-textarea");
+    if (!area) return;
+    area.value = `${area.value}\nEdited by the harness.`;
+    document.querySelector(".task-detail-form .tasks-add-submit").click();
+  });
+  await new Promise((r) => setTimeout(r, 900));
+  check("saving an edit closes the panel instead of showing the task again",
+    await page.$(".task-detail-panel") === null,
+    "panel gone after Save");
+
+  const saved = await page.evaluate(() => {
+    const row = [...document.querySelectorAll(".task-row")].find((r) => /a long note/.test(r.textContent));
+    return row ? /Edited by the harness/.test(row.textContent) : false;
+  });
+  check("and the edit was actually written", saved, saved ? "note updated in the row" : "the edit was lost");
+
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll(".task-row")].find((r) => /a long note/.test(r.textContent));
+    row?.querySelector(".task-info").click();
+  });
+  await page.waitForSelector(".task-detail-panel", { timeout: 5000 }).catch(() => {});
   await page.evaluate(() => document.querySelector(".task-detail-close")?.click());
   await new Promise((r) => setTimeout(r, 300));
   check("the X closes it", await page.$(".task-detail-panel") === null);
