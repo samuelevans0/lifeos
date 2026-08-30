@@ -1,0 +1,190 @@
+// Drives the real Notes app in a real browser. Every control is used and its
+// resulting state is read back; rendering alone is never considered a pass.
+// Usage: node scripts/verify-notes.mjs (with wrangler dev on port 8787)
+
+import puppeteer from "puppeteer";
+
+const ORIGIN = process.env.SOS_ORIGIN || "http://localhost:8787";
+const COOKIE_DOMAIN = new URL(ORIGIN).hostname;
+const PASSWORD = process.env.SOS_PASSWORD || "screenshot-password-1234";
+const KDF_ITERATIONS = 600000;
+const enc = new TextEncoder();
+const toHex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+const randomBytes = (count) => crypto.getRandomValues(new Uint8Array(count));
+const headers = { "content-type": "application/json", origin: ORIGIN };
+
+async function deriveAuthToken(password, saltHex, iterations) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(saltHex), iterations, hash: "SHA-256" }, base, 256);
+  return toHex(new Uint8Array(bits));
+}
+
+async function auth() {
+  const kdfSalt = toHex(randomBytes(16));
+  const authToken = await deriveAuthToken(PASSWORD, kdfSalt, KDF_ITERATIONS);
+  let res = await fetch(`${ORIGIN}/api/setup`, {
+    method: "POST", headers,
+    body: JSON.stringify({ authToken, kdfSalt, kdfIterations: KDF_ITERATIONS }),
+  });
+  if (res.status === 409) {
+    const kdf = await (await fetch(`${ORIGIN}/api/kdf`)).json();
+    const token = await deriveAuthToken(PASSWORD, kdf.kdfSalt, kdf.kdfIterations);
+    res = await fetch(`${ORIGIN}/api/login`, {
+      method: "POST", headers, body: JSON.stringify({ authToken: token }),
+    });
+  }
+  if (!res.ok) throw new Error(`auth ${res.status}`);
+  const [name, value] = res.headers.get("set-cookie").split(";")[0].split("=");
+  return { name, value };
+}
+
+// The browser profile is new for each run, but the local D1 database is
+// shared across runs. Tombstone only prior notes so the first assertion owns
+// its fixture without disturbing the rest of the local app data.
+async function seed(cookie) {
+  const authenticatedHeaders = { ...headers, cookie: `${cookie.name}=${cookie.value}` };
+  const existing = await (await fetch(`${ORIGIN}/api/sync?since=0&limit=500`, {
+    headers: authenticatedHeaders,
+  })).json();
+  const now = Date.now();
+  const rows = (existing.rows || [])
+    .filter((row) => row.type === "note" && !row.deleted)
+    .map((row) => ({
+      id: row.id, type: "note", updated_at: now + 10000,
+      device_id: "verify-notes", deleted: 1, body: "{}",
+    }));
+  if (!rows.length) return;
+  const res = await fetch(`${ORIGIN}/api/sync`, {
+    method: "POST", headers: authenticatedHeaders, body: JSON.stringify({ rows }),
+  });
+  if (!res.ok) throw new Error(`seed ${res.status}: ${await res.text()}`);
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const cardTexts = (page) => page.$$eval(".notes-card", (nodes) => nodes.map((node) => node.textContent));
+
+async function openNotes(page) {
+  await page.goto(`${ORIGIN}/#/notes`, { waitUntil: "networkidle2", timeout: 30000 });
+  await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
+}
+
+async function createRenderedNote(page, title) {
+  await page.click(".notes-card-new");
+  await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });
+  await page.type(".note-title-input", title);
+  await page.click(".note-body .note-line");
+  await page.keyboard.type("# Heading");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("**bold** text");
+  // Make a third, blank line active. The two meaningful lines are now both
+  // rendered, which lets this check exercise heading and inline rendering at
+  // once while preserving the editor's focused-line-is-raw contract.
+  await page.keyboard.press("Enter");
+  await page.click(".note-body .note-line:last-child");
+  await pause(700);
+}
+
+async function main() {
+  const cookie = await auth();
+  await seed(cookie);
+  const browser = await puppeteer.launch({ headless: true });
+  const results = [];
+  const check = (name, pass, detail = "") => {
+    results.push({ name, pass, detail });
+    console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? ` -- ${detail}` : ""}`);
+  };
+
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.setCookie({ ...cookie, domain: COOKIE_DOMAIN, path: "/" });
+
+    await openNotes(page);
+    check("1. grid begins with only the new-note tile", JSON.stringify(await cardTexts(page)) === JSON.stringify(["+ New note"]));
+
+    await page.click(".notes-card-new");
+    await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });
+    const sidebarTitles = await page.$$eval(".notes-sidebar-item-title", (nodes) => nodes.map((node) => node.textContent));
+    check("2. new note opens editor and sidebar entry", sidebarTitles.length === 1 && sidebarTitles[0] === "Untitled");
+
+    await page.type(".note-title-input", "Test note");
+    await page.click(".note-body .note-line");
+    await page.keyboard.type("# Heading");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("**bold** text");
+    await page.keyboard.press("Enter");
+    await page.click(".note-body .note-line:last-child");
+    await pause(700);
+    const rendered = await page.evaluate(() => {
+      const lines = document.querySelectorAll(".note-body .note-line");
+      return {
+        heading: lines[0]?.textContent || "",
+        bold: lines[1]?.querySelector("strong")?.textContent || "",
+      };
+    });
+    check("3. markdown renders outside the focused line", !rendered.heading.includes("#") && rendered.bold === "bold");
+
+    await page.reload({ waitUntil: "networkidle2", timeout: 30000 });
+    await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
+    const savedCard = await page.$eval(".notes-card:not(.notes-card-new)", (node) => ({
+      title: node.querySelector(".notes-card-title")?.textContent,
+      snippet: node.querySelector(".notes-card-snippet")?.textContent,
+    }));
+    check("4. reload shows title and markdown-free snippet",
+      savedCard.title === "Test note" && /Heading bold text/.test(savedCard.snippet) && !/[#*]/.test(savedCard.snippet));
+
+    await page.click(".notes-card:not(.notes-card-new)");
+    await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });
+    await page.click(".note-body .note-line");
+    const roundTrip = await page.$eval(".note-body .note-line", (node) => node.textContent);
+    check("5. reopening round-trips raw markdown", roundTrip === "# Heading");
+
+    await page.click(".notes-sidebar-back");
+    await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
+    await page.type(".notes-search", "no matching note");
+    const noMatch = await cardTexts(page);
+    await page.$eval(".notes-search", (input) => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const restored = await cardTexts(page);
+    check("6. search filters and clearing restores the note", noMatch.length === 1 && restored.length === 2);
+
+    await page.click(".notes-card:not(.notes-card-new)");
+    await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });
+    await page.click(".notes-sidebar-new");
+    await page.waitForFunction(() => document.querySelectorAll(".notes-sidebar-item").length === 2, { timeout: 10000 });
+    await page.$$eval(".notes-sidebar-item", (nodes) => nodes.find((node) => node.textContent.includes("Test note"))?.click());
+    await page.waitForFunction(() => document.querySelector(".note-title-input")?.value === "Test note", { timeout: 10000 });
+    check("7. sidebar creates and switches between two notes", await page.$$eval(".notes-sidebar-item", (nodes) => nodes.length) === 2);
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.click(".notes-delete");
+    // Delete calls backToGrid() itself (client/ui/notes.js) -- the app is
+    // already back on the landing grid at this point, not still showing the
+    // sidebar for a manual "back" click.
+    await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
+    const afterDelete = await cardTexts(page);
+    check("8. Delete removes the open note from sidebar and grid", afterDelete.length === 2 && !afterDelete.includes("Test note"));
+
+    await page.setViewport({ width: 390, height: 844 });
+    await createRenderedNote(page, "Mobile note");
+    const mobile = await page.evaluate(() => ({
+      sidebar: getComputedStyle(document.querySelector(".notes-sidebar-mount")).display,
+      back: getComputedStyle(document.querySelector(".notes-mobile-back")).display,
+    }));
+    await page.click(".notes-mobile-back");
+    await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
+    const mobilePreserved = await page.$$eval(".notes-card-title", (nodes) => nodes.some((node) => node.textContent === "Mobile note"));
+    check("9. mobile hides sidebar, exposes back, and preserves note", mobile.sidebar === "none" && mobile.back !== "none" && mobilePreserved);
+  } finally {
+    await browser.close();
+  }
+
+  const failed = results.filter((result) => !result.pass);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) process.exit(1);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

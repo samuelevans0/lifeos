@@ -1,5 +1,55 @@
 # Build log
 
+## Notes app
+
+- Added the dock-only Notes overlay: a recency-sorted landing grid with
+  search and a new-note tile, a desktop sidebar for switching notes, and a
+  phone layout that replaces the sidebar with a back button.
+- `client/ui/notes.js` owns the overlay state, model-backed create/update/
+  delete flow, Escape and scrim behavior. `client/main.js` enables the Notes
+  dock tile and adds `#/notes` hash routing while retaining the existing
+  one-overlay-at-a-time and body-scroll-lock rules. `public/app.css` adds the
+  matching panel, grid, editor, sidebar, and responsive styles.
+- `scripts/verify-notes.mjs` exercises the live app end to end: creation,
+  live markdown rendering, reload persistence, raw-source round trips,
+  search, sidebar switching, deletion, and the mobile back path. It uses
+  direct sync tombstones only to clear prior note fixtures, leaving all other
+  local records intact.
+- Full suite: `npx vitest run` -- 50 files and 822 tests passed.
+- The harness could not run inside the Codex sandbox (Chrome's GPU/network
+  child processes crash before assertions there) -- run for real afterward
+  against a local `wrangler dev`, which found three real bugs the sandbox-run
+  unit suite could not have caught, since none of them touch the pure
+  markdown/model logic under test:
+  - **A line never actually rendered after Enter.** `note-editor.js`'s Enter
+    handler kept the line being left in raw form (`renderRaw`) instead of
+    switching it to rendered (`renderLineInto`) -- only a later click on a
+    *different* line would trigger the render. In practice this meant typing
+    `# Heading`, pressing Enter, and moving on left `# Heading` sitting there
+    in raw text forever. Fixed by rendering the left-behind line the same way
+    `activate()` already does for any other line the caret moves off of.
+  - **The grid and sidebar mounts lost their structural class the first time
+    a note opened.** `notes-grid.js` and `notes-sidebar.js` both did
+    `container.className = "notes-grid-view"` / `"notes-sidebar"` on a
+    container that arrived already classed `notes-grid-mount` /
+    `notes-sidebar-mount` from `notes.js` -- a plain assignment replaces the
+    whole class list rather than adding to it, so both structural classes
+    were silently wiped the first time either view mounted. `app.css`'s
+    `.notes-layout-editor .notes-grid-mount { display: none }` and the
+    sidebar's grid-column/mobile-hide rules depend on those classes
+    surviving; once gone, the landing grid stopped hiding behind the editor
+    and the sidebar stopped participating in the responsive layout. Fixed by
+    using `classList.add(...)` in both files instead of `className =`.
+  - **The harness itself assumed Delete needed a manual "back to grid"
+    click.** `notes.js`'s delete handler already calls `backToGrid()`, which
+    hides the sidebar; `verify-notes.mjs` then tried to click the now-hidden
+    `.notes-sidebar-back`, failing with "not clickable." Fixed by waiting for
+    `.notes-layout-grid` directly instead of clicking a control the app had
+    already dismissed on its own.
+  - Verified: `npx wrangler dev --port 8787` + `node scripts/verify-notes.mjs`
+    -- 9/9 checks pass. Full suite re-confirmed green (822/822) after the
+    fixes.
+
 ## Task 1: Scaffold, schema, and a health endpoint
 
 - Cloudflare Pages advanced-mode scaffold: `package.json`, `wrangler.toml`,
