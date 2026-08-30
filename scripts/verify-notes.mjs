@@ -64,6 +64,17 @@ async function seed(cookie) {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const cardTexts = (page) => page.$$eval(".notes-card", (nodes) => nodes.map((node) => node.textContent));
 
+// A short note leaves most of the editor as blank, clickable space. This is
+// the ordinary way of entering a note, so the regression harness must not
+// only click an existing line: that misses the controlled-editor handoff.
+async function activateFromBlankSpace(page) {
+  const point = await page.$eval(".note-body", (node) => {
+    const rect = node.getBoundingClientRect();
+    return { x: rect.left + 16, y: rect.bottom - 16 };
+  });
+  await page.mouse.click(point.x, point.y);
+}
+
 async function openNotes(page) {
   await page.goto(`${ORIGIN}/#/notes`, { waitUntil: "networkidle2", timeout: 30000 });
   await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
@@ -73,11 +84,13 @@ async function createRenderedNote(page, title) {
   await page.click(".notes-card-new");
   await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });
   await page.type(".note-title-input", title);
-  await page.click(".note-body .note-line");
+  await activateFromBlankSpace(page);
   await page.keyboard.type("# Heading");
   await page.keyboard.press("Enter");
+  await page.keyboard.type("- First item");
+  await page.keyboard.press("Enter");
   await page.keyboard.type("**bold** text");
-  // Make a third, blank line active. The two meaningful lines are now both
+  // Make a fourth, blank line active. The three meaningful lines are now all
   // rendered, which lets this check exercise heading and inline rendering at
   // once while preserving the editor's focused-line-is-raw contract.
   await page.keyboard.press("Enter");
@@ -109,21 +122,24 @@ async function main() {
     check("2. new note opens editor and sidebar entry", sidebarTitles.length === 1 && sidebarTitles[0] === "Untitled");
 
     await page.type(".note-title-input", "Test note");
-    await page.click(".note-body .note-line");
+    await activateFromBlankSpace(page);
     await page.keyboard.type("# Heading");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("- First item");
     await page.keyboard.press("Enter");
     await page.keyboard.type("**bold** text");
     await page.keyboard.press("Enter");
-    await page.click(".note-body .note-line:last-child");
+    await page.click(".note-title-input");
     await pause(700);
     const rendered = await page.evaluate(() => {
       const lines = document.querySelectorAll(".note-body .note-line");
       return {
-        heading: lines[0]?.textContent || "",
-        bold: lines[1]?.querySelector("strong")?.textContent || "",
+        heading: lines[0]?.classList.contains("note-h1") && lines[0]?.textContent === "Heading",
+        list: lines[1]?.classList.contains("note-li-bullet") && lines[1]?.textContent === "First item",
+        bold: lines[2]?.querySelector("strong")?.textContent || "",
       };
     });
-    check("3. markdown renders outside the focused line", !rendered.heading.includes("#") && rendered.bold === "bold");
+    check("3. blank-space editing saves rendered heading, list, and bold text", rendered.heading && rendered.list && rendered.bold === "bold");
 
     await page.reload({ waitUntil: "networkidle2", timeout: 30000 });
     await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
@@ -132,7 +148,7 @@ async function main() {
       snippet: node.querySelector(".notes-card-snippet")?.textContent,
     }));
     check("4. reload shows title and markdown-free snippet",
-      savedCard.title === "Test note" && /Heading bold text/.test(savedCard.snippet) && !/[#*]/.test(savedCard.snippet));
+      savedCard.title === "Test note" && /Heading First item bold text/.test(savedCard.snippet) && !/[#*]/.test(savedCard.snippet));
 
     await page.click(".notes-card:not(.notes-card-new)");
     await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });

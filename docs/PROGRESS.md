@@ -2,6 +2,14 @@
 
 ## Notes app
 
+- Fixed the editor's blank-space entry path: its controlled mousedown handler
+  now explicitly focuses the contenteditable body after it prevents the
+  browser's uncontrolled rich-text edit. Typing after clicking anywhere in a
+  short note therefore updates the managed line, debounces into IndexedDB,
+  and persists through reloads. The live check now enters text through blank
+  editor space and asserts a heading, a bullet list, and bold text before
+  confirming the saved card after reload.
+
 - Added the dock-only Notes overlay: a recency-sorted landing grid with
   search and a new-note tile, a desktop sidebar for switching notes, and a
   phone layout that replaces the sidebar with a back button.

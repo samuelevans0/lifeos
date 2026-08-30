@@ -140,6 +140,11 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
     if (activeDiv && activeDiv.isConnected) renderLineInto(activeDiv, lineText(activeDiv));
     activeDiv = div;
     renderRaw(div, lineText(div));
+    // The mousedown handler deliberately suppresses the browser's default
+    // contenteditable behavior so it cannot create uncontrolled nodes. That
+    // also suppresses its normal focus transfer, so make the handoff
+    // explicit before setCaret() puts the selection in this raw line.
+    body.focus({ preventScroll: true });
   }
 
   function lineDivAt(node) {
@@ -159,20 +164,44 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
   }
 
   body.addEventListener("mousedown", (e) => {
-    const div = lineDivAt(e.target);
-    if (!div) return;
     const link = e.target.closest("a");
     if (link && (e.metaKey || e.ctrlKey)) {
       window.open(link.href, "_blank", "noopener");
       e.preventDefault();
       return;
     }
+    // Falls back to the LAST line when the click lands on blank space inside
+    // body rather than on any specific .note-line -- a short note's content
+    // is usually much shorter than the editor's clickable height, so most
+    // real clicks land below the last line, not on it. Without this
+    // fallback that click was a silent no-op: nothing activated, and the
+    // browser's own native contenteditable editing took over uncontrolled
+    // (since body itself is contentEditable), corrupting the line structure
+    // this whole file depends on -- the exact shape of "nothing saves and no
+    // formatting."
+    const div = lineDivAt(e.target) || body.lastElementChild;
+    if (!div) return;
     e.preventDefault();
     activate(div);
     setCaret(div, lineText(div).length);
   });
 
   body.addEventListener("input", scheduleChange);
+
+  // The other half of activate()'s render-on-leave: activate() only fires
+  // from a mousedown ON A DIFFERENT LINE INSIDE body, so it never covers the
+  // far more common case of leaving the editor entirely -- clicking the
+  // title field, Close, Delete, or a different note in the sidebar. Without
+  // this, whatever line last had the caret stayed in raw form forever: the
+  // text was still saved correctly (scheduleChange reads raw text
+  // regardless of render state), but it visually never rendered, which is
+  // indistinguishable from "nothing works" to whoever's looking at it.
+  body.addEventListener("blur", () => {
+    if (activeDiv && activeDiv.isConnected) {
+      renderLineInto(activeDiv, lineText(activeDiv));
+      activeDiv = null;
+    }
+  });
 
   body.addEventListener("keydown", (e) => {
     if (!activeDiv) return;
