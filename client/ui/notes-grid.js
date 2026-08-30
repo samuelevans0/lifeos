@@ -15,7 +15,12 @@ function el(tag, className, text) {
 
 export function mountNotesGrid(container, { notes, onOpen, onCreate }) {
   container.textContent = "";
-  container.className = "notes-grid-view";
+  // classList.add, not className= -- container already carries the
+  // structural "notes-grid-mount" class from notes.js, and app.css's
+  // .notes-layout-editor .notes-grid-mount { display: none } rule depends
+  // on it surviving. A plain className overwrite silently wiped that class
+  // the first time a note was opened, so the landing grid stopped hiding.
+  container.classList.add("notes-grid-view");
 
   const search = document.createElement("input");
   search.type = "search";

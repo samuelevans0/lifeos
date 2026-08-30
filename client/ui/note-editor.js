@@ -182,11 +182,16 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
       const offset = caretOffsetIn(activeDiv);
       const before = raw.slice(0, offset);
       const after = raw.slice(offset);
-      renderRaw(activeDiv, before);
+      const leavingDiv = activeDiv;
       const newDiv = document.createElement("div");
-      activeDiv.after(newDiv);
+      leavingDiv.after(newDiv);
       activeDiv = newDiv;
       renderRaw(newDiv, after);
+      // The line being left is no longer the caret's line -- render it, the
+      // same as activate() does for any other line the caret moves off of.
+      // A prior version left it in raw form here, so a line never actually
+      // rendered until some LATER click happened to land on it directly.
+      renderLineInto(leavingDiv, before);
       setCaret(newDiv, 0);
       scheduleChange();
       return;

@@ -14,7 +14,12 @@ function el(tag, className, text) {
 
 export function mountNotesSidebar(container, { notes, activeId, onSelect, onCreate, onBack }) {
   container.textContent = "";
-  container.className = "notes-sidebar";
+  // classList.add, not className= -- container already carries the
+  // structural "notes-sidebar-mount" class from notes.js, and app.css's
+  // grid-column/display rules for the editor layout depend on it. A plain
+  // className overwrite silently wiped that class the first time a note was
+  // opened, breaking the sidebar's positioning and its mobile hide rule.
+  container.classList.add("notes-sidebar");
 
   const back = el("button", "notes-sidebar-back", "← All notes");
   back.type = "button";
