@@ -16,6 +16,7 @@ import { mountTasks } from "./ui/tasks.js";
 import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
+import { mountNotes } from "./ui/notes.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
 const NAME = "Samuel";
@@ -209,7 +210,7 @@ const CARDS = [
 // placeholders until their own phase, per spec 3.1 ("the dock is built in
 // Phase 1 with only Settings live").
 const DOCK = [
-  { id: "notes", label: "Notes", icon: "NT", enabled: false, phase: 4 },
+  { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: false, phase: 5 },
   { id: "timer", label: "Timer", icon: "TR", enabled: false, phase: 6 },
@@ -376,6 +377,52 @@ function closeCalendar() {
   }
 }
 
+// Notes uses the same lazily-created overlay mount as Calendar and Settings.
+// The synchronous flag prevents two hash changes in one tick from mounting
+// two copies before getStore() resolves.
+let notesMount = null;
+let notesUnmount = null;
+let notesOpen = false;
+
+function ensureNotesMount() {
+  if (!notesMount) {
+    notesMount = document.createElement("div");
+    document.body.append(notesMount);
+  }
+  return notesMount;
+}
+
+function openNotes() {
+  if (notesOpen) return;
+  notesOpen = true;
+  setOverlayOpen(true);
+  const mountEl = ensureNotesMount();
+  getStore()
+    .then((store) => {
+      notesUnmount = mountNotes(mountEl, { store });
+    })
+    .catch((err) => {
+      console.error("notes failed to mount:", err);
+      notesUnmount = null;
+      mountEl.textContent = "";
+      const message = document.createElement("p");
+      message.className = "settings-error";
+      message.textContent = "Couldn't load notes. Reload to try again.";
+      mountEl.append(message);
+    });
+}
+
+function closeNotes() {
+  if (!notesOpen) return;
+  notesOpen = false;
+  setOverlayOpen(false);
+  if (notesUnmount) {
+    notesUnmount();
+    notesUnmount = null;
+  }
+  if (notesMount) notesMount.textContent = "";
+}
+
 // The single source of truth for "is Settings open": the URL hash. Firing
 // on both a fresh load (shot.mjs navigates straight to "/#/settings", per
 // the task brief) and every later hashchange, so a direct link, the dock
@@ -388,23 +435,30 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); openSettings();
+    closeCalendar(); closeNotes(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); openCalendar();
+    closeSettings(); closeNotes(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
+    return;
+  }
+  if (location.hash === "#/notes") {
+    closeSettings(); closeCalendar(); openNotes();
+    if (shellHandle) shellHandle.setActiveApp("notes");
     return;
   }
   closeSettings();
   closeCalendar();
+  closeNotes();
   if (shellHandle) shellHandle.setActiveApp(null);
 }
 
 function onNavigate(id) {
   if (id === "settings") location.hash = "#/settings";
   if (id === "calendar") location.hash = "#/calendar";
+  if (id === "notes") location.hash = "#/notes";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's
