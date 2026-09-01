@@ -20,6 +20,11 @@ import {
   handleCalendarFeedDelete,
   handleCalendarFeedRefresh,
 } from "./api/calendar.js";
+import {
+  handleListAddresses, handleCreateAddress, handleRelabelAddress, handleDeleteAddress,
+  handleInbox, handleGetMessage, handleDeleteMessage, handleMarkUnread,
+  handleGetTempmailSettings, handleSetTempmailSettings,
+} from "./api/tempmail.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -115,6 +120,19 @@ async function route(request, env, ctx) {
   if (path === "/api/calendar-feed" && method === "POST") return handleCalendarFeedPost(request, env);
   if (path === "/api/calendar-feed" && method === "DELETE") return handleCalendarFeedDelete(request, env);
   if (path === "/api/calendar-feed/refresh" && method === "POST") return handleCalendarFeedRefresh(request, env);
+  // Phase 5a. All ten session-gated by the block above -- deliberately
+  // absent from OPEN_PATHS, and tests/server/tempmail-api.test.js enumerates
+  // each route to pin that.
+  if (path === "/api/tempmail/addresses" && method === "GET") return handleListAddresses(request, env);
+  if (path === "/api/tempmail/addresses" && method === "POST") return handleCreateAddress(request, env);
+  if (/^\/api\/tempmail\/addresses\/[\w-]+$/.test(path) && method === "PATCH") return handleRelabelAddress(request, env, url);
+  if (/^\/api\/tempmail\/addresses\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteAddress(request, env, url);
+  if (path === "/api/tempmail/inbox" && method === "GET") return handleInbox(request, env, url);
+  if (/^\/api\/tempmail\/messages\/[\w-]+$/.test(path) && method === "GET") return handleGetMessage(request, env, url);
+  if (/^\/api\/tempmail\/messages\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteMessage(request, env, url);
+  if (/^\/api\/tempmail\/messages\/[\w-]+\/unread$/.test(path) && method === "POST") return handleMarkUnread(request, env, url);
+  if (path === "/api/tempmail/settings" && method === "GET") return handleGetTempmailSettings(request, env);
+  if (path === "/api/tempmail/settings" && method === "POST") return handleSetTempmailSettings(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 
