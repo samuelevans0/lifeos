@@ -17,6 +17,7 @@ import { dueReminders } from "../brief/reminders.js";
 import { badgeCount } from "../../client/core/reminders-model.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
+import { sweepTempmail, getTmSettings } from "../db/tempmail.js";
 
 function errMsg(err) {
   return err && err.message ? err.message : String(err);
@@ -42,6 +43,25 @@ async function refreshStaleFeed(env) {
     await refreshFeed(env);
   } catch (err) {
     console.error("calendar feed refresh failed during tick:", errMsg(err));
+  }
+}
+
+// How stale the temp-mail retention sweep has to be before a tick bothers
+// running it. Same reasoning as FEED_STALE_MS: the tick fires every minute,
+// and the sweep is a full DELETE pass -- once a day is plenty for a
+// retention window measured in days.
+const SWEEP_STALE_MS = 24 * 60 * 60 * 1000;
+
+// Opportunistic, same failure-isolation shape as refreshStaleFeed: a sweep
+// bug must never stop the 9 AM push. `now` is passed in (rather than read
+// fresh here) so it agrees with the rest of the tick's notion of "now".
+async function sweepTempmailIfStale(env, now) {
+  try {
+    const { lastSweepAt } = await getTmSettings(env.DB);
+    if (lastSweepAt && now.getTime() - lastSweepAt < SWEEP_STALE_MS) return;
+    await sweepTempmail(env.DB, Math.floor(now.getTime() / 1000));
+  } catch (err) {
+    console.error("tempmail sweep failed during tick:", errMsg(err));
   }
 }
 
@@ -290,6 +310,11 @@ export async function handleTick(request, env, ctx) {
   // already went out". An afternoon reminder fires on an afternoon tick --
   // which is a tick that returns 204 within the next thirty lines.
   ctx.waitUntil(runReminders(env, now));
+
+  // Same reasoning again: the temp-mail retention sweep is opportunistic
+  // housekeeping, not part of the debrief, and must inherit none of its
+  // gates either.
+  ctx.waitUntil(sweepTempmailIfStale(env, now));
 
   let state;
   let subs;

@@ -171,6 +171,9 @@ describe("/api/tick", () => {
     await env.DB.prepare("DELETE FROM push_subscriptions").run();
     await env.DB.prepare("DELETE FROM records").run();
     await env.DB.prepare("DELETE FROM reminders_sent").run();
+    await env.DB.prepare("DELETE FROM tm_messages").run();
+    await env.DB.prepare("DELETE FROM tm_addresses").run();
+    await env.DB.prepare("DELETE FROM tm_settings").run();
     vi.useFakeTimers();
   });
 
@@ -585,6 +588,33 @@ describe("/api/tick", () => {
     // Phase 3: the brief NAMES what is outstanding rather than counting it.
     expect(payload.body).toContain("Overdue: t");
     expect(payload.body).not.toMatch(/\d+ overdue/);
+  });
+
+  // --- Phase 5a: the tick also runs the temp-mail retention sweep. ---
+  it("sweeps temp mail once per stale day", async () => {
+    await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','old',1,1)").run();
+    const staleCutoff = Math.floor(Date.now() / 1000) - 40 * 86400;
+    await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',?)").bind(staleCutoff).run();
+
+    await tick();
+
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
+    expect(n.n).toBe(0);
+    const settings = await env.DB.prepare("SELECT last_sweep_at FROM tm_settings WHERE id = 1").first();
+    expect(settings.last_sweep_at).not.toBeNull();
+  });
+
+  it("skips the sweep when last_sweep_at is recent", async () => {
+    const recentMs = Date.now() - 60 * 1000;
+    await env.DB.prepare("INSERT INTO tm_settings (id, retention_days, last_sweep_at) VALUES (1, 30, ?)").bind(recentMs).run();
+    await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','x',1,1)").run();
+    const staleCutoff = Math.floor(Date.now() / 1000) - 40 * 86400;
+    await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',?)").bind(staleCutoff).run();
+
+    await tick();
+
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
+    expect(n.n).toBe(1); // untouched -- swept within the last 24h already
   });
 });
 
