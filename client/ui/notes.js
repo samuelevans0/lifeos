@@ -25,7 +25,10 @@ export function mountNotes(root, { store }) {
 
   const closeBtn = el("button", "notes-close", "Close");
   closeBtn.type = "button";
-  closeBtn.addEventListener("click", () => { location.hash = ""; });
+  closeBtn.addEventListener("click", async () => {
+    await closeEditor();
+    location.hash = "";
+  });
 
   const deleteBtn = el("button", "notes-delete", "Delete");
   deleteBtn.type = "button";
@@ -33,6 +36,10 @@ export function mountNotes(root, { store }) {
     if (activeId === null) return;
     if (!window.confirm("Delete this note? This can't be undone.")) return;
     const id = activeId;
+    // A pending debounce must finish before the tombstone is written. Without
+    // that ordering, an old editor save can land after Delete and bring the
+    // note back, especially while a device is offline.
+    await closeEditor();
     await model.remove(id);
     await loadNotes();
     backToGrid();
@@ -54,6 +61,7 @@ export function mountNotes(root, { store }) {
   let editorHandle = null;
   let gridHandle = null;
   let sidebarHandle = null;
+  let saveTail = Promise.resolve();
 
   async function loadNotes() {
     notes = await model.list();
@@ -76,19 +84,44 @@ export function mountNotes(root, { store }) {
     }
   }
 
+  function updateInMemory(id, fields) {
+    notes = notes.map((note) => note.id === id
+      ? { ...note, ...fields, updatedAt: Date.now() }
+      : note);
+  }
+
+  function saveNote(id, fields) {
+    // Reflect the local change before IndexedDB resolves. This is the data
+    // shown if the user immediately goes back, changes notes, or loses the
+    // connection; the durable store write remains queued behind prior edits.
+    updateInMemory(id, fields);
+    refreshLists();
+    saveTail = saveTail.catch(() => {}).then(async () => {
+      await model.update(id, fields);
+      await loadNotes();
+      refreshLists();
+    });
+    return saveTail;
+  }
+
+  async function closeEditor() {
+    if (!editorHandle) return;
+    const editor = editorHandle;
+    editorHandle = null;
+    await editor.flush();
+    editor.destroy();
+  }
+
   async function openNote(id) {
-    if (editorHandle) { editorHandle.flush(); editorHandle.destroy(); }
+    await closeEditor();
     activeId = id;
     setLayout();
     const note = notes.find((n) => n.id === id) || { id, title: "", text: "" };
     editorHandle = mountNoteEditor(editorMount, {
       title: note.title,
       text: note.text,
-      onChange: async ({ title, text }) => {
-        await model.update(id, { title, text });
-        await loadNotes();
-        refreshLists();
-      },
+      foldedHeadings: note.foldedHeadings,
+      onChange: ({ title, text, foldedHeadings }) => saveNote(id, { title, text, foldedHeadings }),
     });
     refreshLists();
   }
@@ -99,22 +132,25 @@ export function mountNotes(root, { store }) {
     await openNote(id);
   }
 
-  function backToGrid() {
-    if (editorHandle) { editorHandle.flush(); editorHandle.destroy(); editorHandle = null; }
+  async function backToGrid() {
+    await closeEditor();
     activeId = null;
     setLayout();
     refreshLists();
   }
 
-  mobileBack.addEventListener("click", backToGrid);
+  mobileBack.addEventListener("click", () => { void backToGrid(); });
 
-  overlay.addEventListener("click", (event) => {
-    if (event.target === overlay) location.hash = "";
+  overlay.addEventListener("click", async (event) => {
+    if (event.target !== overlay) return;
+    await closeEditor();
+    location.hash = "";
   });
 
-  function onKeydown(event) {
+  async function onKeydown(event) {
     if (event.key !== "Escape") return;
-    if (activeId !== null) { backToGrid(); return; }
+    if (activeId !== null) { await backToGrid(); return; }
+    await closeEditor();
     location.hash = "";
   }
   document.addEventListener("keydown", onKeydown);
@@ -123,6 +159,11 @@ export function mountNotes(root, { store }) {
 
   return function unmount() {
     document.removeEventListener("keydown", onKeydown);
-    if (editorHandle) { editorHandle.flush(); editorHandle.destroy(); }
+    if (editorHandle) {
+      const editor = editorHandle;
+      editorHandle = null;
+      void editor.flush();
+      editor.destroy();
+    }
   };
 }

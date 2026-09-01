@@ -2681,8 +2681,11 @@ body.dnd-active {
 
 .notes-layout-editor .notes-grid-mount { display: none; }
 .notes-layout-editor { grid-template-columns: 16rem 1fr; grid-template-rows: auto 1fr; }
-.notes-layout-editor .notes-sidebar-mount { grid-column: 1; overflow-y: auto; border-right: 1px solid var(--line); }
-.notes-layout-editor .notes-editor-mount { grid-column: 2; overflow-y: auto; padding: 1rem 1.5rem; }
+.notes-layout-editor .notes-sidebar-mount { grid-column: 1; min-height: 0; overflow-y: auto; border-right: 1px solid var(--line); }
+.notes-layout-editor .notes-editor-mount {
+  grid-column: 2; min-height: 0; overflow-y: auto; padding: 1rem 1.5rem;
+  touch-action: pan-y; -webkit-overflow-scrolling: touch;
+}
 
 .notes-sidebar { display: flex; flex-direction: column; }
 .notes-sidebar-back, .notes-sidebar-new {
@@ -2706,14 +2709,26 @@ body.dnd-active {
   padding: 0.25rem 0; outline: none;
 }
 .note-title-input:focus { border-color: var(--accent); }
-.note-body { flex: 1; outline: none; font-size: 0.95rem; line-height: 1.6; }
+.note-body { flex: 1; min-height: 0; outline: none; font-size: 0.95rem; line-height: 1.6; }
 .note-line { min-height: 1.6em; }
 .note-h1 { font-family: var(--sans); font-weight: 700; font-size: 1.4rem; }
 .note-h2 { font-family: var(--sans); font-weight: 700; font-size: 1.2rem; }
 .note-h3 { font-family: var(--sans); font-weight: 700; font-size: 1.05rem; }
+.note-heading-fold {
+  display: inline-grid; place-items: center; width: 1.45rem; height: 1.45rem;
+  margin: 0 0.3rem 0 -0.15rem; padding: 0; vertical-align: 0.08em;
+  border: 0; border-radius: 0.2rem; background: transparent; color: var(--dim);
+  cursor: pointer; font: inherit; font-size: 0.9rem; line-height: 1;
+}
+.note-heading-fold:hover, .note-heading-fold:focus-visible { background: var(--bg); color: var(--ink); }
 .note-li { padding-left: 1.4rem; position: relative; }
 .note-li-bullet::before { content: "•"; position: absolute; left: 0.3rem; }
+.note-line-active .note-markup { display: none; }
+.note-line-active.note-line-editing-markup .note-markup { display: inline; }
+.note-line-active.note-li-number::before { content: attr(data-marker); position: absolute; left: 0; }
 .note-li-marker { position: absolute; left: 0; }
+.note-task-checkbox { position: absolute; left: 0.1rem; top: 0.35em; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.note-task-done { color: var(--dim); text-decoration: line-through; text-decoration-thickness: 1px; }
 .note-quote { padding-left: 0.8rem; border-left: 2px solid var(--line); color: var(--dim); }
 .note-hr { border: none; border-top: 1px solid var(--line); margin: 0.5rem 0; }
 .note-link { color: var(--accent); }
@@ -2722,6 +2737,7 @@ body.dnd-active {
 @media (max-width: 720px) {
   .notes-layout-editor { grid-template-columns: 1fr; }
   .notes-layout-editor .notes-sidebar-mount { display: none; }
-  .notes-mobile-back { display: inline-block; }
+  .notes-layout-editor .notes-editor-mount { grid-column: 1; }
+  .notes-layout-editor .notes-mobile-back { display: inline-block; }
   .notes-panel { padding: 0; }
 }

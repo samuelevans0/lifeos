@@ -330,8 +330,14 @@ try {
     Boolean(shareRows && sideBySide),
     a && b ? `a[${a.left}-${a.right}] b[${b.left}-${b.right}]` : "blocks missing");
 
-  check("the timeline draws a now line on today",
-    await page.$(".day-now") !== null);
+  // The day view's default clock is 07:00-22:00. Outside that visible range
+  // there must be no misleading line pinned to an edge (day-view.js's
+  // documented contract); this check used to become a false failure after
+  // 22:00 by demanding a marker the UI correctly does not draw.
+  const currentMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+  const expectsNowLine = currentMinutes >= 7 * 60 && currentMinutes <= 22 * 60;
+  check("the timeline draws a now line only while the current time is visible",
+    (await page.$(".day-now") !== null) === expectsNowLine);
 
   // ---- the grid is the shape it claims to be -------------------------
   await showMonth(page);

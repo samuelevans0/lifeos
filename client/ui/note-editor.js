@@ -21,7 +21,10 @@ export function renderLineInto(container, rawText) {
   container.textContent = "";
   container.className = "note-line";
   container.dataset.raw = rawText;
-  const { block, content, inline, number } = parseLine(rawText);
+  delete container.dataset.headingLevel;
+  delete container.dataset.markupLength;
+  delete container.dataset.marker;
+  const { block, content, inline, number, checked } = parseLine(rawText);
 
   if (block === "hr") {
     container.append(el("hr", "note-hr"));
@@ -29,8 +32,25 @@ export function renderLineInto(container, rawText) {
   }
   if (block === "h1" || block === "h2" || block === "h3") {
     container.classList.add(`note-${block}`);
+    container.dataset.headingLevel = block.slice(1);
+    const fold = el("button", "note-heading-fold");
+    fold.type = "button";
+    fold.textContent = "⌄";
+    fold.setAttribute("aria-label", "Collapse heading");
+    fold.setAttribute("aria-expanded", "true");
+    container.append(fold);
   } else if (block === "ul") {
     container.classList.add("note-li", "note-li-bullet");
+  } else if (block === "task") {
+    container.classList.add("note-li", "note-li-task");
+    if (checked) container.classList.add("note-task-done");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "note-task-checkbox";
+    checkbox.checked = checked;
+    checkbox.tabIndex = -1;
+    checkbox.setAttribute("aria-label", "Toggle task");
+    container.append(checkbox);
   } else if (block === "ol") {
     container.classList.add("note-li", "note-li-number");
     const marker = el("span", "note-li-marker");
@@ -73,11 +93,58 @@ export function renderLineInto(container, rawText) {
 // The RAW form: exactly the line's source text, one text node, no markup --
 // what makes character-offset caret math trivial (offset into the DOM text
 // node IS the offset into the raw string).
+function markupPrefix(rawText, block) {
+  if (block === "h1" || block === "h2" || block === "h3") return rawText.match(/^#{1,3} /)?.[0] || "";
+  if (block === "task") return rawText.match(/^[-*] \[[ xX]\] /)?.[0] || "";
+  if (block === "ul") return rawText.match(/^[-*] /)?.[0] || "";
+  if (block === "ol") return rawText.match(/^\d+\. /)?.[0] || "";
+  if (block === "quote") return rawText.match(/^> /)?.[0] || "";
+  return "";
+}
+
 function renderRaw(container, rawText) {
   container.textContent = "";
   container.className = "note-line note-line-active";
   container.dataset.raw = rawText;
-  container.append(document.createTextNode(rawText));
+  // Keep the line's visual role while its Markdown source is editable. The
+  // syntax stays present for deliberate edits to `#`, `-`, or `[ ]`, but a
+  // heading does not suddenly become ordinary paragraph text mid-sentence.
+  const { block } = parseLine(rawText);
+  if (block === "h1" || block === "h2" || block === "h3") {
+    container.classList.add(`note-${block}`);
+  } else if (block === "ul") {
+    container.classList.add("note-li", "note-li-bullet");
+  } else if (block === "ol") {
+    container.classList.add("note-li", "note-li-number");
+  } else if (block === "task") {
+    container.classList.add("note-li", "note-li-task");
+    if (/^[-*] \[[xX]\] /.test(rawText)) container.classList.add("note-task-done");
+  } else if (block === "quote") {
+    container.classList.add("note-quote");
+  }
+  const prefix = markupPrefix(rawText, block);
+  if (!prefix) {
+    container.append(document.createTextNode(rawText));
+    return;
+  }
+
+  container.dataset.markupLength = String(prefix.length);
+  if (block === "ol") container.dataset.marker = prefix.trim();
+  const source = el("span", "note-markup");
+  source.textContent = prefix;
+  container.append(source);
+  if (block === "task") {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "note-task-checkbox";
+    checkbox.checked = /\[[xX]\]/.test(prefix);
+    checkbox.tabIndex = -1;
+    checkbox.setAttribute("aria-label", "Toggle task");
+    container.append(checkbox);
+  }
+  const content = el("span", "note-active-content");
+  content.textContent = rawText.slice(prefix.length);
+  container.append(content);
 }
 
 function lineText(div) {
@@ -89,23 +156,39 @@ function caretOffsetIn(div) {
   if (!sel || sel.rangeCount === 0) return 0;
   const range = sel.getRangeAt(0);
   if (!div.contains(range.startContainer)) return 0;
-  return range.startOffset;
+  const before = document.createRange();
+  before.selectNodeContents(div);
+  before.setEnd(range.startContainer, range.startOffset);
+  return before.toString().length;
 }
 
 function setCaret(div, offset) {
-  const textNode = div.firstChild ?? div.appendChild(document.createTextNode(""));
-  const clamped = Math.max(0, Math.min(offset, textNode.textContent?.length ?? 0));
+  const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) textNodes.push(node);
+  const textLength = textNodes.reduce((sum, node) => sum + node.textContent.length, 0);
+  const clamped = Math.max(0, Math.min(offset, textLength));
+  let remaining = clamped;
+  let textNode = textNodes.at(-1);
+  for (const node of textNodes) {
+    if (remaining <= node.textContent.length) { textNode = node; break; }
+    remaining -= node.textContent.length;
+  }
+  if (!textNode) textNode = div.appendChild(document.createTextNode(""));
   const range = document.createRange();
-  range.setStart(textNode, clamped);
+  range.setStart(textNode, Math.min(remaining, textNode.textContent.length));
   range.collapse(true);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(range);
 }
 
-export function mountNoteEditor(container, { title = "", text = "", onChange }) {
+export function mountNoteEditor(container, { title = "", text = "", foldedHeadings = [], onChange }) {
   container.textContent = "";
-  container.className = "note-editor";
+  // Keep notes.js's structural mount class: the editor layout's height and
+  // mobile overflow rules target .notes-editor-mount. Replacing className
+  // here removes that scroll container entirely.
+  container.classList.add("note-editor");
 
   const titleInput = document.createElement("input");
   titleInput.type = "text";
@@ -121,23 +204,28 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
 
   let activeDiv = null;
   let debounceTimer = null;
+  const foldedHeadingKeys = new Set(foldedHeadings.filter((key) => typeof key === "string"));
 
   function currentText() {
     return Array.from(body.children).map(lineText).join("\n");
   }
 
   function fireChange() {
-    onChange({ title: titleInput.value, text: currentText() });
+    refreshHeadingKeys();
+    return onChange({ title: titleInput.value, text: currentText(), foldedHeadings: [...foldedHeadingKeys] });
   }
 
   function scheduleChange() {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(fireChange, 500);
+    debounceTimer = setTimeout(() => { void fireChange(); }, 500);
   }
 
   function activate(div) {
     if (activeDiv === div) return;
     if (activeDiv && activeDiv.isConnected) renderLineInto(activeDiv, lineText(activeDiv));
+    // Editing a folded heading should reveal the section first; otherwise the
+    // caret changes the heading while its own content remains hidden.
+    const wasFolded = foldedHeadingKeys.delete(div.dataset.foldKey);
     activeDiv = div;
     renderRaw(div, lineText(div));
     // The mousedown handler deliberately suppresses the browser's default
@@ -145,6 +233,15 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
     // also suppresses its normal focus transfer, so make the handoff
     // explicit before setCaret() puts the selection in this raw line.
     body.focus({ preventScroll: true });
+    if (wasFolded) applyFolds();
+  }
+
+  function editMarkup() {
+    const length = Number(activeDiv?.dataset.markupLength || 0);
+    if (!activeDiv || length === 0 || activeDiv.classList.contains("note-line-editing-markup")) return false;
+    activeDiv.classList.add("note-line-editing-markup");
+    setCaret(activeDiv, 0);
+    return true;
   }
 
   function lineDivAt(node) {
@@ -156,14 +253,127 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
     return null;
   }
 
+  function insertPlainText(text) {
+    if (!activeDiv) activate(body.lastElementChild);
+    if (!activeDiv || text === "") return;
+
+    const raw = lineText(activeDiv);
+    const offset = caretOffsetIn(activeDiv);
+    const before = raw.slice(0, offset);
+    const after = raw.slice(offset);
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+
+    if (lines.length === 1) {
+      renderRaw(activeDiv, before + lines[0] + after);
+      setCaret(activeDiv, before.length + lines[0].length);
+      scheduleChange();
+      return;
+    }
+
+    const first = activeDiv;
+    renderLineInto(first, before + lines[0]);
+    let previous = first;
+    for (const line of lines.slice(1, -1)) {
+      const div = document.createElement("div");
+      renderLineInto(div, line);
+      previous.after(div);
+      previous = div;
+    }
+
+    const last = document.createElement("div");
+    previous.after(last);
+    activeDiv = last;
+    renderRaw(last, lines.at(-1) + after);
+    setCaret(last, lines.at(-1).length);
+    scheduleChange();
+  }
+
+  function headingLevel(div) {
+    return Number(div.dataset.headingLevel || 0);
+  }
+
+  // A heading's source plus its occurrence number is stable across reopening
+  // the note, while still allowing two headings with the same title to fold
+  // independently. It intentionally lives in the note body rather than only
+  // in this editor instance.
+  function refreshHeadingKeys() {
+    const counts = new Map();
+    const currentKeys = new Set();
+    for (const line of body.children) {
+      const raw = lineText(line);
+      const { block } = parseLine(raw);
+      if (!/^h[1-3]$/.test(block)) {
+        delete line.dataset.headingLevel;
+        delete line.dataset.foldKey;
+        continue;
+      }
+      const occurrence = counts.get(raw) || 0;
+      counts.set(raw, occurrence + 1);
+      const key = `${raw}\u0000${occurrence}`;
+      line.dataset.headingLevel = block.slice(1);
+      line.dataset.foldKey = key;
+      currentKeys.add(key);
+    }
+    for (const key of foldedHeadingKeys) {
+      if (!currentKeys.has(key)) foldedHeadingKeys.delete(key);
+    }
+  }
+
+  function applyFolds() {
+    refreshHeadingKeys();
+    let foldedLevel = 0;
+    for (const line of body.children) {
+      const level = headingLevel(line);
+      if (level && foldedLevel && level <= foldedLevel) foldedLevel = 0;
+      line.hidden = Boolean(foldedLevel);
+      if (level && foldedHeadingKeys.has(line.dataset.foldKey)) foldedLevel = level;
+      const button = line.querySelector(".note-heading-fold");
+      if (button) {
+        const isFolded = foldedHeadingKeys.has(line.dataset.foldKey);
+        button.textContent = isFolded ? "›" : "⌄";
+        button.setAttribute("aria-label", isFolded ? "Expand heading" : "Collapse heading");
+        button.setAttribute("aria-expanded", String(!isFolded));
+      }
+    }
+  }
+
   const initialLines = (text || "").split("\n");
   for (const line of initialLines.length ? initialLines : [""]) {
     const div = document.createElement("div");
     renderLineInto(div, line);
     body.append(div);
   }
+  applyFolds();
 
   body.addEventListener("mousedown", (e) => {
+    const headingFold = e.target.closest(".note-heading-fold");
+    if (headingFold) {
+      const div = lineDivAt(headingFold);
+      if (div) {
+        refreshHeadingKeys();
+        const key = div.dataset.foldKey;
+        if (foldedHeadingKeys.has(key)) foldedHeadingKeys.delete(key);
+        else foldedHeadingKeys.add(key);
+        applyFolds();
+        fireChange();
+      }
+      e.preventDefault();
+      return;
+    }
+    const taskCheckbox = e.target.closest(".note-task-checkbox");
+    if (taskCheckbox) {
+      const div = lineDivAt(taskCheckbox);
+      if (div) {
+        const raw = lineText(div);
+        const toggled = raw.replace(/^([-*] \[)([ xX])(\] )/, (_, start, mark, end) =>
+          `${start}${mark.toLowerCase() === "x" ? " " : "x"}${end}`
+        );
+        renderLineInto(div, toggled);
+        scheduleChange();
+      }
+      e.preventDefault();
+      return;
+    }
     const link = e.target.closest("a");
     if (link && (e.metaKey || e.ctrlKey)) {
       window.open(link.href, "_blank", "noopener");
@@ -182,11 +392,24 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
     const div = lineDivAt(e.target) || body.lastElementChild;
     if (!div) return;
     e.preventDefault();
+    // On a phone there is no Home key. A tap in the line's leading gutter is
+    // the equivalent direct gesture for editing its hidden Markdown marker.
+    const wantsMarkup = e.clientX - div.getBoundingClientRect().left < 40;
     activate(div);
+    if (wantsMarkup && editMarkup()) return;
     setCaret(div, lineText(div).length);
   });
 
   body.addEventListener("input", scheduleChange);
+
+  // Obsidian puts both HTML and Markdown on the clipboard. Letting the
+  // browser paste the HTML into contenteditable creates arbitrary nested
+  // nodes, so the editor loses its line boundaries. Insert Markdown as
+  // managed lines instead.
+  body.addEventListener("paste", (e) => {
+    e.preventDefault();
+    insertPlainText(e.clipboardData?.getData("text/plain") || "");
+  });
 
   // The other half of activate()'s render-on-leave: activate() only fires
   // from a mousedown ON A DIFFERENT LINE INSIDE body, so it never covers the
@@ -203,8 +426,22 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
     }
   });
 
+  function onSelectionChange() {
+    if (!activeDiv?.classList.contains("note-line-editing-markup")) return;
+    const markupLength = Number(activeDiv.dataset.markupLength || 0);
+    if (caretOffsetIn(activeDiv) <= markupLength) return;
+    const offset = caretOffsetIn(activeDiv);
+    activeDiv.classList.remove("note-line-editing-markup");
+    setCaret(activeDiv, offset);
+  }
+  document.addEventListener("selectionchange", onSelectionChange);
+
   body.addEventListener("keydown", (e) => {
     if (!activeDiv) return;
+    if (e.key === "Home" && editMarkup()) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       const raw = lineText(activeDiv);
@@ -245,10 +482,11 @@ export function mountNoteEditor(container, { title = "", text = "", onChange }) 
   return {
     flush() {
       clearTimeout(debounceTimer);
-      fireChange();
+      return fireChange();
     },
     destroy() {
       clearTimeout(debounceTimer);
+      document.removeEventListener("selectionchange", onSelectionChange);
     },
   };
 }

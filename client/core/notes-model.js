@@ -18,6 +18,12 @@ function normalise(fields) {
   return {
     title: typeof fields.title === "string" ? fields.title : "",
     text: typeof fields.text === "string" ? fields.text : "",
+    // Fold state is note data, not a DOM convenience: it must survive an app
+    // close and sync like the rest of the note. Only string keys are kept so
+    // a damaged/imported record cannot inject arbitrary values into the UI.
+    foldedHeadings: Array.isArray(fields.foldedHeadings)
+      ? [...new Set(fields.foldedHeadings.filter((key) => typeof key === "string"))]
+      : [],
   };
 }
 

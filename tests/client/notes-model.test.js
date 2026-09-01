@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
@@ -28,6 +28,30 @@ describe("createNotesModel", () => {
     const note = await model.get(id);
     expect(note.title).toBe("");
     expect(note.text).toBe("");
+    expect(note.foldedHeadings).toEqual([]);
+  });
+
+  it("persists folded heading state with the note", async () => {
+    const id = await model.add({ title: "Outline", text: "# First", foldedHeadings: ["# First\u00000"] });
+    await model.update(id, { foldedHeadings: ["# First\u00000", "# Second\u00000", 3] });
+    expect((await model.get(id)).foldedHeadings).toEqual(["# First\u00000", "# Second\u00000"]);
+  });
+
+  it("writes notes locally without making a network request", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    try {
+      const id = await model.add({ title: "Offline", text: "draft" });
+      await model.update(id, { text: "saved without a connection", foldedHeadings: ["# Offline\u00000"] });
+
+      expect(await model.get(id)).toMatchObject({
+        title: "Offline",
+        text: "saved without a connection",
+        foldedHeadings: ["# Offline\u00000"],
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("get() returns undefined for an id that does not exist", async () => {

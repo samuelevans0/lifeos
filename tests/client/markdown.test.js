@@ -61,6 +61,14 @@ describe("parseLine", () => {
   it("classifies * as a bullet too", () => {
     expect(parseLine("* buy milk").block).toBe("ul");
   });
+  it("classifies Obsidian task-list markers", () => {
+    expect(parseLine("- [ ] call the dentist")).toMatchObject({
+      block: "task", checked: false, content: "call the dentist",
+    });
+    expect(parseLine("* [x] done")).toMatchObject({
+      block: "task", checked: true, content: "done",
+    });
+  });
   it("classifies a numbered list line and keeps its literal number", () => {
     const r = parseLine("2. second");
     expect(r.block).toBe("ol");

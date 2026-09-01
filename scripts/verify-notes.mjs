@@ -76,7 +76,9 @@ async function activateFromBlankSpace(page) {
 }
 
 async function openNotes(page) {
-  await page.goto(`${ORIGIN}/#/notes`, { waitUntil: "networkidle2", timeout: 30000 });
+  // SamuelOS starts background sync requests after boot. Waiting for global
+  // network idleness can therefore time out even though Notes is ready.
+  await page.goto(`${ORIGIN}/#/notes`, { waitUntil: "domcontentloaded", timeout: 30000 });
   await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
 }
 
@@ -123,38 +125,76 @@ async function main() {
 
     await page.type(".note-title-input", "Test note");
     await activateFromBlankSpace(page);
-    await page.keyboard.type("# Heading");
-    await page.keyboard.press("Enter");
-    await page.keyboard.type("- First item");
-    await page.keyboard.press("Enter");
-    await page.keyboard.type("**bold** text");
-    await page.keyboard.press("Enter");
+    await page.evaluate((text) => {
+      const clipboard = new DataTransfer();
+      clipboard.setData("text/plain", text);
+      document.querySelector(".note-body").dispatchEvent(new ClipboardEvent("paste", {
+        bubbles: true, cancelable: true, clipboardData: clipboard,
+      }));
+    }, "# Heading\n- [ ] First item\n- [x] Done item\n**bold** text");
     await page.click(".note-title-input");
     await pause(700);
     const rendered = await page.evaluate(() => {
       const lines = document.querySelectorAll(".note-body .note-line");
       return {
-        heading: lines[0]?.classList.contains("note-h1") && lines[0]?.textContent === "Heading",
-        list: lines[1]?.classList.contains("note-li-bullet") && lines[1]?.textContent === "First item",
-        bold: lines[2]?.querySelector("strong")?.textContent || "",
+        heading: lines[0]?.classList.contains("note-h1") && lines[0]?.dataset.raw === "# Heading",
+        openTask: lines[1]?.classList.contains("note-li-task") && !lines[1]?.querySelector("input")?.checked && lines[1]?.dataset.raw === "- [ ] First item",
+        doneTask: lines[2]?.classList.contains("note-li-task") && lines[2]?.classList.contains("note-task-done") && lines[2]?.querySelector("input")?.checked && lines[2]?.dataset.raw === "- [x] Done item" && getComputedStyle(lines[2]).textDecorationLine.includes("line-through"),
+        bold: lines[3]?.querySelector("strong")?.textContent || "",
       };
     });
-    check("3. blank-space editing saves rendered heading, list, and bold text", rendered.heading && rendered.list && rendered.bold === "bold");
+    check("3. Obsidian paste preserves heading, tasks, and bold text", rendered.heading && rendered.openTask && rendered.doneTask && rendered.bold === "bold");
 
-    await page.reload({ waitUntil: "networkidle2", timeout: 30000 });
+    await page.click(".note-li-task .note-task-checkbox");
+    const toggledTask = await page.$eval(".note-li-task", (node) =>
+      node.classList.contains("note-task-done")
+      && node.querySelector("input")?.checked
+      && node.dataset.raw === "- [x] First item"
+      && getComputedStyle(node).textDecorationLine.includes("line-through"));
+    check("3a. toggling a task checks and strikes through its text", toggledTask);
+
+    await page.click(".note-heading-fold");
+    const folded = await page.evaluate(() => {
+      const heading = document.querySelector(".note-h1");
+      const nextLine = heading?.nextElementSibling;
+      return heading?.querySelector(".note-heading-fold")?.getAttribute("aria-expanded") === "false"
+        && nextLine?.hidden === true;
+    });
+    check("3b. heading controls fold the following lines", folded);
+    await pause(700);
+
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
     const savedCard = await page.$eval(".notes-card:not(.notes-card-new)", (node) => ({
       title: node.querySelector(".notes-card-title")?.textContent,
       snippet: node.querySelector(".notes-card-snippet")?.textContent,
     }));
     check("4. reload shows title and markdown-free snippet",
-      savedCard.title === "Test note" && /Heading First item bold text/.test(savedCard.snippet) && !/[#*]/.test(savedCard.snippet));
+      savedCard.title === "Test note" && /Heading First item Done item bold text/.test(savedCard.snippet) && !/[#*\[\]]/.test(savedCard.snippet));
 
     await page.click(".notes-card:not(.notes-card-new)");
     await page.waitForSelector(".notes-layout-editor", { timeout: 10000 });
+    const restoredFold = await page.evaluate(() => {
+      const heading = document.querySelector(".note-h1");
+      return heading?.querySelector(".note-heading-fold")?.getAttribute("aria-expanded") === "false"
+        && heading?.nextElementSibling?.hidden === true;
+    });
+    check("5. heading folds survive closing and reopening the note", restoredFold);
     await page.click(".note-body .note-line");
-    const roundTrip = await page.$eval(".note-body .note-line", (node) => node.textContent);
-    check("5. reopening round-trips raw markdown", roundTrip === "# Heading");
+    const roundTrip = await page.$eval(".note-body .note-line", (node) => ({
+      raw: node.textContent,
+      heading: node.classList.contains("note-h1"),
+      markupHidden: getComputedStyle(node.querySelector(".note-markup")).display === "none",
+    }));
+    check("5a. reopening round-trips raw markdown while retaining heading style",
+      roundTrip.raw === "# Heading" && roundTrip.heading && roundTrip.markupHidden);
+    const start = await page.$eval(".note-body .note-line", (node) => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.left + 8, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.click(start.x, start.y);
+    check("5b. tapping the line start exposes Markdown syntax for a marker edit",
+      await page.$eval(".note-markup", (node) => getComputedStyle(node).display !== "none"));
 
     await page.click(".notes-sidebar-back");
     await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
@@ -183,14 +223,30 @@ async function main() {
 
     await page.setViewport({ width: 390, height: 844 });
     await createRenderedNote(page, "Mobile note");
+    await page.evaluate((text) => {
+      const clipboard = new DataTransfer();
+      clipboard.setData("text/plain", text);
+      document.querySelector(".note-body").dispatchEvent(new ClipboardEvent("paste", {
+        bubbles: true, cancelable: true, clipboardData: clipboard,
+      }));
+    }, Array.from({ length: 80 }, (_, i) => `- [ ] mobile task ${i + 1}`).join("\n"));
+    await page.click(".note-title-input");
+    await pause(700);
     const mobile = await page.evaluate(() => ({
       sidebar: getComputedStyle(document.querySelector(".notes-sidebar-mount")).display,
       back: getComputedStyle(document.querySelector(".notes-mobile-back")).display,
+      scroll: (() => {
+        const mount = document.querySelector(".notes-editor-mount");
+        mount.scrollTop = 240;
+        return { client: mount.clientHeight, height: mount.scrollHeight, top: mount.scrollTop };
+      })(),
     }));
     await page.click(".notes-mobile-back");
     await page.waitForSelector(".notes-layout-grid", { timeout: 10000 });
     const mobilePreserved = await page.$$eval(".notes-card-title", (nodes) => nodes.some((node) => node.textContent === "Mobile note"));
-    check("9. mobile hides sidebar, exposes back, and preserves note", mobile.sidebar === "none" && mobile.back !== "none" && mobilePreserved);
+    const selectorBackHidden = await page.$eval(".notes-mobile-back", (node) => getComputedStyle(node).display === "none");
+    check("9. mobile hides sidebar, scrolls long notes, exposes Back only in the editor, and preserves note",
+      mobile.sidebar === "none" && mobile.back !== "none" && mobile.scroll.height > mobile.scroll.client && mobile.scroll.top > 0 && selectorBackHidden && mobilePreserved);
   } finally {
     await browser.close();
   }

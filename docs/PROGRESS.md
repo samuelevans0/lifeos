@@ -2,6 +2,37 @@
 
 ## Notes app
 
+- Checked Markdown tasks are visually struck through, both after an Obsidian
+  paste and when toggled inside a note.
+- Notes now save locally first and serialize pending writes. Going back to the
+  selector, switching notes, closing the overlay, or deleting a note waits
+  for the current edit to reach IndexedDB, so an offline edit cannot be
+  replaced by an older delayed save. The model check blocks `fetch` outright
+  and confirms that new text and folded-heading state remain available
+  locally.
+- On phones, the Back-to-notes control appears only while a note is open; it
+  is not shown on the note selector, where there is nowhere to go back to.
+- Active Markdown lines now retain their heading, list, task, or quote styling
+  while their source syntax is hidden. Press Home on a hardware keyboard, or
+  tap the start of the line on a phone, to reveal that syntax for a deliberate
+  marker edit. Rendered headings include a fold control that hides their
+  section until the next heading at the same or higher level; editing a folded
+  heading expands it. The Notes browser check covers structured paste, heading
+  folding, and explicit marker editing (11/11).
+- Reliability audit (2026-08-29): full unit suite (823 tests), Notes,
+  Calendar, mobile layout, task drag/drop, and two-device sync all exercised
+  against local Wrangler. The Calendar harness's after-22:00 now-line check
+  was corrected to match the documented 07:00-22:00 visible timeline rule;
+  the app intentionally has no marker beyond the displayed clock range.
+
+- Obsidian imports now stay structured: paste is intercepted as plain
+  Markdown and inserted as managed note lines, so the browser cannot flatten
+  copied HTML into one contenteditable node. Task syntax (`- [ ]` / `- [x]`)
+  renders as a checkbox and can be toggled in place. The editor preserves its
+  `notes-editor-mount` class instead of overwriting it, restoring the bounded
+  mobile scroll container; the mobile grid now places that mount in column 1.
+  Browser verification covers a real clipboard paste, reload persistence,
+  and scrolling an 80-item note at a 390 px viewport.
 - Fixed the editor's blank-space entry path: its controlled mousedown handler
   now explicitly focuses the contenteditable body after it prevents the
   browser's uncontrolled rich-text edit. Typing after clicking anywhere in a

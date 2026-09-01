@@ -38,6 +38,7 @@ export function parseInline(text) {
 }
 
 const HEADER_RE = /^(#{1,3}) (.*)$/;
+const TASK_RE = /^[-*] \[([ xX])\] (.*)$/;
 const UL_RE = /^[-*] (.*)$/;
 const OL_RE = /^(\d+)\. (.*)$/;
 const QUOTE_RE = /^> (.*)$/;
@@ -51,6 +52,14 @@ export function parseLine(rawText) {
   let m;
   if ((m = HEADER_RE.exec(text))) {
     return { block: `h${m[1].length}`, content: m[2], inline: parseInline(m[2]) };
+  }
+  if ((m = TASK_RE.exec(text))) {
+    return {
+      block: "task",
+      checked: m[1].toLowerCase() === "x",
+      content: m[2],
+      inline: parseInline(m[2]),
+    };
   }
   if ((m = UL_RE.exec(text))) {
     return { block: "ul", content: m[1], inline: parseInline(m[1]) };
