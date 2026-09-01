@@ -13,6 +13,7 @@ import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
 import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
+import { handleIngest } from "./tempmail/ingest.js";
 import {
   handleCalendarFeedGet,
   handleCalendarFeedPost,
@@ -60,6 +61,14 @@ async function route(request, env, ctx) {
   // both gates too.
   if (path === "/api/tick") {
     return handleTick(request, env, ctx);
+  }
+
+  // Machine endpoint: own auth (HMAC, src/lib/tempmail-hmac.js), no origin
+  // check, no session -- the relay Worker sends no Origin header and
+  // carries no cookie. Matched EXACTLY, not as a prefix, for the same
+  // reason /api/tick is (tests/server/gates.test.js pins both).
+  if (path === "/ingest") {
+    return handleIngest(request, env);
   }
 
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {

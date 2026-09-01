@@ -158,4 +158,18 @@ describe("machine endpoints", () => {
     // origin header on a non-GET request the origin gate is what stops it.
     expect(res.status).toBe(403);
   });
+
+  it("/ingest's own auth rejects an unsigned request -- not the origin/session gates", async () => {
+    const res = await call("/ingest", { method: "POST" });
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.error).toBe("unauthorized");
+  });
+
+  it("does NOT treat /ingested as the machine endpoint -- exact match, not prefix", async () => {
+    const res = await call("/ingested", { method: "POST" });
+    // Not the ingest handler's answer: this path is gated normally, and with
+    // no origin header on a non-GET request the origin gate stops it first.
+    expect(res.status).toBe(403);
+  });
 });

@@ -1,0 +1,109 @@
+import { it, expect, beforeEach } from "vitest";
+import { SELF, env } from "cloudflare:test";
+import { signIngestForTest } from "../../src/lib/tempmail-hmac.js";
+import { LIMITS } from "../../src/tempmail/ingest.js";
+
+const BASE = "https://os.test";
+
+beforeEach(async () => {
+  await env.DB.prepare("DELETE FROM tm_messages").run();
+  await env.DB.prepare("DELETE FROM tm_addresses").run();
+});
+
+async function ingest(rawText, { to = "netflix@374585.xyz", from = "no-reply@netflix.test", ts, secret } = {}) {
+  const raw = new TextEncoder().encode(rawText);
+  const t = ts || Math.floor(Date.now() / 1000).toString();
+  const sig = await signIngestForTest(secret || "test-ingest-secret", t, raw);
+  return SELF.fetch(BASE + "/ingest", {
+    method: "POST",
+    headers: {
+      "content-type": "message/rfc822",
+      "x-mail-timestamp": t,
+      "x-mail-signature": sig,
+      "x-mail-from": from,
+      "x-mail-to": to,
+    },
+    body: raw,
+  });
+}
+
+const SAMPLE =
+  "From: Netflix <no-reply@netflix.test>\r\n" +
+  "To: netflix@374585.xyz\r\n" +
+  "Subject: Your code is 449128\r\n" +
+  "Content-Type: text/html\r\n\r\n" +
+  "<p>Code 449128 <script>evil()</script></p>";
+
+it("creates the address on first delivery and stores the sanitized message", async () => {
+  const res = await ingest(SAMPLE);
+  expect(await res.json()).toEqual({ action: "accept" });
+  const addr = await env.DB.prepare("SELECT * FROM tm_addresses WHERE local_part = 'netflix'").first();
+  expect(addr.auto_created).toBe(1);
+  const msg = await env.DB.prepare("SELECT * FROM tm_messages").first();
+  expect(msg.subject).toBe("Your code is 449128");
+  expect(msg.html_body).not.toContain("<script");
+  expect(msg.snippet).toContain("449128");
+});
+
+it("reuses an existing address instead of duplicating it", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await ingest(SAMPLE, { ts: String(now) });
+  await ingest(SAMPLE, { ts: String(now + 1) });
+  const { results } = await env.DB.prepare("SELECT id FROM tm_addresses").all();
+  expect(results.length).toBe(1);
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
+  expect(n.n).toBe(2);
+});
+
+it("folds plus-addressing onto the base local part", async () => {
+  await ingest(SAMPLE, { to: "netflix+signup@374585.xyz" });
+  const { results } = await env.DB.prepare("SELECT local_part FROM tm_addresses").all();
+  expect(results.map((r) => r.local_part)).toEqual(["netflix"]);
+});
+
+it("rejects a wrong domain, a bad signature and a stale timestamp", async () => {
+  expect(await (await ingest(SAMPLE, { to: "x@elsewhere.test" })).json())
+    .toEqual({ action: "reject", reason: "550 5.1.1 no such mailbox" });
+  expect((await ingest(SAMPLE, { secret: "wrong" })).status).toBe(401);
+  expect((await ingest(SAMPLE, { ts: "1000000" })).status).toBe(401);
+});
+
+it("rejects a malformed local part without creating a row", async () => {
+  const res = await ingest(SAMPLE, { to: "a..b@374585.xyz" });
+  expect((await res.json()).action).toBe("reject");
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first();
+  expect(n.n).toBe(0);
+});
+
+it("stops creating new addresses at the cap but keeps serving existing ones", async () => {
+  await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','known',0,1)").run();
+  const stmts = [];
+  for (let i = 0; i < 499; i++) {
+    stmts.push(env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES (?, ?, 1, 1)")
+      .bind(`f${i}`, `filler${i}`));
+  }
+  await env.DB.batch(stmts);
+  const blocked = await ingest(SAMPLE, { to: "brand-new@374585.xyz" });
+  expect((await blocked.json()).action).toBe("reject");
+  const allowed = await ingest(SAMPLE, { to: "known@374585.xyz" });
+  expect(await allowed.json()).toEqual({ action: "accept" });
+});
+
+it("truncates an oversized body on a byte boundary, never splitting a character", async () => {
+  const big = "From: a@b.test\r\nSubject: big\r\n\r\n" + "é".repeat(200000);
+  await ingest(big, { to: "big@374585.xyz" });
+  const msg = await env.DB.prepare("SELECT text_body FROM tm_messages").first();
+  const bytes = new TextEncoder().encode(msg.text_body).byteLength;
+  expect(bytes).toBeLessThanOrEqual(LIMITS.storedBodyBytes + 32);
+  expect(msg.text_body).toContain("[truncated]");
+  expect(msg.text_body).not.toContain("�");
+});
+
+it("dedupes a relay retry via ingest_signature", async () => {
+  const now = String(Math.floor(Date.now() / 1000));
+  await ingest(SAMPLE, { ts: now, to: "retry@374585.xyz" });
+  const res2 = await ingest(SAMPLE, { ts: now, to: "retry@374585.xyz" });
+  expect(await res2.json()).toEqual({ action: "accept" });
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
+  expect(n.n).toBe(1);
+});

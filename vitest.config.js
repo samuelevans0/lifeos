@@ -16,6 +16,8 @@ export default defineConfig({
                 VAPID_PUBLIC_KEY: "test-vapid-public",
                 VAPID_PRIVATE_KEY: "{}",
                 VAPID_SUBJECT: "mailto:push@os.test",
+                INGEST_SECRET: "test-ingest-secret",
+                MAIL_DOMAIN: "374585.xyz",
               },
             },
           }),
