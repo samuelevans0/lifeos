@@ -98,6 +98,17 @@ it("marks a message unread again and deletes it", async () => {
   expect((await req("/api/tempmail/messages/m1", { method: "DELETE" })).status).toBe(200);
 });
 
+it("deletes only the targeted message, leaving its sibling intact", async () => {
+  const made = await (await req("/api/tempmail/addresses", { method: "POST", body: JSON.stringify({ localPart: "twomsgs" }) })).json();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1',?,'first',1)").bind(made.id),
+    env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m2',?,'second',2)").bind(made.id),
+  ]);
+  expect((await req("/api/tempmail/messages/m1", { method: "DELETE" })).status).toBe(200);
+  const { results } = await env.DB.prepare("SELECT id FROM tm_messages").all();
+  expect(results.map((r) => r.id)).toEqual(["m2"]);
+});
+
 it("gets and sets the retention setting, rejecting an out-of-range value", async () => {
   expect(await (await req("/api/tempmail/settings")).json()).toEqual({ retentionDays: 30 });
   expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ retentionDays: 0 }) })).status).toBe(400);
