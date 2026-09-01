@@ -201,6 +201,58 @@ project's byte for byte before suspecting the cron.
 
 The original dashboard walkthrough follows, still valid as a fallback.
 
+## 14. Phase 5a migration (tempmail) — Not yet deployed
+
+Additive only. Three tables and two indexes; `records` is not touched.
+
+The trap: `wrangler d1 execute samuelos-db …` resolves the database by NAME
+against `wrangler.toml`, whose `database_id` is still the placeholder
+`"local"`, and dies on `Invalid uuid [code: 7400]`. Pass the real UUID
+instead — it is in `SamuelOS/DASHBOARD-PASTE.txt` (gitignored).
+
+**Apply to the remote database one table at a time:**
+
+```bash
+npx wrangler d1 execute <database_id> --remote --command "CREATE TABLE tm_addresses (id TEXT PRIMARY KEY, local_part TEXT UNIQUE NOT NULL, label TEXT, auto_created INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)"
+
+npx wrangler d1 execute <database_id> --remote --command "CREATE TABLE tm_messages (id TEXT PRIMARY KEY, address_id TEXT NOT NULL REFERENCES tm_addresses(id), from_addr TEXT, from_name TEXT, to_addr TEXT, subject TEXT, text_body TEXT, html_body TEXT, snippet TEXT, attachments_json TEXT, size_bytes INTEGER, read_at INTEGER, ingest_signature TEXT UNIQUE, created_at INTEGER NOT NULL)"
+
+npx wrangler d1 execute <database_id> --remote --command "CREATE INDEX idx_tm_messages_created ON tm_messages(created_at DESC, id DESC)"
+
+npx wrangler d1 execute <database_id> --remote --command "CREATE INDEX idx_tm_messages_address ON tm_messages(address_id)"
+
+npx wrangler d1 execute <database_id> --remote --command "CREATE TABLE tm_settings (id INTEGER PRIMARY KEY CHECK (id = 1), retention_days INTEGER NOT NULL DEFAULT 30, last_sweep_at INTEGER)"
+```
+
+Verify before deploying:
+
+```bash
+npx wrangler d1 execute <database_id> --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('tm_addresses','tm_messages','tm_settings')"
+```
+
+The migration is **additive** — three new tables, no change to existing tables
+— so a bad deploy cannot cost data. Rollback is `DROP TABLE tm_messages;
+DROP TABLE tm_settings; DROP TABLE tm_addresses;` in that order (foreign key
+order); the app degrades to "tempmail unavailable" and existing data is
+unaffected.
+
+**Do the same thing locally** before running `wrangler dev`, or tempmail
+routes 500 behind a "can't reach the server" message:
+
+```bash
+npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS tm_addresses (...)"
+npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS tm_messages (...)"
+npx wrangler d1 execute samuelos-db --local --command "CREATE INDEX IF NOT EXISTS idx_tm_messages_created ON tm_messages(created_at DESC, id DESC)"
+npx wrangler d1 execute samuelos-db --local --command "CREATE INDEX IF NOT EXISTS idx_tm_messages_address ON tm_messages(address_id)"
+npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS tm_settings (...)"
+```
+
+Alternatively, run the full schema locally:
+
+```bash
+npx wrangler d1 execute samuelos-db --local --file=schema.sql
+```
+
 ## 6b. Paste the pinger Worker (dashboard, the old way)
 
 The Pages-scoped deploy token used above cannot deploy Workers — this step

@@ -104,3 +104,44 @@ CREATE TABLE reminders_sent (
 );
 -- Pruning scans by age, so it gets the index rather than the primary key.
 CREATE INDEX idx_reminders_sent_fire ON reminders_sent(fire_at);
+
+-- Phase 5a. tm_-prefixed to sit alongside records/vault/sessions/
+-- calendar_feeds without colliding. Server-owned data (arrives only via
+-- /ingest), never synced through records/IndexedDB -- see the design doc §2.
+CREATE TABLE tm_addresses (
+  id           TEXT    PRIMARY KEY,
+  local_part   TEXT    UNIQUE NOT NULL,
+  label        TEXT,
+  auto_created INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE tm_messages (
+  id                 TEXT    PRIMARY KEY,
+  address_id         TEXT    NOT NULL REFERENCES tm_addresses(id),
+  from_addr          TEXT,
+  from_name          TEXT,
+  to_addr            TEXT,
+  subject            TEXT,
+  text_body          TEXT,
+  html_body          TEXT,
+  snippet            TEXT,
+  attachments_json   TEXT,
+  size_bytes         INTEGER,
+  read_at            INTEGER,
+  -- Dedupes a relay retry (same ts+body -> same signature); see
+  -- src/tempmail/ingest.js. NULL for any row not created through /ingest
+  -- (test fixtures only) -- SQLite treats every NULL as distinct.
+  ingest_signature   TEXT    UNIQUE,
+  created_at         INTEGER NOT NULL
+);
+CREATE INDEX idx_tm_messages_created ON tm_messages(created_at DESC, id DESC);
+CREATE INDEX idx_tm_messages_address ON tm_messages(address_id);
+
+CREATE TABLE tm_settings (
+  id              INTEGER PRIMARY KEY CHECK (id = 1),
+  retention_days  INTEGER NOT NULL DEFAULT 30,
+  -- Heartbeat, same reasoning as debrief_state.last_tick_at: gates the
+  -- sweep to once a day off a cron that ticks every minute.
+  last_sweep_at   INTEGER
+);
