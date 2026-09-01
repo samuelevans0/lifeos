@@ -534,7 +534,12 @@ it("neutralizes javascript: and vbscript: hrefs but keeps safe ones, and forces 
 
 it("defers img src into data-mail-src instead of loading it", async () => {
   const out = await sanitizeHtml('<img src="https://track.test/pixel.gif">');
-  expect(out).not.toContain('src="https://track.test');
+  // A leading space distinguishes a real standalone `src="..."` attribute
+  // from the substring that trivially appears inside `data-mail-src="..."`
+  // -- `.not.toContain('src="...')` alone would pass or fail regardless of
+  // whether the original src was actually removed, since "data-mail-src="
+  // itself contains the bare substring `src="`.
+  expect(out).not.toContain(' src="https://track.test');
   expect(out).toContain('data-mail-src="https://track.test/pixel.gif"');
 });
 
