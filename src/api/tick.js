@@ -58,8 +58,9 @@ const SWEEP_STALE_MS = 24 * 60 * 60 * 1000;
 async function sweepTempmailIfStale(env, now) {
   try {
     const { lastSweepAt } = await getTmSettings(env.DB);
-    if (lastSweepAt && now.getTime() - lastSweepAt < SWEEP_STALE_MS) return;
-    await sweepTempmail(env.DB, Math.floor(now.getTime() / 1000));
+    const nowSec = Math.floor(now.getTime() / 1000);
+    if (lastSweepAt && (nowSec - lastSweepAt) * 1000 < SWEEP_STALE_MS) return;
+    await sweepTempmail(env.DB, nowSec);
   } catch (err) {
     console.error("tempmail sweep failed during tick:", errMsg(err));
   }

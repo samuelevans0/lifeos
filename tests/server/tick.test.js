@@ -605,8 +605,8 @@ describe("/api/tick", () => {
   });
 
   it("skips the sweep when last_sweep_at is recent", async () => {
-    const recentMs = Date.now() - 60 * 1000;
-    await env.DB.prepare("INSERT INTO tm_settings (id, retention_days, last_sweep_at) VALUES (1, 30, ?)").bind(recentMs).run();
+    const recentSec = Math.floor(Date.now() / 1000) - 60;
+    await env.DB.prepare("INSERT INTO tm_settings (id, retention_days, last_sweep_at) VALUES (1, 30, ?)").bind(recentSec).run();
     await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','x',1,1)").run();
     const staleCutoff = Math.floor(Date.now() / 1000) - 40 * 86400;
     await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',?)").bind(staleCutoff).run();
