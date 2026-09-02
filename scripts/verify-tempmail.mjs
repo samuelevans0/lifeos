@@ -37,7 +37,18 @@ async function ingestFixture(localPart) {
     body: raw,
   });
   if (!res.ok) throw new Error(`ingest fixture failed: ${res.status}`);
-  return res.json();
+  const body = await res.json();
+  // handleIngest returns 200 OK with {action: "reject", reason: "..."} for
+  // a wrong domain, a malformed local part, or a hit on the address cap --
+  // res.ok alone is true in every one of those cases too. The likeliest
+  // real-world cutover mistake (e.g. MAIL_DOMAIN not set right on the live
+  // deployment) produces exactly this silent-reject-as-success shape, so
+  // this must fail loudly here rather than letting the rest of the harness
+  // fail confusingly later against an address that was never created.
+  if (body.action !== "accept") {
+    throw new Error(`ingest fixture was rejected, not accepted: ${body.reason || JSON.stringify(body)}`);
+  }
+  return body;
 }
 
 let passed = 0;

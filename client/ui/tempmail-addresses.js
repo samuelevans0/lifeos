@@ -97,10 +97,14 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
       badge.textContent = String(addr.unreadCount);
       main.append(badge);
     }
-    main.addEventListener("click", () => {
+    main.addEventListener("click", async () => {
       current = addr.id;
       onSelect(addr.id);
-      refresh();
+      try {
+        await refresh();
+      } catch (err) {
+        rowError.textContent = err.message;
+      }
     });
 
     const expiry = formatExpiry(addr.expiresAt);
@@ -145,7 +149,11 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
       e.stopPropagation();
       if (armedDeleteId !== addr.id) {
         armedDeleteId = addr.id;
-        refresh();
+        try {
+          await refresh();
+        } catch (err) {
+          rowError.textContent = err.message;
+        }
         return;
       }
       del.disabled = true;

@@ -205,23 +205,32 @@ The original dashboard walkthrough follows, still valid as a fallback.
 
 Additive only. Three tables and two indexes; `records` is not touched.
 
+**This section previously hand-typed the `CREATE TABLE` statements below,
+and they drifted out of sync with `schema.sql`** after Task 6b's mid-build
+redesign added a required `expires_at` column to `tm_addresses` and renamed
+`tm_settings.retention_days` to `default_expiry_hours`. Running the old
+hand-typed statements against live D1 would have created tables that don't
+match what the shipped code (`schema.sql`, `src/db/tempmail.js`) actually
+expects — every address creation and every sweep would have thrown `no such
+column`. Fixed by moving to the same `--file=` pattern §13's Phase 4
+migration already uses, from a real, checked-in migration file
+(`migrations/2026-09-02-tempmail.sql`) rather than typing SQL into this
+document a second time. That file is a byte-for-byte copy of `schema.sql`'s
+Phase 5a block — see its own header comment for why it can't just be
+`--file=schema.sql` (schema.sql `CREATE TABLE`s the whole app with no `IF NOT
+EXISTS`, so re-running it whole against a database that already has
+`vault`/`records`/etc. collides) and for the manual-sync obligation that
+implies if `schema.sql`'s tm_* tables ever change again.
+
 The trap: `wrangler d1 execute samuelos-db …` resolves the database by NAME
 against `wrangler.toml`, whose `database_id` is still the placeholder
 `"local"`, and dies on `Invalid uuid [code: 7400]`. Pass the real UUID
 instead — it is in `SamuelOS/DASHBOARD-PASTE.txt` (gitignored).
 
-**Apply to the remote database one table at a time:**
+**Apply to the remote database:**
 
 ```bash
-npx wrangler d1 execute <database_id> --remote --command "CREATE TABLE tm_addresses (id TEXT PRIMARY KEY, local_part TEXT UNIQUE NOT NULL, label TEXT, auto_created INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)"
-
-npx wrangler d1 execute <database_id> --remote --command "CREATE TABLE tm_messages (id TEXT PRIMARY KEY, address_id TEXT NOT NULL REFERENCES tm_addresses(id), from_addr TEXT, from_name TEXT, to_addr TEXT, subject TEXT, text_body TEXT, html_body TEXT, snippet TEXT, attachments_json TEXT, size_bytes INTEGER, read_at INTEGER, ingest_signature TEXT UNIQUE, created_at INTEGER NOT NULL)"
-
-npx wrangler d1 execute <database_id> --remote --command "CREATE INDEX idx_tm_messages_created ON tm_messages(created_at DESC, id DESC)"
-
-npx wrangler d1 execute <database_id> --remote --command "CREATE INDEX idx_tm_messages_address ON tm_messages(address_id)"
-
-npx wrangler d1 execute <database_id> --remote --command "CREATE TABLE tm_settings (id INTEGER PRIMARY KEY CHECK (id = 1), retention_days INTEGER NOT NULL DEFAULT 30, last_sweep_at INTEGER)"
+npx wrangler d1 execute <database_id> --remote --file=migrations/2026-09-02-tempmail.sql -y
 ```
 
 Verify before deploying:
@@ -240,17 +249,7 @@ unaffected.
 routes 500 behind a "can't reach the server" message:
 
 ```bash
-npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS tm_addresses (...)"
-npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS tm_messages (...)"
-npx wrangler d1 execute samuelos-db --local --command "CREATE INDEX IF NOT EXISTS idx_tm_messages_created ON tm_messages(created_at DESC, id DESC)"
-npx wrangler d1 execute samuelos-db --local --command "CREATE INDEX IF NOT EXISTS idx_tm_messages_address ON tm_messages(address_id)"
-npx wrangler d1 execute samuelos-db --local --command "CREATE TABLE IF NOT EXISTS tm_settings (...)"
-```
-
-Alternatively, run the full schema locally:
-
-```bash
-npx wrangler d1 execute samuelos-db --local --file=schema.sql
+npx wrangler d1 execute samuelos-db --local --file=migrations/2026-09-02-tempmail.sql
 ```
 
 ## 6b. Paste the pinger Worker (dashboard, the old way)

@@ -131,3 +131,38 @@ it("mints an address with a custom expiry, and can re-arm it later", async () =>
   const { addresses } = await (await req("/api/tempmail/addresses")).json();
   expect(addresses.find((a) => a.id === made.id).expiresAt).toBe(newExpiry);
 });
+
+it("rejects a per-request expiryHours above the same cap the settings route enforces", async () => {
+  const res = await req("/api/tempmail/addresses", {
+    method: "POST", body: JSON.stringify({ localPart: "toolong", expiryHours: 1_000_000_000 }),
+  });
+  expect(res.status).toBe(400);
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses WHERE local_part = 'toolong'").first();
+  expect(n.n).toBe(0);
+});
+
+it("rejects a negative or fractional expiresAt on PATCH without persisting a concurrent label change", async () => {
+  const made = await (await req("/api/tempmail/addresses", { method: "POST", body: JSON.stringify({ localPart: "halfwrite" }) })).json();
+
+  const badNegative = await req(`/api/tempmail/addresses/${made.id}`, {
+    method: "PATCH", body: JSON.stringify({ label: "Should not stick", expiresAt: -1 }),
+  });
+  expect(badNegative.status).toBe(400);
+
+  const badFractional = await req(`/api/tempmail/addresses/${made.id}`, {
+    method: "PATCH", body: JSON.stringify({ label: "Should not stick either", expiresAt: 1.5 }),
+  });
+  expect(badFractional.status).toBe(400);
+
+  const { addresses } = await (await req("/api/tempmail/addresses")).json();
+  // Neither PATCH's label write should have landed -- validation runs
+  // (and fails) before any write happens.
+  expect(addresses.find((a) => a.id === made.id).label).toBeNull();
+});
+
+it("404s a PATCH to a nonexistent address id instead of silently succeeding", async () => {
+  const res = await req("/api/tempmail/addresses/does-not-exist", {
+    method: "PATCH", body: JSON.stringify({ label: "ghost" }),
+  });
+  expect(res.status).toBe(404);
+});

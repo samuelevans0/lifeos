@@ -99,6 +99,20 @@ it("truncates an oversized body on a byte boundary, never splitting a character"
   expect(msg.text_body).not.toContain("�");
 });
 
+it("accepts a message with a malformed numeric HTML entity instead of 500ing", async () => {
+  // &#x110000; is one past the max valid Unicode codepoint (0x10FFFF) --
+  // String.fromCodePoint throws RangeError for it, and htmlToSnippetText
+  // runs on every inbound HTML-only message with no surrounding try/catch,
+  // so this is attacker-reachable (anyone who can mail a 374585.xyz
+  // address can trigger it) and must not turn into a 500.
+  const raw =
+    "From: a@b.test\r\nSubject: bad entity\r\nContent-Type: text/html\r\n\r\n" +
+    "<p>broken &#x110000; entity</p>";
+  const res = await ingest(raw, { to: "badentity@374585.xyz" });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ action: "accept" });
+});
+
 it("dedupes a relay retry via ingest_signature", async () => {
   const now = String(Math.floor(Date.now() / 1000));
   await ingest(SAMPLE, { ts: now, to: "retry@374585.xyz" });

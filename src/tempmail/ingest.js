@@ -3,6 +3,7 @@ import { json } from "../lib/http.js";
 import { verifyIngestSignature } from "../lib/tempmail-hmac.js";
 import { sanitizeHtml } from "../lib/sanitize.js";
 import { resolveOrCreateAddress, insertMessage, getTmSettings } from "../db/tempmail.js";
+import { isLocalPart } from "../lib/validate.js";
 
 const REJECT = { action: "reject", reason: "550 5.1.1 no such mailbox" };
 
@@ -25,19 +26,23 @@ function sliceBytes(s, maxBytes) {
 
 const NAMED_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
+// Malformed numeric entities (e.g. &#x110000;, above the max valid Unicode
+// codepoint 0x10FFFF) make String.fromCodePoint throw RangeError -- and this
+// runs on attacker-reachable inbound mail with no surrounding try/catch, so
+// an out-of-range codepoint must not throw. Dropping the entity (empty
+// string) is fine here: this output only ever feeds the plain-text snippet,
+// never storage or display of the real message body.
+function toCodePointOrEmpty(codePoint) {
+  return codePoint >= 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : "";
+}
+
 function htmlToSnippetText(html) {
   return html
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<[^>]*>/g, " ")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => toCodePointOrEmpty(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => toCodePointOrEmpty(parseInt(dec, 10)))
     .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (_, name) => NAMED_ENTITIES[name.toLowerCase()]);
-}
-
-function isLocalPart(s) {
-  if (typeof s !== "string" || s.length < 1 || s.length > 64) return false;
-  if (s.includes("..")) return false;
-  return /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(s) || /^[a-z0-9]$/.test(s);
 }
 
 export async function handleIngest(request, env) {

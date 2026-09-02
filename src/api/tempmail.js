@@ -4,7 +4,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import { isLocalPart } from "../lib/validate.js";
 import {
-  listAddresses, createAddress, relabelAddress, deleteAddress, findAddressByLocalPart,
+  listAddresses, createAddress, relabelAddress, deleteAddress, findAddressByLocalPart, findAddressById,
   listInbox, getMessage, markRead, markUnread, deleteMessage,
   getTmSettings, setAddressExpiry, setDefaultExpiryHours,
 } from "../db/tempmail.js";
@@ -31,8 +31,17 @@ export async function handleCreateAddress(request, env) {
   if (await findAddressByLocalPart(env.DB, local)) return json({ error: "address already exists" }, 409);
 
   const now = Math.floor(Date.now() / 1000);
-  let hours = Number(body.expiryHours);
-  if (!Number.isFinite(hours) || hours <= 0) {
+  let hours;
+  if (body.expiryHours !== undefined) {
+    hours = Number(body.expiryHours);
+    // Same bound check as handleSetTempmailSettings below -- otherwise a
+    // per-request value can mint an address that expires in, say, a
+    // billion hours, effectively never, unlike the default-expiry SETTING
+    // which already caps at EXPIRY_HOURS_MAX.
+    if (!Number.isInteger(hours) || hours < 1 || hours > EXPIRY_HOURS_MAX) {
+      return json({ error: `expiryHours must be between 1 and ${EXPIRY_HOURS_MAX} hours` }, 400);
+    }
+  } else {
     hours = (await getTmSettings(env.DB)).defaultExpiryHours;
   }
   const expiresAt = now + hours * 3600;
@@ -45,12 +54,27 @@ export async function handleCreateAddress(request, env) {
 export async function handleRelabelAddress(request, env, url) {
   const id = url.pathname.split("/").pop();
   const body = await readJson(request);
+
+  // Validate everything before writing anything -- a request with a valid
+  // label and an invalid expiresAt used to write the label first and only
+  // THEN 400 on expiresAt, silently persisting half the request.
+  let expiresAt;
+  if (body.expiresAt !== undefined) {
+    expiresAt = Number(body.expiresAt);
+    // Must be a finite, non-negative, WHOLE number -- Number.isFinite alone
+    // (the old check) would accept a negative or fractional value.
+    if (!Number.isInteger(expiresAt) || expiresAt < 0) {
+      return json({ error: "invalid expiresAt" }, 400);
+    }
+  }
+
+  const existing = await findAddressById(env.DB, id);
+  if (!existing) throw new HttpError(404, "not found");
+
   if (body.label !== undefined) {
     await relabelAddress(env.DB, id, body.label === null ? null : String(body.label).slice(0, 80));
   }
-  if (body.expiresAt !== undefined) {
-    const expiresAt = Number(body.expiresAt);
-    if (!Number.isFinite(expiresAt)) return json({ error: "invalid expiresAt" }, 400);
+  if (expiresAt !== undefined) {
     await setAddressExpiry(env.DB, id, expiresAt);
   }
   return json({ ok: true });

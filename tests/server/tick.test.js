@@ -711,6 +711,90 @@ describe("calendar feed refresh on tick", () => {
 
 });
 
+describe("tempmail sweep on tick", () => {
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM calendar_feeds").run();
+    await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare("DELETE FROM push_subscriptions").run();
+    await env.DB.prepare("DELETE FROM records").run();
+    // Disabled, so the tick takes its shortest path -- these tests are about
+    // sweepTempmailOnTick's failure isolation, not about the debrief itself
+    // (one test below re-enables it to prove the two compose correctly).
+    await setDebriefState({ debrief_enabled: 0 });
+    // A sibling describe block, not nested inside "/api/tick" above -- it
+    // does not inherit that describe's own beforeEach, so vi.setSystemTime
+    // needs fake timers turned on here too.
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // Same failure-isolation shape as "still completes the tick, and still
+  // records the heartbeat, when the feed throws" above: sweepTempmail is
+  // opportunistic housekeeping (src/api/tick.js's sweepTempmailOnTick), and a
+  // bug in it must never be able to stop the tick -- including the 9 AM push
+  // this same tick is also responsible for -- or the heartbeat that proves a
+  // pinger is alive.
+  it("still completes the tick, and still records the heartbeat, when the sweep throws", async () => {
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, "prepare").mockImplementation((sql) => {
+      if (typeof sql === "string" && sql.includes("tm_addresses")) {
+        throw new Error("simulated D1 failure during sweep");
+      }
+      return realPrepare(sql);
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await tick();
+
+    expect(res.status).toBe(204);
+    const row = await debriefStateRow();
+    expect(row.last_tick_at).toBeTruthy();
+    expect(errSpy).toHaveBeenCalledWith(
+      "tempmail sweep failed during tick:", "simulated D1 failure during sweep",
+    );
+  });
+
+  // Proves failure isolation composes with the rest of the tick's real job,
+  // not just in isolation: a thrown sweep must not prevent the debrief send
+  // from running when one is actually due. Mirrors "puts the rendered title
+  // and body in the push payload" above (seedOverdueReminder + a real
+  // subscription + a mocked push fetch is what gets composeDebrief to
+  // produce something and handleTick to reach the send path).
+  it("still sends the debrief when the sweep throws", async () => {
+    vi.setSystemTime(new Date("2026-08-12T13:05:00Z")); // 09:05 EDT
+    await setDebriefState({ debrief_enabled: 1, debrief_time: "09:00", timezone: "America/New_York" });
+    await seedOverdueReminder();
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, "prepare").mockImplementation((sql) => {
+      if (typeof sql === "string" && sql.includes("tm_addresses")) {
+        throw new Error("simulated D1 failure during sweep");
+      }
+      return realPrepare(sql);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchSpy = vi.fn(async () => new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await tick();
+
+    expect(res.status).not.toBe(204);
+    expect(res.status).not.toBe(500);
+    expect(fetchSpy).toHaveBeenCalled();
+    const row = await debriefStateRow();
+    expect(row.last_result).toContain("sent");
+  });
+});
+
 describe("reminders", () => {
   // Its own setup, because these tests are about a pass that runs on EVERY
   // tick regardless of the brief's state -- so they each pick a moment that

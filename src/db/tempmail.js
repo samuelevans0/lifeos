@@ -48,6 +48,11 @@ export async function findAddressByLocalPart(db, localPart) {
   return row ? rowToAddress(row) : null;
 }
 
+export async function findAddressById(db, id) {
+  const row = await db.prepare("SELECT * FROM tm_addresses WHERE id = ?").bind(id).first();
+  return row ? rowToAddress(row) : null;
+}
+
 // The count check and the write are ONE statement, so there is no window
 // for a second delivery to a brand-new local part to land in between --
 // see the design doc §4.1 and Tempmail's original src/ingest.js, ported

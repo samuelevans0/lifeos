@@ -2826,6 +2826,10 @@ body.dnd-active {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* Lets .tm-address-tab-error's flex-basis: 100% force itself onto its own
+     line below main/extend/delete, rather than being squeezed into the same
+     row (or, before this fix, clipped away by the polygon below). */
+  flex-wrap: wrap;
   background: var(--panel);
   border: 1px solid var(--line);
   /* The torn-edge signature detail: a jagged bottom via a clip-path
@@ -2885,6 +2889,16 @@ body.dnd-active {
   cursor: pointer;
 }
 .tm-address-tab-extend:hover { border-color: var(--accent); color: var(--ink); }
+/* The only feedback channel for a failed extend or failed delete inside a
+   tab. flex-basis: 100% (paired with .tm-address-tab's flex-wrap: wrap)
+   forces it onto its own line below main/extend/delete -- without that, it
+   is a flex item squeezed into the same row as everything else, inside a
+   box that clip-path clips to, and a failure message shows up nowhere. */
+.tm-address-tab-error {
+  color: var(--bad);
+  font-size: 0.75rem;
+  flex-basis: 100%;
+}
 .tm-address-add { display: flex; gap: 4px; margin-top: 8px; }
 .tm-address-add-input {
   flex: 1;

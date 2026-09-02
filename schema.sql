@@ -149,5 +149,7 @@ CREATE TABLE tm_settings (
   -- value. Changing this never touches an address that already exists --
   -- each one owns its own expires_at from the moment it's created.
   default_expiry_hours   INTEGER NOT NULL DEFAULT 24,
-  last_sweep_at          INTEGER  -- heartbeat only now; see Step 4 below
+  last_sweep_at          INTEGER  -- heartbeat only now; see sweepTempmail in
+                                   -- src/db/tempmail.js, called from the tick
+                                   -- handler in src/api/tick.js
 );

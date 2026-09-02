@@ -2,9 +2,25 @@ import { it, expect } from "vitest";
 import { sanitizeHtml } from "../../src/lib/sanitize.js";
 
 it("strips script/iframe/object/embed/form/link/base/meta tags entirely", async () => {
-  const out = await sanitizeHtml("<p>hi</p><script>evil()</script><iframe src=x></iframe>");
+  const out = await sanitizeHtml(
+    "<p>hi</p>" +
+    "<script>evil()</script>" +
+    "<iframe src=x></iframe>" +
+    "<object data=x></object>" +
+    "<embed src=x>" +
+    "<form><input></form>" +
+    '<link rel="stylesheet" href="x">' +
+    '<base href="x">' +
+    '<meta charset="utf-8">'
+  );
   expect(out).not.toContain("<script");
   expect(out).not.toContain("<iframe");
+  expect(out).not.toContain("<object");
+  expect(out).not.toContain("<embed");
+  expect(out).not.toContain("<form");
+  expect(out).not.toContain("<link");
+  expect(out).not.toContain("<base");
+  expect(out).not.toContain("<meta");
   expect(out).toContain("<p>hi</p>");
 });
 
