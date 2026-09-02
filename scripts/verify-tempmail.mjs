@@ -77,6 +77,21 @@ async function main() {
 
   await page.click(".tm-message-back");
   await page.waitForSelector(".tm-inbox-row", { timeout: 5000 });
+  // Back triggers an inbox refresh() against the live server (the row is
+  // never removed/hidden while the message view is open -- it's only
+  // covered by .tm-message-view's absolute overlay -- so waitForSelector
+  // above resolves on the pre-existing, still-stale row and doesn't by
+  // itself wait for that refresh's network round trip to land). Poll for
+  // the settled state the same bounded way the delete check below already
+  // waits for .tm-inbox-empty, rather than assuming the refresh is
+  // synchronous.
+  await page.waitForFunction(
+    () => {
+      const row = document.querySelector(".tm-inbox-row");
+      return row && !row.classList.contains("tm-inbox-row-unread");
+    },
+    { timeout: 5000 }
+  ).catch(() => {});
   const unreadAfter = await page.$eval(".tm-inbox-row", (el) => el.classList.contains("tm-inbox-row-unread"));
   check("re-opening the inbox shows the message now read", !unreadAfter);
 

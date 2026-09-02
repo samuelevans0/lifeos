@@ -74,7 +74,20 @@ export function mountTempmail(el, { fetchImpl = fetch } = {}) {
     messageEl.textContent = "";
     messageDestroy = mountMessageView(messageEl, {
       fetchImpl, messageId,
-      onBack: showInbox,
+      // Opening a message marks it read server-side (src/api/tempmail.js
+      // handleGetMessage), so the inbox pane's already-rendered row -- built
+      // before that happened -- is stale by the time Back is pressed.
+      // Refresh before revealing (not after, unlike onDeleted below) because
+      // .tm-message-view only ever absolutely-overlays the inbox pane
+      // (public/app.css) -- the inbox pane is never actually hidden while a
+      // message is open, just covered -- so refreshing while still covered
+      // updates it with no visible flash of the stale unread row, and
+      // showInbox() only reveals it once that's done. showInbox() itself
+      // must stay refresh-free since selectAddress() (below) also calls it
+      // right before tearing down and remounting a whole new inboxHandle for
+      // a different address, where a refresh would just be a wasted fetch
+      // against the pane that's about to be discarded.
+      onBack: async () => { await inboxHandle.refresh(selectedAddressId); showInbox(); },
       onDeleted: () => { showInbox(); inboxHandle.refresh(selectedAddressId); },
     });
   }
