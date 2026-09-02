@@ -1016,6 +1016,83 @@ function buildCalendarSection(fetchImpl) {
   return wrap;
 }
 
+// ---------------------------------------------------------------------------
+// Temp Mail default expiry (Phase 5a)
+// ---------------------------------------------------------------------------
+
+async function getTempmailSettings(fetchImpl) {
+  const res = await fetchImpl("/api/tempmail/settings");
+  if (!res.ok) throw new Error(`tempmail settings GET failed: ${res.status}`);
+  return res.json();
+}
+
+function buildTempmailSection(fetchImpl) {
+  const wrap = section("Temp Mail");
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent =
+    "How long a brand-new temp address lasts before it's wiped, unless you " +
+    "give it a different number when you make it. Changing this never " +
+    "affects an address that already exists -- extend or delete those from " +
+    "the Temp Mail app itself.";
+  wrap.append(hint);
+
+  const form = document.createElement("form");
+  form.className = "settings-form";
+
+  const hoursField = field("Default expiry (hours)");
+  const hoursInput = document.createElement("input");
+  hoursInput.type = "number";
+  hoursInput.min = "1";
+  hoursInput.max = "720";
+  hoursInput.className = "settings-input";
+  hoursField.append(hoursInput);
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "settings-submit";
+  submit.textContent = "Save";
+
+  const status = statusLine("settings-hint");
+
+  form.append(hoursField, submit, status);
+  wrap.append(form);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    status.className = "settings-hint";
+    status.textContent = "";
+    try {
+      const res = await fetchImpl("/api/tempmail/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ defaultExpiryHours: Number(hoursInput.value) }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not save.");
+      hoursInput.value = body.defaultExpiryHours;
+      status.className = "settings-success";
+      status.textContent = "Saved.";
+    } catch (err) {
+      status.className = "settings-error";
+      status.textContent = err.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  getTempmailSettings(fetchImpl)
+    .then((body) => { hoursInput.value = body.defaultExpiryHours; })
+    .catch(() => {
+      status.className = "settings-hint";
+      status.textContent = "Can't reach the server to check the current setting.";
+    });
+
+  return wrap;
+}
+
 export function mountSettings(el, { store, fetchImpl = fetch }) {
   el.textContent = "";
 
@@ -1079,6 +1156,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
       buildDebriefSection(fetchImpl, store, debriefInitial),
       buildNotificationsSection(fetchImpl),
       buildCalendarSection(fetchImpl),
+      buildTempmailSection(fetchImpl),
       buildHabitsSection(store),
       buildBackupSection(store),
       buildSessionsSection(fetchImpl),
