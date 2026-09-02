@@ -2741,3 +2741,232 @@ body.dnd-active {
   .notes-layout-editor .notes-mobile-back { display: inline-block; }
   .notes-panel { padding: 0; }
 }
+
+/* --- Phase 5: Temp Mail (Tasks 7-12) -----------------------------------
+   Overlay/panel chrome copied verbatim from .settings-overlay/.settings-panel
+   (renamed) so this app doesn't invent a second overlay pattern. Note: the
+   mount functions in client/ui/tempmail-addresses.js, tempmail-inbox.js and
+   tempmail-message.js each set `el.className` on the wrapper element passed
+   to them, which overwrites the tm-body-addresses/tm-body-inbox/tm-body-
+   message classes client/ui/tempmail.js assigns those same elements a moment
+   earlier -- so those three classes never survive in the live DOM and are
+   deliberately not used below. The real, surviving hooks are
+   .tm-address-pane, .tm-inbox-pane and .tm-message-view (set by the mount
+   functions themselves) plus .tm-panel/.tm-panel-message-open (real, since
+   panel itself is never handed to a mount function). */
+.tm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 6, 5, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  z-index: 40;
+}
+
+.tm-panel {
+  width: min(34rem, 100%);
+  max-height: 88dvh;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5);
+}
+
+.tm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.1rem 1.25rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.tm-title {
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+.tm-close {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  border-radius: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.5rem 0.7rem;
+  cursor: pointer;
+}
+.tm-close:hover { border-color: var(--accent); color: var(--ink); }
+
+.tm-body {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* --- Address pane: the tear-off tab signature detail -------------------- */
+.tm-address-pane {
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  padding: 8px;
+}
+.tm-address-list { display: flex; flex-direction: column; gap: 2px; }
+.tm-address-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  /* The torn-edge signature detail: a jagged bottom via a clip-path
+     polygon, cheaper than an SVG mask and themeable with pure CSS
+     variables. */
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% 92%,
+    96% 100%, 92% 92%, 88% 100%, 84% 92%, 80% 100%, 76% 92%, 72% 100%,
+    68% 92%, 64% 100%, 60% 92%, 56% 100%, 52% 92%, 48% 100%, 44% 92%,
+    40% 100%, 36% 92%, 32% 100%, 28% 92%, 24% 100%, 20% 92%, 16% 100%,
+    12% 92%, 8% 100%, 4% 92%, 0% 100%
+  );
+  padding: 8px 10px 12px;
+}
+.tm-address-tab-active { border-color: var(--accent); }
+.tm-address-tab-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+  border: none;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-address-tab-badge {
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 0.75rem;
+}
+.tm-address-tab-delete {
+  background: none;
+  border: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.tm-address-tab-delete:hover { color: var(--bad); }
+.tm-address-tab-expiry {
+  color: var(--dim);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+/* Reuses the chassis's existing --warn/--bad status language rather than a
+   new color -- an address with under an hour left, or already expired,
+   reads the same "pay attention" as anywhere else in the app. */
+.tm-address-tab-expiry-urgent { color: var(--warn); }
+.tm-address-tab-extend {
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 0.75rem;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.tm-address-tab-extend:hover { border-color: var(--accent); color: var(--ink); }
+.tm-address-add { display: flex; gap: 4px; margin-top: 8px; }
+.tm-address-add-input {
+  flex: 1;
+  /* Without this, the classic flex min-width:auto quirk wins: a text
+     <input>'s intrinsic content width (its default `size` of 20 chars)
+     stays its floor even under flex:1, so this row overflows the 220px
+     address pane instead of shrinking into it. Confirmed by measuring the
+     rendered row in a live screenshot -- not present in the brief's given
+     CSS, added here to satisfy the brief's own "no layout overflow" check. */
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 6px 8px;
+}
+.tm-address-add-hours {
+  width: 56px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 6px 4px;
+}
+.tm-address-add-button {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  cursor: pointer;
+}
+.tm-address-error, .tm-address-empty { color: var(--dim); font-size: 0.85rem; }
+
+/* --- Inbox and message view ---------------------------------------------- */
+.tm-inbox-pane { overflow-y: auto; padding: 8px; }
+.tm-inbox-row {
+  display: grid;
+  grid-template-columns: 120px 1fr auto;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+  padding: 8px 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.tm-inbox-row-unread { font-weight: 600; }
+.tm-inbox-sender, .tm-inbox-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-inbox-snippet { color: var(--dim); grid-column: 1 / -1; font-size: 0.85rem; }
+.tm-inbox-time { color: var(--dim); font-size: 0.8rem; white-space: nowrap; }
+.tm-inbox-empty, .tm-inbox-error { color: var(--dim); padding: 12px; }
+
+/* .tm-message-view is the message wrapper's OWN class, set by
+   mountMessageView itself (client/ui/tempmail-message.js) -- not a
+   separate .tm-body-message wrapper class, which never survives (see the
+   file-level note above). Absolute-overlays the inbox/address panes when a
+   message is open; client/main.js toggles messageEl.hidden and panel's
+   tm-panel-message-open class independently of this rule. It needs no
+   explicit position:relative on an ancestor -- .tm-body is a grid
+   container, and a grid container is always the containing block for an
+   absolutely-positioned grid-item child regardless of its own position
+   value, so inset:0 resolves against .tm-body's padding box. */
+.tm-message-view { position: absolute; inset: 0; background: var(--bg); overflow-y: auto; }
+.tm-message-header { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid var(--line); }
+.tm-message-back, .tm-message-delete, .tm-message-toggle, .tm-message-load-images {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  cursor: pointer;
+  padding: 4px 10px;
+}
+.tm-message-meta { padding: 8px; }
+.tm-message-from { color: var(--dim); }
+.tm-message-subject { font-weight: 600; }
+.tm-message-iframe { width: 100%; min-height: 300px; border: none; background: white; }
+.tm-message-plain { white-space: pre-wrap; font-family: monospace; padding: 8px; }
+.tm-message-attachment { color: var(--dim); font-size: 0.85rem; padding: 2px 8px; }
+
+/* --- Mobile: single pane, back button, matching Notes' breakpoint ------- */
+@media (max-width: 640px) {
+  .tm-body { grid-template-columns: 1fr; }
+  .tm-address-pane, .tm-inbox-pane { display: none; }
+  .tm-panel:not(.tm-panel-message-open) .tm-address-pane,
+  .tm-panel:not(.tm-panel-message-open) .tm-inbox-pane { display: block; }
+}
