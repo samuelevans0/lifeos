@@ -2308,12 +2308,14 @@ git commit -m "feat: Temp Mail address pane (tear-off tabs, mint, delete, expiry
 - Create: `client/ui/tempmail-inbox.js`
 - Create: `client/ui/tempmail-message.js`
 - Test: `tests/client/tempmail-inbox.test.js`
+- Test: `tests/client/tempmail-message.test.js`
 
 **Interfaces:**
 - Consumes: nothing beyond `fetchImpl`.
 - Produces: `mountInboxPane(el, { fetchImpl, addressId, onOpenMessage }) →
   { refresh, destroy }`; `mountMessageView(el, { fetchImpl, messageId, onBack,
-  onDeleted }) → destroy`.
+  onDeleted }) → destroy`. Also exports `revealImages(html) → html` (pure
+  string transform, testable without a DOM) from `tempmail-message.js`.
 
 - [ ] **Step 1: Write the failing test for the pure helpers**
 
@@ -2438,20 +2440,54 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
-// Rewrites every data-mail-src into a real src, and wires the injected
-// "load images" affordance -- run inside the iframe's own document via a
-// srcdoc script tag would violate the app's CSP (script-src 'self' only,
-// and the iframe has no way to inherit that origin's script). Instead the
-// PARENT frame walks the iframe's contentDocument directly, which is same-
-// origin (srcdoc inherits the parent's origin) and therefore CSP-exempt for
-// DOM manipulation (this is not executing injected script, only setting
-// attributes).
-function revealImages(iframeDoc) {
-  for (const img of iframeDoc.querySelectorAll("img[data-mail-src]")) {
-    img.setAttribute("src", img.getAttribute("data-mail-src"));
-  }
+// Rewrites every data-mail-src="..." into src="..." IN THE HTML STRING
+// itself, before it ever reaches the iframe -- deliberately not by reaching
+// into iframe.contentDocument after mount. A sandbox="" iframe (no
+// allow-same-origin) gets an OPAQUE origin for its srcdoc document per the
+// HTML sandboxing spec -- that opaque origin is exactly what
+// allow-same-origin exists to grant back, and this iframe never sets it.
+// So iframe.contentDocument is null in every standards-compliant browser
+// (Chrome/Firefox/Safari all implement this), and calling
+// .querySelectorAll on it would throw. Rewriting the string and
+// reassigning iframe.srcdoc sidesteps the cross-origin boundary entirely
+// instead of fighting it -- the browser just renders a new document, this
+// time with real src attributes the sandboxed frame is free to fetch on
+// its own (a locked-down document loading its own images is not a
+// same-origin-access question at all).
+export function revealImages(html) {
+  return html.replace(/data-mail-src="([^"]*)"/g, 'src="$1" data-mail-src="$1"');
 }
+```
 
+Add the covering test to a new `tests/client/tempmail-message.test.js`:
+
+```js
+// tests/client/tempmail-message.test.js
+import { it, expect } from "vitest";
+import { revealImages } from "../../client/ui/tempmail-message.js";
+
+it("adds a real src alongside data-mail-src, without dropping the marker attribute", () => {
+  const html = '<p>hi</p><img data-mail-src="https://track.test/pixel.gif">';
+  const out = revealImages(html);
+  expect(out).toContain('src="https://track.test/pixel.gif" data-mail-src="https://track.test/pixel.gif"');
+});
+
+it("handles multiple images independently", () => {
+  const html = '<img data-mail-src="https://a.test/1.png"><img data-mail-src="https://b.test/2.png">';
+  const out = revealImages(html);
+  expect(out).toContain('src="https://a.test/1.png"');
+  expect(out).toContain('src="https://b.test/2.png"');
+});
+
+it("leaves html with no deferred images untouched", () => {
+  const html = "<p>no images here</p>";
+  expect(revealImages(html)).toBe(html);
+});
+```
+
+Continuing in `client/ui/tempmail-message.js`:
+
+```js
 export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onDeleted }) {
   el.textContent = "";
   el.className = "tm-message-view";
@@ -2496,14 +2532,6 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       iframe.className = "tm-message-iframe";
       iframe.sandbox = ""; // no allow-scripts, no allow-same-origin -- fully locked down
       iframe.srcdoc = message.htmlBody;
-      iframe.addEventListener("load", () => {
-        try {
-          const loadImagesBtn = document.createElement("button");
-          // Not appended into the iframe (its script is sandboxed off) --
-          // instead the parent offers the control, matching My Email's
-          // pattern of a parent-frame "load images" affordance.
-        } catch { /* cross-frame access can't fail for a srcdoc iframe, but guarded anyway */ }
-      });
       bodyWrap.append(iframe);
 
       const loadImages = document.createElement("button");
@@ -2511,7 +2539,10 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       loadImages.className = "tm-message-load-images";
       loadImages.textContent = "Load remote images";
       loadImages.addEventListener("click", () => {
-        revealImages(iframe.contentDocument);
+        // Reassigns the whole document rather than reaching into the
+        // sandboxed frame -- see revealImages()'s comment for why that's
+        // not just a style choice.
+        iframe.srcdoc = revealImages(message.htmlBody);
         loadImages.remove();
       });
       bodyWrap.append(loadImages);
@@ -2577,13 +2608,13 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
 
 - [ ] **Step 5: Run to verify it passes**
 
-Run: `npx vitest run --project client tempmail-inbox`
-Expected: PASS (4 cases)
+Run: `npx vitest run --project client tempmail-inbox tempmail-message`
+Expected: PASS (4 cases in tempmail-inbox, 3 in tempmail-message)
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add client/ui/tempmail-inbox.js client/ui/tempmail-message.js tests/client/tempmail-inbox.test.js
+git add client/ui/tempmail-inbox.js client/ui/tempmail-message.js tests/client/tempmail-inbox.test.js tests/client/tempmail-message.test.js
 git commit -m "feat: Temp Mail inbox pane and sandboxed message view"
 ```
 
