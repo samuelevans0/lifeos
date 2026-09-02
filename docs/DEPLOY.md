@@ -517,3 +517,25 @@ npx wrangler d1 execute <database_id> --remote --command "SELECT last_tick_at, l
 
 A Worker with the code deployed and no cron trigger attached looks completely
 healthy and never runs.
+
+## 15. Temp Mail cutover (Phase 5a)
+
+1. Set a fresh `INGEST_SECRET` as a SamuelOS secret:
+   `npx wrangler pages secret put INGEST_SECRET --project-name samuelos`
+2. Set `MAIL_DOMAIN=374585.xyz` as a SamuelOS secret (or plain var, matching
+   how `PUBLIC_ORIGIN` is set) alongside it.
+3. In the Cloudflare dashboard, open the `tempmail-relay` Worker's settings
+   and update two variables: `INGEST_URL` -> `https://os.374585.xyz/ingest`
+   (no trailing slash) and `INGEST_SECRET` -> the value from step 1. Deploy
+   the Worker for the change to take effect (a saved variable is not live
+   until Deploy is clicked -- the same gotcha already on file for My Email's
+   relay).
+4. Verify before relying on a real inbound message: run
+   `npm run verify:tempmail` against the LIVE deployment
+   (`BASE_URL=https://os.374585.xyz INGEST_SECRET=<value from step 1> npm run verify:tempmail`).
+5. Send a real test email to any `@374585.xyz` address and confirm it
+   appears in the Temp Mail dock app within a few seconds.
+6. Only after step 5 succeeds: decommission the standalone
+   `tempmail.374585.xyz` Pages project and its D1 database. This is
+   Samuel's call, not an automated step -- do not do this as part of a
+   build.
