@@ -2754,6 +2754,18 @@ git commit -m "feat: wire the Temp Mail address/inbox/message panes together"
 **Interfaces:** none (pure styling; every class name below was already
 introduced by Tasks 7-10 and Task 12).
 
+**Amended 2026-09-01, after Task 10 shipped:** Task 10's review found that
+`mountAddressPane`/`mountInboxPane`/`mountMessageView` (Tasks 8/9) each set
+`el.className = "..."` on the wrapper element they mount into, which
+overwrites whatever class Task 10 assigned to that same element moments
+earlier (`tm-body-addresses`, `tm-body-inbox`, `tm-body-message` never
+survive in the live DOM — only `tm-address-pane`, `tm-inbox-pane`,
+`tm-message-view`, set by the mount functions themselves, do). `.tm-panel`
+and `.tm-panel-message-open` ARE real — `panel` itself is never passed to
+any mount function, only its children are. The CSS below targets the
+classes that actually survive; do not use `.tm-body-addresses`,
+`.tm-body-inbox`, or `.tm-body-message` anywhere.
+
 - [ ] **Step 1: Add the overlay/panel rules**, matching Settings/Calendar's
   existing `.settings-overlay`/`.settings-panel` shape exactly (same scrim,
   same panel max-width/max-height, same close-button placement) so Temp Mail
@@ -2894,7 +2906,13 @@ introduced by Tasks 7-10 and Task 12).
 .tm-inbox-time { color: var(--dim); font-size: 0.8rem; white-space: nowrap; }
 .tm-inbox-empty, .tm-inbox-error { color: var(--dim); padding: 12px; }
 
-.tm-body-message { position: absolute; inset: 0; background: var(--bg); overflow-y: auto; }
+/* .tm-message-view is the message wrapper's OWN class, set by
+   mountMessageView itself (client/ui/tempmail-message.js) -- not a
+   separate .tm-body-message wrapper class, which never survives (see this
+   task's amendment note above). Absolute-overlays the inbox/address panes
+   when a message is open; client/main.js toggles messageEl.hidden and
+   panel.classList's tm-panel-message-open independently of this rule. */
+.tm-message-view { position: absolute; inset: 0; background: var(--bg); overflow-y: auto; }
 .tm-message-header { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid var(--line); }
 .tm-message-back, .tm-message-delete, .tm-message-toggle, .tm-message-load-images {
   background: var(--panel);
@@ -2916,9 +2934,9 @@ introduced by Tasks 7-10 and Task 12).
 ```css
 @media (max-width: 640px) {
   .tm-body { grid-template-columns: 1fr; }
-  .tm-body-addresses, .tm-body-inbox { display: none; }
-  .tm-panel:not(.tm-panel-message-open) .tm-body-addresses,
-  .tm-panel:not(.tm-panel-message-open) .tm-body-inbox { display: block; }
+  .tm-address-pane, .tm-inbox-pane { display: none; }
+  .tm-panel:not(.tm-panel-message-open) .tm-address-pane,
+  .tm-panel:not(.tm-panel-message-open) .tm-inbox-pane { display: block; }
 }
 ```
 
