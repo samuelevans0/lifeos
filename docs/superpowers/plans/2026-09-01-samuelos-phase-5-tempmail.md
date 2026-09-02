@@ -1454,6 +1454,433 @@ git commit -m "feat: retention sweep rides the /api/tick cron instead of a traff
 
 ---
 
+### Task 6b: Per-address expiry, replacing the global retention window
+
+**Added 2026-09-01, after Tasks 1, 5 and 6 had already shipped and passed
+review.** Samuel asked for per-address wipe timing instead of one daily
+cleanup: every address gets its own expiry, defaulting to 24 hours from
+creation, individually adjustable, and when it expires the WHOLE address is
+deleted (cascading its messages) — not just old messages inside it. Nothing
+about Tempmail has deployed live yet, so this rewrites the relevant pieces
+of Tasks 1/5/6 in place rather than layering a migration on top of them.
+Full rationale: the design doc's 2026-09-01 amendment (§3, §5, §6, §7).
+
+**Files:**
+- Modify: `schema.sql` (edit the `tm_addresses`/`tm_settings` blocks Task 1 added)
+- Modify: `src/db/tempmail.js` (Task 1's module)
+- Modify: `tests/server/tempmail-db.test.js` (Task 1's tests)
+- Modify: `src/tempmail/ingest.js` (Task 3's handler)
+- Modify: `src/api/tempmail.js` (Task 5's routes)
+- Modify: `tests/server/tempmail-api.test.js` (Task 5's tests)
+- Modify: `src/api/tick.js` (Task 6/6-fix's sweep step)
+- Modify: `tests/server/tick.test.js` (Task 6's tests)
+
+**Interfaces:**
+- Changes: `createAddress(db, {id, localPart, label, createdAt, expiresAt})`
+  (was: no `expiresAt`), `resolveOrCreateAddress(db, {localPart, now,
+  maxAddresses, expiryHours})` (was: no `expiryHours`), `getTmSettings(db)` →
+  `{ defaultExpiryHours, lastSweepAt }` (was: `{ retentionDays, lastSweepAt
+  }`), `sweepTempmail(db, now)` (unchanged signature, entirely different
+  body).
+- Adds: `setAddressExpiry(db, id, expiresAt)`, `setDefaultExpiryHours(db,
+  hours)` (replaces `setRetentionDays`).
+- Removes: `setRetentionDays` (renamed, not kept alongside).
+
+- [ ] **Step 1: Edit the schema in place**
+
+In `schema.sql`, replace the `tm_addresses` and `tm_settings` blocks Task 1
+added:
+
+```sql
+CREATE TABLE tm_addresses (
+  id           TEXT    PRIMARY KEY,
+  local_part   TEXT    UNIQUE NOT NULL,
+  label        TEXT,
+  auto_created INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL,
+  -- Unix seconds. When the sweep passes this moment, this address AND
+  -- every message in it are deleted together -- see sweepTempmail below.
+  -- Set at creation to created_at + (requested or default) hours, and
+  -- freely rewritable afterward via PATCH /api/tempmail/addresses/:id.
+  expires_at   INTEGER NOT NULL
+);
+
+CREATE TABLE tm_messages (
+  id                 TEXT    PRIMARY KEY,
+  address_id         TEXT    NOT NULL REFERENCES tm_addresses(id),
+  from_addr          TEXT,
+  from_name          TEXT,
+  to_addr            TEXT,
+  subject            TEXT,
+  text_body          TEXT,
+  html_body          TEXT,
+  snippet            TEXT,
+  attachments_json   TEXT,
+  size_bytes         INTEGER,
+  read_at            INTEGER,
+  ingest_signature   TEXT    UNIQUE,
+  created_at         INTEGER NOT NULL
+);
+CREATE INDEX idx_tm_messages_created ON tm_messages(created_at DESC, id DESC);
+CREATE INDEX idx_tm_messages_address ON tm_messages(address_id);
+
+CREATE TABLE tm_settings (
+  id                     INTEGER PRIMARY KEY CHECK (id = 1),
+  -- Hours a NEW address gets when its creator doesn't request a custom
+  -- value. Changing this never touches an address that already exists --
+  -- each one owns its own expires_at from the moment it's created.
+  default_expiry_hours   INTEGER NOT NULL DEFAULT 24,
+  last_sweep_at          INTEGER  -- heartbeat only now; see Step 4 below
+);
+```
+
+(`tm_messages` is unchanged — reproduced above only so the file reads as one
+coherent block; do not touch it beyond confirming it still matches.)
+
+- [ ] **Step 2: Rewrite the failing/changed tests in `tests/server/tempmail-db.test.js`**
+
+Replace the settings and sweep tests:
+
+```js
+it("getTmSettings defaults to 24 hours when no row exists, and setDefaultExpiryHours upserts", async () => {
+  expect(await getTmSettings(env.DB)).toEqual({ defaultExpiryHours: 24, lastSweepAt: null });
+  await setDefaultExpiryHours(env.DB, 6);
+  expect((await getTmSettings(env.DB)).defaultExpiryHours).toBe(6);
+});
+
+it("createAddress and resolveOrCreateAddress both store and return expiresAt", async () => {
+  await createAddress(env.DB, { id: "a1", localPart: "manual", label: null, createdAt: 1000, expiresAt: 1000 + 3600 });
+  const rows = await listAddresses(env.DB);
+  expect(rows[0].expiresAt).toBe(1000 + 3600);
+
+  const auto = await resolveOrCreateAddress(env.DB, { localPart: "auto", now: 2000, maxAddresses: 500, expiryHours: 2 });
+  expect(auto.expiresAt).toBe(2000 + 2 * 3600);
+});
+
+it("setAddressExpiry re-arms an existing address's timer", async () => {
+  await createAddress(env.DB, { id: "a1", localPart: "x", label: null, createdAt: 1000, expiresAt: 1000 + 3600 });
+  await setAddressExpiry(env.DB, "a1", 5000);
+  const rows = await listAddresses(env.DB);
+  expect(rows[0].expiresAt).toBe(5000);
+});
+
+it("sweepTempmail deletes an expired address and cascades its messages, but leaves an unexpired one (and its messages) alone", async () => {
+  const NOW = 1_000_000_000;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('expired','expired',1,1,?)").bind(NOW - 10),
+    env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('alive','alive',0,1,?)").bind(NOW + 10000),
+    env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','expired','old',1)"),
+    env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m2','alive','keep',1)"),
+  ]);
+  await sweepTempmail(env.DB, NOW);
+  const addresses = await env.DB.prepare("SELECT id FROM tm_addresses").all();
+  expect(addresses.results.map((r) => r.id)).toEqual(["alive"]);
+  const messages = await env.DB.prepare("SELECT id FROM tm_messages").all();
+  expect(messages.results.map((r) => r.id)).toEqual(["m2"]);
+});
+
+it("sweepTempmail treats auto-created and hand-minted addresses identically -- auto_created no longer matters to it", async () => {
+  const NOW = 1_000_000_000;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('auto-expired','a',1,1,?)").bind(NOW - 10),
+    env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('manual-expired','m',0,1,?)").bind(NOW - 10),
+  ]);
+  await sweepTempmail(env.DB, NOW);
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first();
+  expect(n.n).toBe(0);
+});
+```
+
+Remove the old `"getTmSettings defaults to 30 days..."` and
+`"sweepTempmail deletes messages past the retention window..."` tests Task 1
+wrote — they test behavior that no longer exists. Update every other test in
+this file that calls `createAddress`/`resolveOrCreateAddress` without an
+`expiresAt`/`expiryHours` argument to pass one (any value is fine for tests
+that aren't specifically about expiry, e.g. `expiresAt: 999999999999` far in
+the future so the row is never swept mid-test).
+
+- [ ] **Step 3: Rewrite `src/db/tempmail.js`**
+
+```js
+function rowToAddress(row) {
+  return {
+    id: row.id, localPart: row.local_part, label: row.label,
+    autoCreated: !!row.auto_created, createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    messageCount: row.message_count ?? 0, unreadCount: row.unread_count ?? 0,
+  };
+}
+```
+
+```js
+export async function createAddress(db, { id, localPart, label, createdAt, expiresAt }) {
+  await db.prepare(
+    "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at, expires_at) VALUES (?, ?, ?, 0, ?, ?)"
+  ).bind(id, localPart, label, createdAt, expiresAt).run();
+}
+```
+
+```js
+export async function setAddressExpiry(db, id, expiresAt) {
+  await db.prepare("UPDATE tm_addresses SET expires_at = ? WHERE id = ?").bind(expiresAt, id).run();
+}
+```
+
+`GUARDED_INSERT_SQL` needs an `expires_at` column added to its INSERT list —
+the guard logic itself (the `WHERE (SELECT COUNT...) < ?` clause and `ON
+CONFLICT`) is unchanged. Six columns
+(`id, local_part, label, auto_created, created_at, expires_at`), with
+`label` a literal `NULL` and `auto_created` a literal `1`, leaves four bound
+values from the row itself (`id, local_part, created_at, expires_at`) plus
+the guard's own `maxAddresses` bind — five `?` placeholders total, in that
+order:
+
+```js
+export const GUARDED_INSERT_SQL =
+  "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at, expires_at) " +
+  "SELECT ?, ?, NULL, 1, ?, ? WHERE (SELECT COUNT(*) FROM tm_addresses) < ? " +
+  "ON CONFLICT(local_part) DO NOTHING";
+```
+
+(Bind order for this statement: `id, localPart, createdAt, expiresAt,
+maxAddresses` — matching `resolveOrCreateAddress`'s `.bind(...)` call
+below exactly.)
+
+```js
+export async function resolveOrCreateAddress(db, { localPart, now, maxAddresses, expiryHours }) {
+  const existing = await findAddressByLocalPart(db, localPart);
+  if (existing) return existing;
+
+  const expiresAt = now + expiryHours * 3600;
+  await db.prepare(GUARDED_INSERT_SQL)
+    .bind(crypto.randomUUID(), localPart, now, expiresAt, maxAddresses).run();
+
+  return findAddressByLocalPart(db, localPart);
+}
+```
+
+```js
+export async function getTmSettings(db) {
+  const row = await db.prepare("SELECT default_expiry_hours, last_sweep_at FROM tm_settings WHERE id = 1").first();
+  return { defaultExpiryHours: row?.default_expiry_hours ?? 24, lastSweepAt: row?.last_sweep_at ?? null };
+}
+
+export async function setDefaultExpiryHours(db, hours) {
+  await db.prepare(
+    "INSERT INTO tm_settings (id, default_expiry_hours) VALUES (1, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET default_expiry_hours = excluded.default_expiry_hours"
+  ).bind(hours).run();
+}
+
+// Parameter named `at`, not `atMs` -- every timestamp in this module is
+// unix SECONDS (this exact naming mistake was caught and fixed once
+// already in Task 1's review; do not reintroduce it here).
+export async function recordSweep(db, at) {
+  await db.prepare(
+    "INSERT INTO tm_settings (id, default_expiry_hours, last_sweep_at) VALUES (1, 24, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET last_sweep_at = excluded.last_sweep_at"
+  ).bind(at).run();
+}
+
+// Every address carries its own expiry now, so this is one DELETE per
+// table instead of a message-age cutoff plus a separate orphan-address
+// cleanup -- the auto_created flag no longer affects the sweep at all.
+export async function sweepTempmail(db, now) {
+  await db.prepare(
+    "DELETE FROM tm_messages WHERE address_id IN " +
+    "(SELECT id FROM tm_addresses WHERE expires_at < ?)"
+  ).bind(now).run();
+  await db.prepare("DELETE FROM tm_addresses WHERE expires_at < ?").bind(now).run();
+  await recordSweep(db, now);
+}
+```
+
+`listAddresses`, `findAddressByLocalPart`, `listInbox`, `getMessage`,
+`markRead`, `markUnread`, `deleteAddress`, `deleteMessage` are unchanged —
+do not touch them beyond the `rowToAddress` update above, which
+`listAddresses` and `findAddressByLocalPart` already call through.
+
+- [ ] **Step 4: Update `src/tempmail/ingest.js`**
+
+`handleIngest`'s call to `resolveOrCreateAddress` needs an `expiryHours` —
+read it from settings once per request, right before the call:
+
+```js
+// Replace the existing resolveOrCreateAddress call site with:
+const { defaultExpiryHours } = await getTmSettings(env.DB);
+const address = await resolveOrCreateAddress(env.DB, {
+  localPart: baseLocal, now, maxAddresses: LIMITS.maxAddresses, expiryHours: defaultExpiryHours,
+});
+```
+
+Add `getTmSettings` to this file's existing import from `../db/tempmail.js`.
+No test changes needed in `tests/server/tempmail-ingest.test.js` — none of
+its assertions inspect `expires_at`, and the new settings row defaults to 24
+hours automatically via `getTmSettings`'s own default, so every existing
+test still passes unmodified.
+
+- [ ] **Step 5: Update `src/api/tempmail.js`**
+
+```js
+// handleCreateAddress: accept an optional expiryHours in the body.
+export async function handleCreateAddress(request, env) {
+  const domain = (env.MAIL_DOMAIN || "").toLowerCase();
+  const body = await readJson(request);
+  const local = typeof body.localPart === "string" ? body.localPart.trim().toLowerCase() : "";
+  if (!isLocalPart(local)) return json({ error: "invalid address name" }, 400);
+  const label = typeof body.label === "string" ? body.label.slice(0, 80) : null;
+  if (await findAddressByLocalPart(env.DB, local)) return json({ error: "address already exists" }, 409);
+
+  const now = Math.floor(Date.now() / 1000);
+  let hours = Number(body.expiryHours);
+  if (!Number.isFinite(hours) || hours <= 0) {
+    hours = (await getTmSettings(env.DB)).defaultExpiryHours;
+  }
+  const expiresAt = now + hours * 3600;
+
+  const id = crypto.randomUUID();
+  await createAddress(env.DB, { id, localPart: local, label, createdAt: now, expiresAt });
+  return json({ id, localPart: local, email: `${local}@${domain}`, expiresAt });
+}
+```
+
+```js
+// handleRelabelAddress: also accept expiresAt (an absolute unix-seconds
+// timestamp the client computes -- e.g. "extend 24h" sends now + 24*3600).
+export async function handleRelabelAddress(request, env, url) {
+  const id = url.pathname.split("/").pop();
+  const body = await readJson(request);
+  if (body.label !== undefined) {
+    await relabelAddress(env.DB, id, body.label === null ? null : String(body.label).slice(0, 80));
+  }
+  if (body.expiresAt !== undefined) {
+    const expiresAt = Number(body.expiresAt);
+    if (!Number.isFinite(expiresAt)) return json({ error: "invalid expiresAt" }, 400);
+    await setAddressExpiry(env.DB, id, expiresAt);
+  }
+  return json({ ok: true });
+}
+```
+
+```js
+// Settings routes, renamed:
+export async function handleGetTempmailSettings(request, env) {
+  const { defaultExpiryHours } = await getTmSettings(env.DB);
+  return json({ defaultExpiryHours });
+}
+
+export async function handleSetTempmailSettings(request, env) {
+  const body = await readJson(request);
+  const hours = Number(body.defaultExpiryHours);
+  if (!Number.isInteger(hours) || hours < 1 || hours > EXPIRY_HOURS_MAX) {
+    return json({ error: `default expiry must be between 1 and ${EXPIRY_HOURS_MAX} hours` }, 400);
+  }
+  await setDefaultExpiryHours(env.DB, hours);
+  return json({ defaultExpiryHours: hours });
+}
+```
+
+Replace the module's `RETENTION_MAX = 365` constant with `EXPIRY_HOURS_MAX =
+720` (30 days in hours), and update the import line at the top of the file
+to pull in `setAddressExpiry`/`setDefaultExpiryHours` in place of
+`setRetentionDays`, plus `getTmSettings` (already imported).
+
+Update `tests/server/tempmail-api.test.js`: replace the
+`"gets and sets the retention setting..."` test with:
+
+```js
+it("gets and sets the default expiry hours, rejecting an out-of-range value", async () => {
+  expect(await (await req("/api/tempmail/settings")).json()).toEqual({ defaultExpiryHours: 24 });
+  expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ defaultExpiryHours: 0 }) })).status).toBe(400);
+  expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ defaultExpiryHours: 6 }) })).status).toBe(200);
+  expect(await (await req("/api/tempmail/settings")).json()).toEqual({ defaultExpiryHours: 6 });
+});
+
+it("mints an address with a custom expiry, and can re-arm it later", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const made = await (await req("/api/tempmail/addresses", {
+    method: "POST", body: JSON.stringify({ localPart: "custom", expiryHours: 2 }),
+  })).json();
+  expect(made.expiresAt).toBeGreaterThanOrEqual(now + 2 * 3600 - 5);
+  expect(made.expiresAt).toBeLessThanOrEqual(now + 2 * 3600 + 5);
+
+  const newExpiry = now + 5000;
+  expect((await req(`/api/tempmail/addresses/${made.id}`, {
+    method: "PATCH", body: JSON.stringify({ expiresAt: newExpiry }),
+  })).status).toBe(200);
+  const { addresses } = await (await req("/api/tempmail/addresses")).json();
+  expect(addresses.find((a) => a.id === made.id).expiresAt).toBe(newExpiry);
+});
+```
+
+- [ ] **Step 6: Remove the staleness gate in `src/api/tick.js`, run every tick**
+
+Per the design doc's §6 amendment: per-address expiry wants reasonably
+precise timing, so the once-a-day gate is gone. Replace
+`sweepTempmailIfStale` with an unconditional call:
+
+```js
+// Remove sweepTempmailIfStale and SWEEP_STALE_MS entirely. Replace the
+// ctx.waitUntil(sweepTempmailIfStale(env, now)) call with:
+ctx.waitUntil(sweepTempmailOnTick(env, now));
+```
+
+```js
+// New, replacing the old gated function -- same try/catch-and-log shape as
+// refreshStaleFeed/runReminders, just no staleness check.
+async function sweepTempmailOnTick(env, now) {
+  try {
+    await sweepTempmail(env.DB, Math.floor(now.getTime() / 1000));
+  } catch (err) {
+    console.error("tempmail sweep failed during tick:", errMsg(err));
+  }
+}
+```
+
+Update `tests/server/tick.test.js`: replace the two sweep tests (`"sweeps
+temp mail once per stale day"` and `"skips the sweep when last_sweep_at is
+recent"`) with:
+
+```js
+it("sweeps an expired temp-mail address on every tick, without needing to wait a day", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('a1','old',1,1,?)").bind(nowSec - 10).run();
+  await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',1)").run();
+
+  await tick();
+
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first();
+  expect(n.n).toBe(0);
+});
+
+it("leaves an unexpired temp-mail address untouched", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('a1','fresh',1,1,?)").bind(nowSec + 10000).run();
+
+  await tick();
+
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first();
+  expect(n.n).toBe(1);
+});
+```
+
+- [ ] **Step 7: Run the full server suite**
+
+Run: `npx vitest run --project server`
+Expected: PASS, no regressions in any other test file (calendar, debrief,
+auth, sync, etc. are untouched by this task)
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add schema.sql src/db/tempmail.js tests/server/tempmail-db.test.js \
+        src/tempmail/ingest.js src/api/tempmail.js tests/server/tempmail-api.test.js \
+        src/api/tick.js tests/server/tick.test.js
+git commit -m "feat: replace global retention with per-address expiry, adjustable, sweeps every tick"
+```
+
+---
+
 ### Task 7: Dock wiring — the empty Temp Mail overlay
 
 **Files:**
@@ -1593,6 +2020,11 @@ git commit -m "feat: wire the Temp Mail dock tile and overlay routing (stub cont
 
 ### Task 8: Address pane (`client/ui/tempmail-addresses.js`)
 
+**Amended 2026-09-01** for per-address expiry (see the design doc's §3/§5/§7.1
+amendment): each address shows a countdown to its own `expiresAt`, an
+"extend" control that re-arms it, and the mint form gains an optional hours
+field.
+
 **Files:**
 - Create: `client/ui/tempmail-addresses.js`
 - Test: `tests/client/tempmail-addresses.test.js`
@@ -1602,6 +2034,7 @@ git commit -m "feat: wire the Temp Mail dock tile and overlay routing (stub cont
 - Produces: `mountAddressPane(el, { fetchImpl, onSelect, selectedId }) →
   { refresh, destroy }`. `onSelect(addressId)` is called when the owner taps
   an address; Task 10's orchestrator wires it to switch the inbox pane.
+  Every address object from the API now carries `expiresAt` (unix seconds).
 
 This file's DOM-building logic is not itself unit-testable (no jsdom, per
 this codebase's convention) — the test file covers only its two pure helper
@@ -1614,7 +2047,7 @@ live in Task 13).
 ```js
 // tests/client/tempmail-addresses.test.js
 import { it, expect } from "vitest";
-import { addressDisplayName, sortAddressesNewestFirst } from "../../client/ui/tempmail-addresses.js";
+import { addressDisplayName, sortAddressesNewestFirst, formatExpiry } from "../../client/ui/tempmail-addresses.js";
 
 it("prefers the label over the raw local part", () => {
   expect(addressDisplayName({ localPart: "netflix", label: "Streaming" })).toBe("Streaming");
@@ -1624,6 +2057,19 @@ it("prefers the label over the raw local part", () => {
 it("sorts newest-created first", () => {
   const rows = [{ id: "a", createdAt: 1 }, { id: "b", createdAt: 3 }, { id: "c", createdAt: 2 }];
   expect(sortAddressesNewestFirst(rows).map((r) => r.id)).toEqual(["b", "c", "a"]);
+});
+
+it("formats a countdown in the largest sensible unit, and flags urgency", () => {
+  const nowSec = 1_700_000_000;
+  expect(formatExpiry(nowSec + 2 * 86400, nowSec)).toEqual({ text: "expires in 2d", urgent: false });
+  expect(formatExpiry(nowSec + 5 * 3600, nowSec)).toEqual({ text: "expires in 5h", urgent: false });
+  expect(formatExpiry(nowSec + 45 * 60, nowSec)).toEqual({ text: "expires in 45m", urgent: true });
+  expect(formatExpiry(nowSec + 30, nowSec)).toEqual({ text: "expires in 1m", urgent: true });
+});
+
+it("formats an already-expired address distinctly rather than a negative countdown", () => {
+  const nowSec = 1_700_000_000;
+  expect(formatExpiry(nowSec - 10, nowSec)).toEqual({ text: "expired", urgent: true });
 });
 ```
 
@@ -1649,6 +2095,30 @@ export function sortAddressesNewestFirst(addresses) {
   return [...addresses].sort((a, b) => b.createdAt - a.createdAt);
 }
 
+// Largest sensible unit, matching a countdown a person reads at a glance
+// rather than a precise duration. "urgent" (under an hour left, or already
+// expired) drives the --warn/--bad coloring in app.css -- reusing the
+// Console chassis's existing status language rather than inventing a
+// fourth color, per the design doc's §7.1 amendment.
+export function formatExpiry(expiresAt, nowSec = Math.floor(Date.now() / 1000)) {
+  const remaining = expiresAt - nowSec;
+  if (remaining <= 0) return { text: "expired", urgent: true };
+  const days = Math.floor(remaining / 86400);
+  if (days >= 1) return { text: `expires in ${days}d`, urgent: false };
+  const hours = Math.floor(remaining / 3600);
+  if (hours >= 1) return { text: `expires in ${hours}h`, urgent: false };
+  const minutes = Math.max(1, Math.floor(remaining / 60));
+  return { text: `expires in ${minutes}m`, urgent: true };
+}
+
+// Extending re-arms the timer from now, in hours -- a fixed, obvious
+// increment rather than a free-text field for the common "give it more
+// time" gesture. A precise custom expiry isn't exposed in the UI (the API
+// accepts any expiresAt value, per the design doc §5, but the address pane
+// only ever sends this one shape) -- YAGNI until Samuel asks for finer
+// control than "extend by a day."
+const EXTEND_HOURS = 24;
+
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
   const body = await res.json().catch(() => ({}));
@@ -1671,6 +2141,13 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
   addInput.placeholder = "new-address";
   addInput.autocomplete = "off";
   addInput.spellcheck = false;
+  const addHoursInput = document.createElement("input");
+  addHoursInput.type = "number";
+  addHoursInput.min = "1";
+  addHoursInput.max = "720";
+  addHoursInput.className = "tm-address-add-hours";
+  addHoursInput.placeholder = "24h";
+  addHoursInput.setAttribute("aria-label", "Expires after this many hours (defaults to the account setting)");
   const addButton = document.createElement("button");
   addButton.type = "submit";
   addButton.className = "tm-address-add-button";
@@ -1678,7 +2155,7 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
   addButton.setAttribute("aria-label", "Mint a new temp address");
   const addError = document.createElement("p");
   addError.className = "tm-address-error";
-  addRow.append(addInput, addButton);
+  addRow.append(addInput, addHoursInput, addButton);
 
   el.append(list, addRow, addError);
 
@@ -1709,6 +2186,33 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
       refresh();
     });
 
+    const expiry = formatExpiry(addr.expiresAt);
+    const expiryLine = document.createElement("span");
+    expiryLine.className = "tm-address-tab-expiry" + (expiry.urgent ? " tm-address-tab-expiry-urgent" : "");
+    expiryLine.textContent = expiry.text;
+    main.append(expiryLine);
+
+    const extend = document.createElement("button");
+    extend.type = "button";
+    extend.className = "tm-address-tab-extend";
+    extend.textContent = `+${EXTEND_HOURS}h`;
+    extend.setAttribute("aria-label", `Extend ${addressDisplayName(addr)} by ${EXTEND_HOURS} hours`);
+    extend.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      extend.disabled = true;
+      try {
+        const nowSec = Math.floor(Date.now() / 1000);
+        await fetchJson(fetchImpl, `/api/tempmail/addresses/${addr.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ expiresAt: nowSec + EXTEND_HOURS * 3600 }),
+        });
+        await refresh();
+      } finally {
+        extend.disabled = false;
+      }
+    });
+
     const del = document.createElement("button");
     del.type = "button";
     del.className = "tm-address-tab-delete";
@@ -1727,7 +2231,7 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
       await refresh();
     });
 
-    tab.append(main, del);
+    tab.append(main, extend, del);
     return tab;
   }
 
@@ -1752,12 +2256,15 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
     addButton.disabled = true;
     try {
       const local = addInput.value.trim().toLowerCase();
+      const body = { localPart: local };
+      if (addHoursInput.value) body.expiryHours = Number(addHoursInput.value);
       const made = await fetchJson(fetchImpl, "/api/tempmail/addresses", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ localPart: local }),
+        body: JSON.stringify(body),
       });
       addInput.value = "";
+      addHoursInput.value = "";
       current = made.id;
       onSelect(made.id);
       await refresh();
@@ -1784,13 +2291,13 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
 - [ ] **Step 4: Run to verify it passes**
 
 Run: `npx vitest run --project client tempmail-addresses`
-Expected: PASS (2 cases)
+Expected: PASS (4 cases)
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add client/ui/tempmail-addresses.js tests/client/tempmail-addresses.test.js
-git commit -m "feat: Temp Mail address pane (tear-off tabs, mint, delete)"
+git commit -m "feat: Temp Mail address pane (tear-off tabs, mint, delete, expiry countdown/extend)"
 ```
 
 ---
@@ -2290,6 +2797,24 @@ introduced by Tasks 7-10 and Task 12).
   cursor: pointer;
 }
 .tm-address-tab-delete:hover { color: var(--bad); }
+.tm-address-tab-expiry {
+  color: var(--dim);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+/* Reuses the chassis's existing --warn/--bad status language rather than a
+   new color -- an address with under an hour left, or already expired,
+   reads the same "pay attention" as anywhere else in the app. */
+.tm-address-tab-expiry-urgent { color: var(--warn); }
+.tm-address-tab-extend {
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 0.75rem;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.tm-address-tab-extend:hover { border-color: var(--accent); color: var(--ink); }
 .tm-address-add { display: flex; gap: 4px; margin-top: 8px; }
 .tm-address-add-input {
   flex: 1;
@@ -2297,6 +2822,13 @@ introduced by Tasks 7-10 and Task 12).
   border: 1px solid var(--line);
   color: var(--ink);
   padding: 6px 8px;
+}
+.tm-address-add-hours {
+  width: 56px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 6px 4px;
 }
 .tm-address-add-button {
   background: var(--panel);
@@ -2376,20 +2908,26 @@ git commit -m "style: Temp Mail overlay -- tear-off address tabs, inbox, message
 
 ---
 
-### Task 12: Settings section for retention
+### Task 12: Settings section for the default expiry
+
+**Amended 2026-09-01**: this is no longer a global retention window —
+per-address expiry (Task 6b) means this section only sets the DEFAULT hours
+a brand-new address gets when its creator doesn't pick a custom value.
+Changing it never touches an address that already exists.
 
 **Files:**
 - Modify: `client/ui/settings.js`
 
 **Interfaces:**
-- Consumes: `GET`/`POST /api/tempmail/settings` (Task 5).
+- Consumes: `GET`/`POST /api/tempmail/settings` (Task 5, returns/accepts
+  `{ defaultExpiryHours }`).
 
 - [ ] **Step 1: Add `buildTempmailSection`**, matching `buildCalendarSection`'s
   exact shape (form + status line + fetchImpl calls) already in this file:
 
 ```js
 // ---------------------------------------------------------------------------
-// Temp Mail retention (Phase 5a)
+// Temp Mail default expiry (Phase 5a)
 // ---------------------------------------------------------------------------
 
 async function getTempmailSettings(fetchImpl) {
@@ -2403,19 +2941,23 @@ function buildTempmailSection(fetchImpl) {
 
   const hint = document.createElement("p");
   hint.className = "settings-hint";
-  hint.textContent = "Messages older than this are deleted automatically.";
+  hint.textContent =
+    "How long a brand-new temp address lasts before it's wiped, unless you " +
+    "give it a different number when you make it. Changing this never " +
+    "affects an address that already exists -- extend or delete those from " +
+    "the Temp Mail app itself.";
   wrap.append(hint);
 
   const form = document.createElement("form");
   form.className = "settings-form";
 
-  const daysField = field("Retention (days)");
-  const daysInput = document.createElement("input");
-  daysInput.type = "number";
-  daysInput.min = "1";
-  daysInput.max = "365";
-  daysInput.className = "settings-input";
-  daysField.append(daysInput);
+  const hoursField = field("Default expiry (hours)");
+  const hoursInput = document.createElement("input");
+  hoursInput.type = "number";
+  hoursInput.min = "1";
+  hoursInput.max = "720";
+  hoursInput.className = "settings-input";
+  hoursField.append(hoursInput);
 
   const submit = document.createElement("button");
   submit.type = "submit";
@@ -2424,7 +2966,7 @@ function buildTempmailSection(fetchImpl) {
 
   const status = statusLine("settings-hint");
 
-  form.append(daysField, submit, status);
+  form.append(hoursField, submit, status);
   wrap.append(form);
 
   form.addEventListener("submit", async (e) => {
@@ -2436,11 +2978,11 @@ function buildTempmailSection(fetchImpl) {
       const res = await fetchImpl("/api/tempmail/settings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ retentionDays: Number(daysInput.value) }),
+        body: JSON.stringify({ defaultExpiryHours: Number(hoursInput.value) }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Could not save.");
-      daysInput.value = body.retentionDays;
+      hoursInput.value = body.defaultExpiryHours;
       status.className = "settings-success";
       status.textContent = "Saved.";
     } catch (err) {
@@ -2452,7 +2994,7 @@ function buildTempmailSection(fetchImpl) {
   });
 
   getTempmailSettings(fetchImpl)
-    .then((body) => { daysInput.value = body.retentionDays; })
+    .then((body) => { hoursInput.value = body.defaultExpiryHours; })
     .catch(() => {
       status.className = "settings-hint";
       status.textContent = "Can't reach the server to check the current setting.";
@@ -2480,13 +3022,15 @@ function buildTempmailSection(fetchImpl) {
 - [ ] **Step 3: Manual check**
 
 Run: `npx wrangler dev --port 8787`, open Settings, confirm the Temp Mail
-section shows the current retention value and saving a new one round-trips.
+section shows the current default-expiry-hours value, saving a new one
+round-trips, and minting an address afterward (Task 8) without a custom
+hours value picks up the new default.
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add client/ui/settings.js
-git commit -m "feat: Temp Mail retention section in Settings"
+git commit -m "feat: Temp Mail default-expiry-hours section in Settings"
 ```
 
 ---
