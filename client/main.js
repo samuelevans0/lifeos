@@ -17,6 +17,7 @@ import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountNotes } from "./ui/notes.js";
+import { mountTempmail } from "./ui/tempmail.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
 const NAME = "Samuel";
@@ -212,7 +213,7 @@ const CARDS = [
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
-  { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: false, phase: 5 },
+  { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
   { id: "timer", label: "Timer", icon: "TR", enabled: false, phase: 6 },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
@@ -423,6 +424,52 @@ function closeNotes() {
   if (notesMount) notesMount.textContent = "";
 }
 
+// Temp Mail's overlay, same lazily-created mount pattern as Notes above.
+// mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
+// involved, per the design doc -- so this follows the Settings/Calendar
+// try/catch shape rather than the Habits/Tasks/Notes .then().catch() shape
+// those cards use for their async getStore() chain.
+let tempmailMount = null;
+let tempmailUnmount = null;
+let tempmailOpen = false;
+
+function ensureTempmailMount() {
+  if (!tempmailMount) {
+    tempmailMount = document.createElement("div");
+    document.body.append(tempmailMount);
+  }
+  return tempmailMount;
+}
+
+function openTempmail() {
+  if (tempmailOpen) return;
+  tempmailOpen = true;
+  setOverlayOpen(true);
+  const mountEl = ensureTempmailMount();
+  try {
+    tempmailUnmount = mountTempmail(mountEl, { fetchImpl: fetch });
+  } catch (err) {
+    console.error("tempmail failed to mount:", err);
+    tempmailUnmount = null;
+    mountEl.textContent = "";
+    const message = document.createElement("p");
+    message.className = "settings-error";
+    message.textContent = "Couldn't load Temp Mail. Reload to try again.";
+    mountEl.append(message);
+  }
+}
+
+function closeTempmail() {
+  if (!tempmailOpen) return;
+  tempmailOpen = false;
+  setOverlayOpen(false);
+  if (tempmailUnmount) {
+    tempmailUnmount();
+    tempmailUnmount = null;
+  }
+  if (tempmailMount) tempmailMount.textContent = "";
+}
+
 // The single source of truth for "is Settings open": the URL hash. Firing
 // on both a fresh load (shot.mjs navigates straight to "/#/settings", per
 // the task brief) and every later hashchange, so a direct link, the dock
@@ -435,23 +482,29 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeNotes(); openSettings();
+    closeCalendar(); closeNotes(); closeTempmail(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); closeNotes(); openCalendar();
+    closeSettings(); closeNotes(); closeTempmail(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
     return;
   }
   if (location.hash === "#/notes") {
-    closeSettings(); closeCalendar(); openNotes();
+    closeSettings(); closeCalendar(); closeTempmail(); openNotes();
     if (shellHandle) shellHandle.setActiveApp("notes");
+    return;
+  }
+  if (location.hash === "#/tempmail") {
+    closeSettings(); closeCalendar(); closeNotes(); openTempmail();
+    if (shellHandle) shellHandle.setActiveApp("tempmail");
     return;
   }
   closeSettings();
   closeCalendar();
   closeNotes();
+  closeTempmail();
   if (shellHandle) shellHandle.setActiveApp(null);
 }
 
@@ -459,6 +512,7 @@ function onNavigate(id) {
   if (id === "settings") location.hash = "#/settings";
   if (id === "calendar") location.hash = "#/calendar";
   if (id === "notes") location.hash = "#/notes";
+  if (id === "tempmail") location.hash = "#/tempmail";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's
