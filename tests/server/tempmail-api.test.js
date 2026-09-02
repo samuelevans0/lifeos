@@ -109,9 +109,25 @@ it("deletes only the targeted message, leaving its sibling intact", async () => 
   expect(results.map((r) => r.id)).toEqual(["m2"]);
 });
 
-it("gets and sets the retention setting, rejecting an out-of-range value", async () => {
-  expect(await (await req("/api/tempmail/settings")).json()).toEqual({ retentionDays: 30 });
-  expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ retentionDays: 0 }) })).status).toBe(400);
-  expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ retentionDays: 10 }) })).status).toBe(200);
-  expect(await (await req("/api/tempmail/settings")).json()).toEqual({ retentionDays: 10 });
+it("gets and sets the default expiry hours, rejecting an out-of-range value", async () => {
+  expect(await (await req("/api/tempmail/settings")).json()).toEqual({ defaultExpiryHours: 24 });
+  expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ defaultExpiryHours: 0 }) })).status).toBe(400);
+  expect((await req("/api/tempmail/settings", { method: "POST", body: JSON.stringify({ defaultExpiryHours: 6 }) })).status).toBe(200);
+  expect(await (await req("/api/tempmail/settings")).json()).toEqual({ defaultExpiryHours: 6 });
+});
+
+it("mints an address with a custom expiry, and can re-arm it later", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const made = await (await req("/api/tempmail/addresses", {
+    method: "POST", body: JSON.stringify({ localPart: "custom", expiryHours: 2 }),
+  })).json();
+  expect(made.expiresAt).toBeGreaterThanOrEqual(now + 2 * 3600 - 5);
+  expect(made.expiresAt).toBeLessThanOrEqual(now + 2 * 3600 + 5);
+
+  const newExpiry = now + 5000;
+  expect((await req(`/api/tempmail/addresses/${made.id}`, {
+    method: "PATCH", body: JSON.stringify({ expiresAt: newExpiry }),
+  })).status).toBe(200);
+  const { addresses } = await (await req("/api/tempmail/addresses")).json();
+  expect(addresses.find((a) => a.id === made.id).expiresAt).toBe(newExpiry);
 });

@@ -2,7 +2,7 @@ import PostalMime from "postal-mime";
 import { json } from "../lib/http.js";
 import { verifyIngestSignature } from "../lib/tempmail-hmac.js";
 import { sanitizeHtml } from "../lib/sanitize.js";
-import { resolveOrCreateAddress, insertMessage } from "../db/tempmail.js";
+import { resolveOrCreateAddress, insertMessage, getTmSettings } from "../db/tempmail.js";
 
 const REJECT = { action: "reject", reason: "550 5.1.1 no such mailbox" };
 
@@ -60,8 +60,9 @@ export async function handleIngest(request, env) {
   if (!isLocalPart(baseLocal)) return json(REJECT);
 
   const now = Math.floor(Date.now() / 1000);
+  const { defaultExpiryHours } = await getTmSettings(env.DB);
   const address = await resolveOrCreateAddress(env.DB, {
-    localPart: baseLocal, now, maxAddresses: LIMITS.maxAddresses,
+    localPart: baseLocal, now, maxAddresses: LIMITS.maxAddresses, expiryHours: defaultExpiryHours,
   });
   if (!address) return json(REJECT);
 

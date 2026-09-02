@@ -76,10 +76,10 @@ it("rejects a malformed local part without creating a row", async () => {
 });
 
 it("stops creating new addresses at the cap but keeps serving existing ones", async () => {
-  await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','known',0,1)").run();
+  await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('a1','known',0,1,999999999999)").run();
   const stmts = [];
   for (let i = 0; i < 499; i++) {
-    stmts.push(env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES (?, ?, 1, 1)")
+    stmts.push(env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES (?, ?, 1, 1, 999999999999)")
       .bind(`f${i}`, `filler${i}`));
   }
   await env.DB.batch(stmts);

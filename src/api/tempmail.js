@@ -6,11 +6,11 @@ import { isLocalPart } from "../lib/validate.js";
 import {
   listAddresses, createAddress, relabelAddress, deleteAddress, findAddressByLocalPart,
   listInbox, getMessage, markRead, markUnread, deleteMessage,
-  getTmSettings, setRetentionDays,
+  getTmSettings, setAddressExpiry, setDefaultExpiryHours,
 } from "../db/tempmail.js";
 
 const PAGE_SIZE = 50;
-const RETENTION_MAX = 365;
+const EXPIRY_HOURS_MAX = 720;
 
 function addressJson(row, domain) {
   return { ...row, email: `${row.localPart}@${domain}` };
@@ -29,9 +29,17 @@ export async function handleCreateAddress(request, env) {
   if (!isLocalPart(local)) return json({ error: "invalid address name" }, 400);
   const label = typeof body.label === "string" ? body.label.slice(0, 80) : null;
   if (await findAddressByLocalPart(env.DB, local)) return json({ error: "address already exists" }, 409);
+
+  const now = Math.floor(Date.now() / 1000);
+  let hours = Number(body.expiryHours);
+  if (!Number.isFinite(hours) || hours <= 0) {
+    hours = (await getTmSettings(env.DB)).defaultExpiryHours;
+  }
+  const expiresAt = now + hours * 3600;
+
   const id = crypto.randomUUID();
-  await createAddress(env.DB, { id, localPart: local, label, createdAt: Math.floor(Date.now() / 1000) });
-  return json({ id, localPart: local, email: `${local}@${domain}` });
+  await createAddress(env.DB, { id, localPart: local, label, createdAt: now, expiresAt });
+  return json({ id, localPart: local, email: `${local}@${domain}`, expiresAt });
 }
 
 export async function handleRelabelAddress(request, env, url) {
@@ -39,6 +47,11 @@ export async function handleRelabelAddress(request, env, url) {
   const body = await readJson(request);
   if (body.label !== undefined) {
     await relabelAddress(env.DB, id, body.label === null ? null : String(body.label).slice(0, 80));
+  }
+  if (body.expiresAt !== undefined) {
+    const expiresAt = Number(body.expiresAt);
+    if (!Number.isFinite(expiresAt)) return json({ error: "invalid expiresAt" }, 400);
+    await setAddressExpiry(env.DB, id, expiresAt);
   }
   return json({ ok: true });
 }
@@ -84,16 +97,16 @@ export async function handleMarkUnread(request, env, url) {
 }
 
 export async function handleGetTempmailSettings(request, env) {
-  const { retentionDays } = await getTmSettings(env.DB);
-  return json({ retentionDays });
+  const { defaultExpiryHours } = await getTmSettings(env.DB);
+  return json({ defaultExpiryHours });
 }
 
 export async function handleSetTempmailSettings(request, env) {
   const body = await readJson(request);
-  const days = Number(body.retentionDays);
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_MAX) {
-    return json({ error: `retention must be between 1 and ${RETENTION_MAX} days` }, 400);
+  const hours = Number(body.defaultExpiryHours);
+  if (!Number.isInteger(hours) || hours < 1 || hours > EXPIRY_HOURS_MAX) {
+    return json({ error: `default expiry must be between 1 and ${EXPIRY_HOURS_MAX} hours` }, 400);
   }
-  await setRetentionDays(env.DB, days);
-  return json({ retentionDays: days });
+  await setDefaultExpiryHours(env.DB, hours);
+  return json({ defaultExpiryHours: hours });
 }

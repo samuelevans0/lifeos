@@ -9,6 +9,7 @@ function rowToAddress(row) {
   return {
     id: row.id, localPart: row.local_part, label: row.label,
     autoCreated: !!row.auto_created, createdAt: row.created_at,
+    expiresAt: row.expires_at,
     messageCount: row.message_count ?? 0, unreadCount: row.unread_count ?? 0,
   };
 }
@@ -23,14 +24,18 @@ export async function listAddresses(db) {
   return results.map(rowToAddress);
 }
 
-export async function createAddress(db, { id, localPart, label, createdAt }) {
+export async function createAddress(db, { id, localPart, label, createdAt, expiresAt }) {
   await db.prepare(
-    "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at) VALUES (?, ?, ?, 0, ?)"
-  ).bind(id, localPart, label, createdAt).run();
+    "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at, expires_at) VALUES (?, ?, ?, 0, ?, ?)"
+  ).bind(id, localPart, label, createdAt, expiresAt).run();
 }
 
 export async function relabelAddress(db, id, label) {
   await db.prepare("UPDATE tm_addresses SET label = ? WHERE id = ?").bind(label, id).run();
+}
+
+export async function setAddressExpiry(db, id, expiresAt) {
+  await db.prepare("UPDATE tm_addresses SET expires_at = ? WHERE id = ?").bind(expiresAt, id).run();
 }
 
 export async function deleteAddress(db, id) {
@@ -49,16 +54,17 @@ export async function findAddressByLocalPart(db, localPart) {
 // verbatim. Exported so a test can drive it directly, proving the actual
 // production SQL is self-guarding rather than a hand-copied stand-in.
 export const GUARDED_INSERT_SQL =
-  "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at) " +
-  "SELECT ?, ?, NULL, 1, ? WHERE (SELECT COUNT(*) FROM tm_addresses) < ? " +
+  "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at, expires_at) " +
+  "SELECT ?, ?, NULL, 1, ?, ? WHERE (SELECT COUNT(*) FROM tm_addresses) < ? " +
   "ON CONFLICT(local_part) DO NOTHING";
 
-export async function resolveOrCreateAddress(db, { localPart, now, maxAddresses }) {
+export async function resolveOrCreateAddress(db, { localPart, now, maxAddresses, expiryHours }) {
   const existing = await findAddressByLocalPart(db, localPart);
   if (existing) return existing;
 
+  const expiresAt = now + expiryHours * 3600;
   await db.prepare(GUARDED_INSERT_SQL)
-    .bind(crypto.randomUUID(), localPart, now, maxAddresses).run();
+    .bind(crypto.randomUUID(), localPart, now, expiresAt, maxAddresses).run();
 
   // Re-select rather than trusting the insert: if the WHERE guard blocked it
   // (cap reached) or ON CONFLICT no-opped (another delivery won the race),
@@ -135,34 +141,35 @@ export async function insertMessage(db, row) {
 }
 
 export async function getTmSettings(db) {
-  const row = await db.prepare("SELECT retention_days, last_sweep_at FROM tm_settings WHERE id = 1").first();
-  return { retentionDays: row?.retention_days ?? 30, lastSweepAt: row?.last_sweep_at ?? null };
+  const row = await db.prepare("SELECT default_expiry_hours, last_sweep_at FROM tm_settings WHERE id = 1").first();
+  return { defaultExpiryHours: row?.default_expiry_hours ?? 24, lastSweepAt: row?.last_sweep_at ?? null };
 }
 
-export async function setRetentionDays(db, days) {
+export async function setDefaultExpiryHours(db, hours) {
   await db.prepare(
-    "INSERT INTO tm_settings (id, retention_days) VALUES (1, ?) " +
-    "ON CONFLICT(id) DO UPDATE SET retention_days = excluded.retention_days"
-  ).bind(days).run();
+    "INSERT INTO tm_settings (id, default_expiry_hours) VALUES (1, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET default_expiry_hours = excluded.default_expiry_hours"
+  ).bind(hours).run();
 }
 
+// Parameter named `at`, not `atMs` -- every timestamp in this module is
+// unix SECONDS (this exact naming mistake was caught and fixed once
+// already in Task 1's review; do not reintroduce it here).
 export async function recordSweep(db, at) {
   await db.prepare(
-    "INSERT INTO tm_settings (id, retention_days, last_sweep_at) VALUES (1, 30, ?) " +
+    "INSERT INTO tm_settings (id, default_expiry_hours, last_sweep_at) VALUES (1, 24, ?) " +
     "ON CONFLICT(id) DO UPDATE SET last_sweep_at = excluded.last_sweep_at"
   ).bind(at).run();
 }
 
-// `now` is unix SECONDS, matching tm_messages.created_at's unit (set by
-// src/tempmail/ingest.js as Math.floor(Date.now() / 1000)) -- callers
-// (src/api/tick.js) must pass seconds, not milliseconds.
+// Every address carries its own expiry now, so this is one DELETE per
+// table instead of a message-age cutoff plus a separate orphan-address
+// cleanup -- the auto_created flag no longer affects the sweep at all.
 export async function sweepTempmail(db, now) {
-  const { retentionDays } = await getTmSettings(db);
-  const cutoff = now - retentionDays * 86400;
-  await db.prepare("DELETE FROM tm_messages WHERE created_at < ?").bind(cutoff).run();
   await db.prepare(
-    "DELETE FROM tm_addresses WHERE auto_created = 1 " +
-    "AND id NOT IN (SELECT DISTINCT address_id FROM tm_messages)"
-  ).run();
+    "DELETE FROM tm_messages WHERE address_id IN " +
+    "(SELECT id FROM tm_addresses WHERE expires_at < ?)"
+  ).bind(now).run();
+  await db.prepare("DELETE FROM tm_addresses WHERE expires_at < ?").bind(now).run();
   await recordSweep(db, now);
 }

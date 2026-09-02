@@ -113,7 +113,12 @@ CREATE TABLE tm_addresses (
   local_part   TEXT    UNIQUE NOT NULL,
   label        TEXT,
   auto_created INTEGER NOT NULL DEFAULT 0,
-  created_at   INTEGER NOT NULL
+  created_at   INTEGER NOT NULL,
+  -- Unix seconds. When the sweep passes this moment, this address AND
+  -- every message in it are deleted together -- see sweepTempmail below.
+  -- Set at creation to created_at + (requested or default) hours, and
+  -- freely rewritable afterward via PATCH /api/tempmail/addresses/:id.
+  expires_at   INTEGER NOT NULL
 );
 
 CREATE TABLE tm_messages (
@@ -139,9 +144,10 @@ CREATE INDEX idx_tm_messages_created ON tm_messages(created_at DESC, id DESC);
 CREATE INDEX idx_tm_messages_address ON tm_messages(address_id);
 
 CREATE TABLE tm_settings (
-  id              INTEGER PRIMARY KEY CHECK (id = 1),
-  retention_days  INTEGER NOT NULL DEFAULT 30,
-  -- Heartbeat, same reasoning as debrief_state.last_tick_at: gates the
-  -- sweep to once a day off a cron that ticks every minute.
-  last_sweep_at   INTEGER
+  id                     INTEGER PRIMARY KEY CHECK (id = 1),
+  -- Hours a NEW address gets when its creator doesn't request a custom
+  -- value. Changing this never touches an address that already exists --
+  -- each one owns its own expires_at from the moment it's created.
+  default_expiry_hours   INTEGER NOT NULL DEFAULT 24,
+  last_sweep_at          INTEGER  -- heartbeat only now; see Step 4 below
 );

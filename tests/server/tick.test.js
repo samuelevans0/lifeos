@@ -590,31 +590,26 @@ describe("/api/tick", () => {
     expect(payload.body).not.toMatch(/\d+ overdue/);
   });
 
-  // --- Phase 5a: the tick also runs the temp-mail retention sweep. ---
-  it("sweeps temp mail once per stale day", async () => {
-    await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','old',1,1)").run();
-    const staleCutoff = Math.floor(Date.now() / 1000) - 40 * 86400;
-    await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',?)").bind(staleCutoff).run();
+  // --- Phase 5a: the tick also runs the temp-mail expiry sweep. ---
+  it("sweeps an expired temp-mail address on every tick, without needing to wait a day", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('a1','old',1,1,?)").bind(nowSec - 10).run();
+    await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',1)").run();
 
     await tick();
 
-    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first();
     expect(n.n).toBe(0);
-    const settings = await env.DB.prepare("SELECT last_sweep_at FROM tm_settings WHERE id = 1").first();
-    expect(settings.last_sweep_at).not.toBeNull();
   });
 
-  it("skips the sweep when last_sweep_at is recent", async () => {
-    const recentSec = Math.floor(Date.now() / 1000) - 60;
-    await env.DB.prepare("INSERT INTO tm_settings (id, retention_days, last_sweep_at) VALUES (1, 30, ?)").bind(recentSec).run();
-    await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at) VALUES ('a1','x',1,1)").run();
-    const staleCutoff = Math.floor(Date.now() / 1000) - 40 * 86400;
-    await env.DB.prepare("INSERT INTO tm_messages (id, address_id, subject, created_at) VALUES ('m1','a1','old',?)").bind(staleCutoff).run();
+  it("leaves an unexpired temp-mail address untouched", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    await env.DB.prepare("INSERT INTO tm_addresses (id, local_part, auto_created, created_at, expires_at) VALUES ('a1','fresh',1,1,?)").bind(nowSec + 10000).run();
 
     await tick();
 
-    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
-    expect(n.n).toBe(1); // untouched -- swept within the last 24h already
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first();
+    expect(n.n).toBe(1);
   });
 });
 
