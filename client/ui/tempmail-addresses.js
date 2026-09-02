@@ -109,6 +109,9 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
     expiryLine.textContent = expiry.text;
     main.append(expiryLine);
 
+    const rowError = document.createElement("span");
+    rowError.className = "tm-address-tab-error";
+
     const extend = document.createElement("button");
     extend.type = "button";
     extend.className = "tm-address-tab-extend";
@@ -117,6 +120,7 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
     extend.addEventListener("click", async (e) => {
       e.stopPropagation();
       extend.disabled = true;
+      rowError.textContent = "";
       try {
         const nowSec = Math.floor(Date.now() / 1000);
         await fetchJson(fetchImpl, `/api/tempmail/addresses/${addr.id}`, {
@@ -125,6 +129,8 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
           body: JSON.stringify({ expiresAt: nowSec + EXTEND_HOURS * 3600 }),
         });
         await refresh();
+      } catch (err) {
+        rowError.textContent = err.message;
       } finally {
         extend.disabled = false;
       }
@@ -142,13 +148,21 @@ export function mountAddressPane(el, { fetchImpl = fetch, onSelect, selectedId =
         refresh();
         return;
       }
-      await fetchJson(fetchImpl, `/api/tempmail/addresses/${addr.id}`, { method: "DELETE" });
-      if (current === addr.id) { current = null; onSelect(null); }
-      armedDeleteId = null;
-      await refresh();
+      del.disabled = true;
+      rowError.textContent = "";
+      try {
+        await fetchJson(fetchImpl, `/api/tempmail/addresses/${addr.id}`, { method: "DELETE" });
+        if (current === addr.id) { current = null; onSelect(null); }
+        armedDeleteId = null;
+        await refresh();
+      } catch (err) {
+        rowError.textContent = err.message;
+      } finally {
+        del.disabled = false;
+      }
     });
 
-    tab.append(main, extend, del);
+    tab.append(main, extend, del, rowError);
     return tab;
   }
 
