@@ -87,7 +87,22 @@ export function mountTempmail(el, { fetchImpl = fetch } = {}) {
       // right before tearing down and remounting a whole new inboxHandle for
       // a different address, where a refresh would just be a wasted fetch
       // against the pane that's about to be discarded.
-      onBack: async () => { await inboxHandle.refresh(selectedAddressId); showInbox(); },
+      //
+      // A failed refresh (network blip, session expiring mid-view) must not
+      // block showInbox() -- back always has to work, the same guarantee it
+      // had before this refresh was added, and the same network-failure
+      // handling already applied to the address pane's delete/extend and
+      // this same message view's own delete. Possibly-stale data on Back is
+      // an acceptable degradation; a Back button that silently does nothing
+      // is not.
+      onBack: async () => {
+        try {
+          await inboxHandle.refresh(selectedAddressId);
+        } catch (err) {
+          console.error("inbox refresh failed on back:", err);
+        }
+        showInbox();
+      },
       onDeleted: () => { showInbox(); inboxHandle.refresh(selectedAddressId); },
     });
   }
