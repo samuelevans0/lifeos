@@ -523,7 +523,9 @@ healthy and never runs.
    `npx wrangler pages secret put INGEST_SECRET --project-name samuelos`
 2. Set `MAIL_DOMAIN=374585.xyz` as a SamuelOS secret (or plain var, matching
    how `PUBLIC_ORIGIN` is set) alongside it.
-3. In the Cloudflare dashboard, open the `tempmail-relay` Worker's settings
+3. In the Cloudflare dashboard, open the **`freehold-relay`** Worker's settings
+   (real name -- it's the Worker that has always fed Tempmail, unrelated to
+   the Freehold app despite the name)
    and update two variables: `INGEST_URL` -> `https://os.374585.xyz/ingest`
    (no trailing slash) and `INGEST_SECRET` -> the value from step 1. Deploy
    the Worker for the change to take effect (a saved variable is not live
