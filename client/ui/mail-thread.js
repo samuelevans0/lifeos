@@ -1,4 +1,195 @@
-// Replaced in Task 16 with the real thread view.
-export function mountThreadView() {
+// The open thread: every message top to bottom, collapsed to a header line
+// except the most recent and any unread ones (so a long thread doesn't
+// require scrolling past messages already read). HTML bodies render in a
+// sandboxed iframe pointed at the CSP-scoped body endpoint (src, never
+// srcdoc -- see src/api/mail.js's handleMessageBody and the design doc §7.4).
+
+async function fetchJson(fetchImpl, path, init) {
+  const res = await fetchImpl(path, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
+  return body;
+}
+
+function formatSize(bytes) {
+  if (!Number.isFinite(bytes)) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderMessage(m, expanded) {
+  const wrap = document.createElement("div");
+  wrap.className = expanded ? "ml-message ml-message-open" : "ml-message";
+
+  const head = document.createElement("div");
+  head.className = "ml-message-head";
+  const from = document.createElement("span");
+  from.className = "ml-message-from";
+  from.textContent = m.direction === "out" ? "You" : (m.fromName || m.fromAddr || "Unknown sender");
+  const time = document.createElement("span");
+  time.className = "ml-message-time";
+  time.textContent = new Date(m.createdAt * 1000).toLocaleString();
+  head.append(from, time);
+  wrap.append(head);
+
+  if (!expanded) {
+    head.addEventListener("click", () => wrap.classList.toggle("ml-message-open"));
+    return wrap;
+  }
+
+  const bodyWrap = document.createElement("div");
+  bodyWrap.className = "ml-message-body";
+
+  if (m.hasHtml) {
+    const iframe = document.createElement("iframe");
+    iframe.className = "ml-message-iframe";
+    iframe.title = "Message contents";
+    iframe.sandbox = "";
+    iframe.src = `/api/mail/messages/${m.id}/body`;
+    bodyWrap.append(iframe);
+
+    const loadImages = document.createElement("button");
+    loadImages.type = "button";
+    loadImages.className = "ml-btn ml-message-load-images";
+    loadImages.textContent = "Load remote images";
+    loadImages.addEventListener("click", () => {
+      iframe.src = `/api/mail/messages/${m.id}/body?images=1`;
+      loadImages.remove();
+    });
+    bodyWrap.append(loadImages);
+  } else {
+    const pre = document.createElement("pre");
+    pre.className = "ml-message-plain";
+    pre.textContent = m.textBody || "(no text body)";
+    bodyWrap.append(pre);
+  }
+  wrap.append(bodyWrap);
+
+  if (m.attachments && m.attachments.length) {
+    const list = document.createElement("div");
+    list.className = "ml-message-attachments";
+    for (const att of m.attachments) {
+      const link = document.createElement("a");
+      link.className = "ml-message-attachment";
+      link.href = `/api/mail/attachments/${att.id}/download`;
+      const name = document.createElement("span");
+      name.textContent = att.filename;
+      const detail = document.createElement("span");
+      detail.className = "ml-message-attachment-detail";
+      detail.textContent = `${att.mime} · ${formatSize(att.size)}`;
+      link.append(name, detail);
+      list.append(link);
+    }
+    wrap.append(list);
+  }
+
+  if (m.status === "failed") {
+    const failed = document.createElement("p");
+    failed.className = "ml-note ml-note-bad";
+    failed.textContent = `Send failed: ${m.error || "unknown error"}`;
+    wrap.append(failed);
+  }
+
+  return wrap;
+}
+
+export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDeleted, onReply }) {
+  el.textContent = "";
+  el.className = "ml-thread-view";
+
+  const header = document.createElement("div");
+  header.className = "ml-thread-view-head";
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "ml-btn ml-btn-back";
+  back.textContent = "← Mail";
+  back.addEventListener("click", onBack);
+
+  const actions = document.createElement("div");
+  actions.className = "ml-thread-view-actions";
+  const reply = document.createElement("button");
+  reply.type = "button";
+  reply.className = "ml-btn";
+  reply.textContent = "Reply";
+  reply.disabled = true;
+  const archive = document.createElement("button");
+  archive.type = "button";
+  archive.className = "ml-btn";
+  archive.textContent = "Archive";
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "ml-btn ml-btn-danger";
+  del.textContent = "Delete";
+  actions.append(reply, archive, del);
+  header.append(back, actions);
+
+  const subjectEl = document.createElement("h2");
+  subjectEl.className = "ml-thread-subject-head";
+
+  const list = document.createElement("div");
+  list.className = "ml-thread-messages";
+
+  el.append(header, subjectEl, list);
+
+  let thread = null;
+
+  fetchJson(fetchImpl, `/api/mail/threads/${threadId}`)
+    .then((data) => {
+      thread = data.thread;
+      subjectEl.textContent = thread.subject || "(no subject)";
+      reply.disabled = false;
+      list.textContent = "";
+      data.messages.forEach((m, i) => {
+        const expanded = i === data.messages.length - 1 || m.readAt == null;
+        list.append(renderMessage(m, expanded));
+      });
+    })
+    .catch((err) => {
+      console.error("thread view failed to load:", err);
+      list.textContent = "";
+      const error = document.createElement("p");
+      error.className = "ml-note ml-note-bad";
+      error.textContent = "Couldn't load this thread.";
+      list.append(error);
+    });
+
+  reply.addEventListener("click", () => { if (thread) onReply(thread); });
+
+  archive.addEventListener("click", async () => {
+    try {
+      const { folders } = await fetchJson(fetchImpl, "/api/mail/folders");
+      const archiveFolder = folders.find((f) => f.isSystem && f.name === "Archive");
+      if (!archiveFolder) return;
+      await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ folderId: archiveFolder.id }),
+      });
+      onBack();
+    } catch (err) {
+      console.error("archive failed:", err);
+    }
+  });
+
+  let armedDelete = false;
+  del.addEventListener("click", async () => {
+    if (!armedDelete) {
+      armedDelete = true;
+      del.textContent = "Confirm delete";
+      del.classList.add("ml-btn-armed");
+      return;
+    }
+    del.disabled = true;
+    try {
+      await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`, { method: "DELETE" });
+      onDeleted();
+    } catch (err) {
+      console.error("delete failed:", err);
+    } finally {
+      del.disabled = false;
+    }
+  });
+
   return () => {};
 }
