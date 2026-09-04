@@ -10,6 +10,7 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_folders").run();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"),
     env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','s','inbox','k1',1,1,0,1)"),
     env.DB.prepare(
       "INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, message_id_hdr, status, resend_id, created_at) VALUES ('m1','t1','out','s','t','<m1@x>','sent','rs_1',1)"

@@ -89,6 +89,11 @@ function renderMessage(m, expanded) {
     failed.className = "ml-note ml-note-bad";
     failed.textContent = `Send failed: ${m.error || "unknown error"}`;
     wrap.append(failed);
+  } else if (m.scheduledAt && !m.status) {
+    const scheduled = document.createElement("p");
+    scheduled.className = "ml-note";
+    scheduled.textContent = `Scheduled for ${new Date(m.scheduledAt * 1000).toLocaleString()}`;
+    wrap.append(scheduled);
   }
 
   return wrap;

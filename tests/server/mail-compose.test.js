@@ -20,6 +20,7 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_addresses").run();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"),
     env.DB.prepare("INSERT INTO mail_addresses (id, local_part, label, active, created_at) VALUES ('a1','samuel','Samuel',1,1)"),
   ]);
   sendEmail.mockReset();
@@ -44,6 +45,55 @@ it("composing a fresh message sends it and stores it as an outbound thread", asy
   expect(row.status).toBe("sent");
   expect(row.resend_id).toBe("rs_1");
   expect(JSON.parse(row.to_addrs)).toEqual(["x@y.test"]);
+});
+
+it("a fresh compose (not a reply) starts its thread in Sent, not Inbox", async () => {
+  sendEmail.mockResolvedValue({ id: "rs_sent" });
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "Hi", text: "Hello there" }),
+  });
+  const { id } = await res.json();
+  const row = await env.DB.prepare("SELECT thread_id FROM mail_messages WHERE id = ?").bind(id).first();
+  const thread = await env.DB.prepare("SELECT folder_id FROM mail_threads WHERE id = ?").bind(row.thread_id).first();
+  expect(thread.folder_id).toBe("sent");
+
+  // The Sent list shows who it went TO, not "me" -- same as Gmail.
+  const { listThreads } = await import("../../src/db/mail.js");
+  const page = await listThreads(env.DB, { folderId: "sent", cursor: null, pageSize: 50 });
+  expect(page.threads[0].sender).toBe("x@y.test");
+});
+
+it("a scheduled send is stored but not dispatched until the tick picks it up", async () => {
+  const scheduledAt = Math.floor(Date.now() / 1000) + 3600;
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "t", scheduledAt }),
+  });
+  expect(res.status).toBe(200);
+  const body = await res.json();
+  expect(body.status).toBe("scheduled");
+  expect(sendEmail).not.toHaveBeenCalled();
+
+  const row = await env.DB.prepare("SELECT status, scheduled_at FROM mail_messages WHERE id = ?").bind(body.id).first();
+  expect(row.status).toBeNull();
+  expect(row.scheduled_at).toBe(scheduledAt);
+
+  const { dispatch } = await import("../../src/api/mail-compose.js");
+  sendEmail.mockResolvedValue({ id: "rs_scheduled" });
+  const result = await dispatch(env, body.id);
+  expect(result.ok).toBe(true);
+  const sent = await env.DB.prepare("SELECT status FROM mail_messages WHERE id = ?").bind(body.id).first();
+  expect(sent.status).toBe("sent");
+});
+
+it("rejects a scheduled time that isn't in the future", async () => {
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "t", scheduledAt: Math.floor(Date.now() / 1000) - 60 }),
+  });
+  expect(res.status).toBe(400);
+  expect(sendEmail).not.toHaveBeenCalled();
 });
 
 it("rejects an invalid recipient, a missing from address, or empty text", async () => {

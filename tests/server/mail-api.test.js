@@ -13,7 +13,8 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_folders").run();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
-    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,1,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,2,1)"),
   ]);
 });
 
@@ -79,6 +80,22 @@ it("gets a thread, marking it read, and serves the message body with a permissiv
   const withImages = await authed("/api/mail/messages/m1/body?images=1");
   const htmlWithImages = await withImages.text();
   expect(htmlWithImages).toContain('src="https://x.test/a.png"');
+});
+
+it("marks a thread unread again, without needing to reopen it", async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','s','inbox','k1',1,2,0,1)"),
+    env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, read_at, created_at) VALUES ('m1','t1','in','s','t',1,1)"),
+    env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, read_at, created_at) VALUES ('m2','t1','in','s','t',1,2)"),
+  ]);
+  const res = await authed("/api/mail/threads/t1", {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ unread: true }),
+  });
+  expect(res.status).toBe(200);
+  const thread = await env.DB.prepare("SELECT unread_count FROM mail_threads WHERE id = 't1'").first();
+  expect(thread.unread_count).toBe(2);
+  const msgs = await env.DB.prepare("SELECT read_at FROM mail_messages WHERE thread_id = 't1'").all();
+  expect(msgs.results.every((m) => m.read_at === null)).toBe(true);
 });
 
 it("moves and deletes a thread, cleaning up R2", async () => {

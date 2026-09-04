@@ -23,17 +23,23 @@ export function mountSearch(el, { fetchImpl = fetch, query, onOpenThread }) {
   list.addEventListener("click", onClick);
 
   function renderRow(thread) {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "ml-thread-row";
+    const row = document.createElement("div");
+    row.className = "ml-thread-row ml-thread-row-nocheck";
     row.dataset.id = thread.id;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "ml-thread-open";
+    const sender = document.createElement("span");
+    sender.className = "ml-thread-sender";
+    sender.textContent = thread.sender || "Unknown";
     const subject = document.createElement("span");
     subject.className = "ml-thread-subject";
     subject.textContent = thread.subject || "(no subject)";
+    open.append(sender, subject);
     const time = document.createElement("span");
     time.className = "ml-thread-time";
     time.textContent = relativeTime(thread.lastMessageAt * 1000);
-    row.append(subject, time);
+    row.append(open, time);
     return row;
   }
 

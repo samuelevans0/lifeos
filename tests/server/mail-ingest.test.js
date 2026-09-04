@@ -16,7 +16,8 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_addresses").run();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
-    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,1,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,2,1)"),
     env.DB.prepare("INSERT INTO mail_addresses (id, local_part, label, active, created_at) VALUES ('a1','samuel',NULL,1,1)"),
   ]);
 });
@@ -54,6 +55,8 @@ it("stores a sanitized inbound message against the matching fixed address", asyn
   expect(msg.html_body).not.toContain("<script");
   expect(msg.direction).toBe("in");
   expect(msg.address_id).toBe("a1");
+  const thread = await env.DB.prepare("SELECT folder_id FROM mail_threads WHERE id = ?").bind(msg.thread_id).first();
+  expect(thread.folder_id).toBe("inbox");
 });
 
 it("rejects an unknown local part without creating anything (fixed address set, no auto-create)", async () => {

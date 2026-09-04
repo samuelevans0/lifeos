@@ -181,7 +181,9 @@ CREATE TABLE mail_folders (
 INSERT INTO mail_folders (id, name, is_system, sort_order, created_at)
   VALUES ('inbox', 'Inbox', 1, 0, strftime('%s','now'));
 INSERT INTO mail_folders (id, name, is_system, sort_order, created_at)
-  VALUES ('archive', 'Archive', 1, 1, strftime('%s','now'));
+  VALUES ('sent', 'Sent', 1, 1, strftime('%s','now'));
+INSERT INTO mail_folders (id, name, is_system, sort_order, created_at)
+  VALUES ('archive', 'Archive', 1, 2, strftime('%s','now'));
 
 CREATE TABLE mail_threads (
   id               TEXT    PRIMARY KEY,
@@ -219,11 +221,13 @@ CREATE TABLE mail_messages (
   resend_id        TEXT,
   error            TEXT,
   sent_at          INTEGER,
+  scheduled_at     INTEGER,
   created_at       INTEGER NOT NULL
 );
-CREATE INDEX idx_mail_messages_thread  ON mail_messages(thread_id, created_at ASC);
-CREATE INDEX idx_mail_messages_resend  ON mail_messages(resend_id);
-CREATE INDEX idx_mail_messages_msgid   ON mail_messages(message_id_hdr);
+CREATE INDEX idx_mail_messages_thread     ON mail_messages(thread_id, created_at ASC);
+CREATE INDEX idx_mail_messages_resend     ON mail_messages(resend_id);
+CREATE INDEX idx_mail_messages_msgid      ON mail_messages(message_id_hdr);
+CREATE INDEX idx_mail_messages_scheduled  ON mail_messages(scheduled_at) WHERE scheduled_at IS NOT NULL;
 
 CREATE VIRTUAL TABLE mail_search USING fts5(message_id UNINDEXED, subject, from_addr, from_name, text_body);
 

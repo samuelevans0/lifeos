@@ -19,7 +19,8 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_addresses").run();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
-    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,1,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,2,1)"),
     env.DB.prepare("INSERT INTO mail_addresses (id, local_part, label, active, created_at) VALUES ('a1','samuel','Samuel',1,1)"),
   ]);
 });
@@ -177,6 +178,8 @@ it("lists threads newest-first with a stable cursor, marks a thread read, and mo
   const page = await listThreads(env.DB, { folderId: "inbox", cursor: null, pageSize: 50 });
   expect(page.threads.map((t) => t.subject)).toEqual(["newer", "older"]);
   expect(page.nextCursor).toBeNull();
+  // The list shows who the OTHER party is -- the sender, for a received thread.
+  expect(page.threads[0].sender).toBe("a@b.test");
 
   await markThreadRead(env.DB, t2.threadId, 999);
   let { thread } = await getThread(env.DB, t2.threadId);

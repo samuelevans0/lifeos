@@ -74,6 +74,22 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
     fileInput.value = "";
   });
 
+  const schedule = document.createElement("div");
+  schedule.className = "ml-compose-schedule";
+  const scheduleToggle = document.createElement("label");
+  scheduleToggle.className = "ml-compose-schedule-toggle";
+  const scheduleCheck = document.createElement("input");
+  scheduleCheck.type = "checkbox";
+  const scheduleLabel = document.createElement("span");
+  scheduleLabel.textContent = "Send later";
+  scheduleToggle.append(scheduleCheck, scheduleLabel);
+  const scheduleInput = document.createElement("input");
+  scheduleInput.type = "datetime-local";
+  scheduleInput.className = "ml-input ml-compose-schedule-input";
+  scheduleInput.hidden = true;
+  scheduleCheck.addEventListener("change", () => { scheduleInput.hidden = !scheduleCheck.checked; });
+  schedule.append(scheduleToggle, scheduleInput);
+
   const error = document.createElement("p");
   error.className = "ml-note ml-note-bad";
 
@@ -88,9 +104,12 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   send.type = "submit";
   send.className = "ml-btn ml-btn-primary";
   send.textContent = "Send";
+  scheduleCheck.addEventListener("change", () => {
+    send.textContent = scheduleCheck.checked ? "Schedule send" : "Send";
+  });
   actions.append(cancel, send);
 
-  form.append(fromSelect, toInput, ccInput, subjectInput, textArea, fileInput, fileList, error, actions);
+  form.append(fromSelect, toInput, ccInput, subjectInput, textArea, fileInput, fileList, schedule, error, actions);
   el.append(form);
 
   fetchJson(fetchImpl, "/api/mail/addresses")
@@ -107,6 +126,10 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.textContent = "";
+    if (scheduleCheck.checked && !scheduleInput.value) {
+      error.textContent = "pick a date and time, or turn off Send later";
+      return;
+    }
     send.disabled = true;
     try {
       const payload = {
@@ -118,6 +141,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
         attachments: uploaded.map((a) => ({ r2Key: a.r2Key, filename: a.filename, mime: a.mime, size: a.size })),
       };
       if (prefill.inReplyToThreadId) payload.inReplyToThreadId = prefill.inReplyToThreadId;
+      if (scheduleCheck.checked) payload.scheduledAt = Math.floor(new Date(scheduleInput.value).getTime() / 1000);
       await fetchJson(fetchImpl, "/api/mail/compose", {
         method: "POST",
         headers: { "content-type": "application/json" },

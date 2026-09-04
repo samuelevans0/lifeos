@@ -1,7 +1,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
   listFolders, createFolder, renameFolder, deleteFolder, listAddresses,
-  listThreads, getThread, markThreadRead, moveThread, deleteThread,
+  listThreads, getThread, markThreadRead, markThreadUnread, moveThread, deleteThread,
   getMessageBody, searchMail,
 } from "../db/mail.js";
 import { isMailPushEnabled, setMailPushEnabled } from "../db/mail-push.js";
@@ -63,6 +63,7 @@ export async function handlePatchThread(request, env, url) {
   const id = url.pathname.split("/").pop();
   const body = await readJson(request);
   if (body.folderId) await moveThread(env.DB, id, body.folderId);
+  if (body.unread === true) await markThreadUnread(env.DB, id);
   return json({ ok: true });
 }
 

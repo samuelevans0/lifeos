@@ -54,20 +54,26 @@ export async function getAddressById(db, id) {
 // Primary match: walk References (falling back to In-Reply-To) looking for
 // an existing message whose message_id_hdr we've seen. No subject-similarity
 // fallback -- see the design doc §4.3 and this plan's Global Constraints.
-export async function resolveThread(db, { messageIdHdr, inReplyToHdr, referencesHdr, subject, now }) {
+export async function resolveThread(db, { messageIdHdr, inReplyToHdr, referencesHdr, subject, now, direction = "in" }) {
   const refs = (referencesHdr || "").match(/<[^>]+>/g) || [];
   const candidates = refs.length ? refs : (inReplyToHdr ? [inReplyToHdr.trim()] : []);
   for (const candidate of candidates) {
     const hit = await db.prepare("SELECT thread_id FROM mail_messages WHERE message_id_hdr = ? LIMIT 1")
       .bind(candidate).first();
+    // A reply reuses whatever folder the thread is already in -- it must
+    // NOT jump back to Inbox/Sent just because the direction of THIS
+    // message differs from the thread's first one.
     if (hit) return { threadId: hit.thread_id, isNew: false };
   }
   const threadId = crypto.randomUUID();
   const threadKey = messageIdHdr || `generated:${threadId}`;
-  const inbox = await db.prepare("SELECT id FROM mail_folders WHERE is_system = 1 AND sort_order = 0").first();
+  // A brand-new thread's starting folder follows who sent the first
+  // message: inbound mail starts in Inbox, a fresh Compose (not a reply)
+  // starts in Sent -- see [[Mail: every message landing in Inbox]].
+  const folderId = direction === "out" ? "sent" : "inbox";
   await db.prepare(
     "INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?)"
-  ).bind(threadId, subject, inbox.id, threadKey, now, now).run();
+  ).bind(threadId, subject, folderId, threadKey, now, now).run();
   return { threadId, isNew: true };
 }
 
@@ -94,14 +100,21 @@ export async function insertInboundMessage(db, row) {
   ).bind(row.createdAt, row.createdAt, row.threadId).run();
 }
 
+// status is NULL for a scheduled send that hasn't fired yet -- SQLite's
+// CHECK constraint treats a NULL comparison as satisfied (not a failing
+// IN (...) match), so this needs no schema change. The tick's dispatch
+// pass (src/api/tick.js) finds these via `scheduled_at IS NOT NULL AND
+// status IS NULL`, and turns status into 'sent'/'failed' like any other
+// dispatch -- see [[Mail: scheduled send]].
 export async function insertOutboundMessage(db, row) {
   await db.prepare(
     `INSERT INTO mail_messages (id, thread_id, address_id, direction, from_addr, to_addrs, cc_addrs,
-       subject, text_body, message_id_hdr, in_reply_to_hdr, references_hdr, status, read_at, created_at)
-     VALUES (?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, 'sending', ?, ?)`
+       subject, text_body, message_id_hdr, in_reply_to_hdr, references_hdr, status, scheduled_at, read_at, created_at)
+     VALUES (?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     row.id, row.threadId, row.addressId, row.fromAddr, row.toAddrs, row.ccAddrs,
-    row.subject, row.textBody, row.messageIdHdr, row.inReplyToHdr, row.referencesHdr, row.createdAt, row.createdAt,
+    row.subject, row.textBody, row.messageIdHdr, row.inReplyToHdr, row.referencesHdr,
+    row.scheduledAt ? null : "sending", row.scheduledAt ?? null, row.createdAt, row.createdAt,
   ).run();
   await syncSearch(db, { id: row.id, subject: row.subject, fromAddr: null, fromName: null, textBody: row.textBody });
   await db.prepare(
@@ -132,33 +145,57 @@ export async function listAttachments(db, messageId) {
   return results || [];
 }
 
+// The list view shows who the OTHER party is, same as Gmail: the sender's
+// name/address for a thread you received, or who you sent it to for a
+// thread that's still all-outbound (e.g. sitting in Sent with no reply
+// yet). Derived from the thread's most recent message, joined in below.
+function threadSender(row) {
+  if (row.last_direction === "in") return row.last_from_name || row.last_from_addr || "Unknown sender";
+  if (row.last_to_addrs) {
+    try {
+      const to = JSON.parse(row.last_to_addrs);
+      if (Array.isArray(to) && to.length) return to.join(", ");
+    } catch { /* fall through */ }
+  }
+  return "You";
+}
+
+const THREAD_LIST_SELECT = `
+  SELECT t.*, m.direction AS last_direction, m.from_addr AS last_from_addr,
+         m.from_name AS last_from_name, m.to_addrs AS last_to_addrs
+  FROM mail_threads t
+  LEFT JOIN mail_messages m ON m.id = (
+    SELECT id FROM mail_messages WHERE thread_id = t.id ORDER BY created_at DESC LIMIT 1
+  )`;
+
+function mapThreadRow(t) {
+  return {
+    id: t.id, subject: t.subject, folderId: t.folder_id, lastMessageAt: t.last_message_at,
+    messageCount: t.message_count, unreadCount: t.unread_count, sender: threadSender(t),
+  };
+}
+
 export async function listThreads(db, { folderId, cursor, pageSize = 50 }) {
   const conds = [];
   const binds = [];
-  if (folderId) { conds.push("folder_id = ?"); binds.push(folderId); }
+  if (folderId) { conds.push("t.folder_id = ?"); binds.push(folderId); }
   if (cursor) {
     const i = cursor.indexOf(":");
     const ts = parseInt(cursor.slice(0, i), 10);
     const id = cursor.slice(i + 1);
     if (Number.isFinite(ts) && id) {
-      conds.push("(last_message_at < ? OR (last_message_at = ? AND id < ?))");
+      conds.push("(t.last_message_at < ? OR (t.last_message_at = ? AND t.id < ?))");
       binds.push(ts, ts, id);
     }
   }
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
   const { results } = await db.prepare(
-    `SELECT * FROM mail_threads ${where} ORDER BY last_message_at DESC, id DESC LIMIT ?`
+    `${THREAD_LIST_SELECT} ${where} ORDER BY t.last_message_at DESC, t.id DESC LIMIT ?`
   ).bind(...binds, pageSize + 1).all();
   const page = results.slice(0, pageSize);
   const last = page[page.length - 1];
   const nextCursor = results.length > pageSize ? `${last.last_message_at}:${last.id}` : null;
-  return {
-    threads: page.map((t) => ({
-      id: t.id, subject: t.subject, folderId: t.folder_id, lastMessageAt: t.last_message_at,
-      messageCount: t.message_count, unreadCount: t.unread_count,
-    })),
-    nextCursor,
-  };
+  return { threads: page.map(mapThreadRow), nextCursor };
 }
 
 export async function getThread(db, id) {
@@ -175,6 +212,7 @@ export async function getThread(db, id) {
       toAddrs: m.to_addrs, ccAddrs: m.cc_addrs, subject: m.subject, textBody: m.text_body,
       hasHtml: !!m.html_body, hasAttachments: !!m.has_attachments,
       status: m.status, error: m.error, readAt: m.read_at, createdAt: m.created_at, sentAt: m.sent_at,
+      scheduledAt: m.scheduled_at,
       messageIdHdr: m.message_id_hdr, referencesHdr: m.references_hdr,
       attachments,
     });
@@ -193,6 +231,19 @@ export async function markThreadRead(db, id, now) {
     "UPDATE mail_messages SET read_at = ? WHERE thread_id = ? AND direction = 'in' AND read_at IS NULL"
   ).bind(now, id).run();
   await db.prepare("UPDATE mail_threads SET unread_count = 0 WHERE id = ?").bind(id).run();
+}
+
+// Marks the whole thread unread again (a hover/list action, not tied to
+// opening it) -- matches Gmail's "mark as unread", which un-reads every
+// received message in the conversation rather than just the latest one.
+export async function markThreadUnread(db, id) {
+  await db.prepare(
+    "UPDATE mail_messages SET read_at = NULL WHERE thread_id = ? AND direction = 'in'"
+  ).bind(id).run();
+  const row = await db.prepare(
+    "SELECT COUNT(*) AS n FROM mail_messages WHERE thread_id = ? AND direction = 'in'"
+  ).bind(id).first();
+  await db.prepare("UPDATE mail_threads SET unread_count = ? WHERE id = ?").bind(row.n, id).run();
 }
 
 export async function moveThread(db, id, folderId) {
@@ -224,6 +275,16 @@ export async function getMessageRow(db, id) {
   return db.prepare("SELECT * FROM mail_messages WHERE id = ?").bind(id).first();
 }
 
+// A scheduled send that hasn't fired yet: scheduled_at set, status still
+// NULL (see insertOutboundMessage's comment). Picked up once a minute by
+// src/api/tick.js.
+export async function listDueScheduledMessages(db, nowSec) {
+  const { results } = await db.prepare(
+    "SELECT id FROM mail_messages WHERE scheduled_at IS NOT NULL AND scheduled_at <= ? AND status IS NULL"
+  ).bind(nowSec).all();
+  return (results || []).map((r) => r.id);
+}
+
 // A user-typed query wrapped as a quoted prefix phrase -- turns FTS5 query
 // syntax (AND/OR/NOT/column filters/etc.) into inert literal text, so a
 // query containing e.g. `OR 1=1 --` searches for that text instead of being
@@ -250,13 +311,8 @@ export async function searchMail(db, { q, cursor, pageSize = 50 }) {
   const nextCursor = results.length > pageSize ? String(offset + pageSize) : null;
   const threads = [];
   for (const row of page) {
-    const t = await db.prepare("SELECT * FROM mail_threads WHERE id = ?").bind(row.thread_id).first();
-    if (t) {
-      threads.push({
-        id: t.id, subject: t.subject, folderId: t.folder_id, lastMessageAt: t.last_message_at,
-        messageCount: t.message_count, unreadCount: t.unread_count,
-      });
-    }
+    const t = await db.prepare(`${THREAD_LIST_SELECT} WHERE t.id = ?`).bind(row.thread_id).first();
+    if (t) threads.push(mapThreadRow(t));
   }
   return { threads, nextCursor };
 }

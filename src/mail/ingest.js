@@ -98,7 +98,7 @@ export async function handleMailIngest(request, env, ctx) {
 
   const snippet = (textBody || "").replace(/\s+/g, " ").trim().slice(0, 140);
 
-  const { threadId } = await resolveThread(env.DB, { messageIdHdr, inReplyToHdr, referencesHdr, subject, now });
+  const { threadId } = await resolveThread(env.DB, { messageIdHdr, inReplyToHdr, referencesHdr, subject, now, direction: "in" });
 
   await insertInboundMessage(env.DB, {
     id, threadId, addressId: address.id, fromAddr, fromName, toAddrs: toHeader,

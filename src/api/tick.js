@@ -18,6 +18,8 @@ import { badgeCount } from "../../client/core/reminders-model.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 import { sweepTempmail } from "../db/tempmail.js";
+import { listDueScheduledMessages } from "../db/mail.js";
+import { dispatch as dispatchOutboundMail } from "./mail-compose.js";
 
 function errMsg(err) {
   return err && err.message ? err.message : String(err);
@@ -57,6 +59,26 @@ async function sweepTempmailOnTick(env, now) {
     await sweepTempmail(env.DB, Math.floor(now.getTime() / 1000));
   } catch (err) {
     console.error("tempmail sweep failed during tick:", errMsg(err));
+  }
+}
+
+// Fires any scheduled-send mail whose time has arrived. Same
+// failure-isolation shape as sweepTempmailOnTick: one bad row must not stop
+// the rest, or the 9 AM push. dispatch() (src/api/mail-compose.js) already
+// records sent/failed on the message row itself, so there's nothing further
+// to persist here beyond catching a per-message throw.
+async function dispatchScheduledMailOnTick(env, now) {
+  try {
+    const ids = await listDueScheduledMessages(env.DB, Math.floor(now.getTime() / 1000));
+    for (const id of ids) {
+      try {
+        await dispatchOutboundMail(env, id);
+      } catch (err) {
+        console.error("scheduled mail dispatch failed during tick:", id, errMsg(err));
+      }
+    }
+  } catch (err) {
+    console.error("scheduled mail sweep failed during tick:", errMsg(err));
   }
 }
 
@@ -310,6 +332,10 @@ export async function handleTick(request, env, ctx) {
   // housekeeping, not part of the debrief, and must inherit none of its
   // gates either.
   ctx.waitUntil(sweepTempmailOnTick(env, now));
+
+  // Same reasoning again: scheduled-send mail is opportunistic housekeeping
+  // relative to the debrief, not part of it.
+  ctx.waitUntil(dispatchScheduledMailOnTick(env, now));
 
   let state;
   let subs;

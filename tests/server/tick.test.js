@@ -4,6 +4,12 @@ import worker from "../../src/index.js";
 import { generateVapidKeys } from "../../src/lib/webpush.js";
 import { getFeed, saveFeed, recordAttempt } from "../../src/db/calendar.js";
 
+vi.mock("../../src/lib/resend.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, sendEmail: vi.fn() };
+});
+import { sendEmail } from "../../src/lib/resend.js";
+
 // Deliberately mirrors gates.test.js's call() -- NOT auth.test.js's/settings.test.js's --
 // because it must NOT default an Origin header. /api/tick sits ahead of both
 // the origin gate and the session gate (src/index.js), and the whole point of
@@ -1001,5 +1007,76 @@ describe("reminders", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
+  });
+});
+
+describe("scheduled mail dispatch on tick", () => {
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM calendar_feeds").run();
+    await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare("DELETE FROM push_subscriptions").run();
+    await env.DB.prepare("DELETE FROM mail_messages").run();
+    await env.DB.prepare("DELETE FROM mail_threads").run();
+    await env.DB.prepare("DELETE FROM mail_folders").run();
+    await env.DB.prepare(
+      "INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"
+    ).run();
+    // Disabled, same reasoning as the tempmail-sweep describe above: these
+    // tests are about dispatchScheduledMailOnTick's own behavior, not the
+    // debrief send it happens to share a timer with.
+    await setDebriefState({ debrief_enabled: 0 });
+    sendEmail.mockReset();
+  });
+
+  async function seedScheduled(id, scheduledAt) {
+    await env.DB.prepare(
+      "INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES (?, 's', 'sent', ?, 1, 1, 0, 1)"
+    ).bind(`t-${id}`, `k-${id}`).run();
+    await env.DB.prepare(
+      `INSERT INTO mail_messages (id, thread_id, direction, from_addr, to_addrs, subject, text_body, status, scheduled_at, created_at)
+       VALUES (?, ?, 'out', 'me@x.test', '["them@x.test"]', 's', 't', NULL, ?, 1)`
+    ).bind(id, `t-${id}`, scheduledAt).run();
+  }
+
+  it("sends a scheduled message once its time has arrived", async () => {
+    sendEmail.mockResolvedValue({ id: "rs_due" });
+    await seedScheduled("m-due", Math.floor(Date.now() / 1000) - 10);
+
+    await tick();
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const row = await env.DB.prepare("SELECT status, resend_id FROM mail_messages WHERE id = 'm-due'").first();
+    expect(row.status).toBe("sent");
+    expect(row.resend_id).toBe("rs_due");
+  });
+
+  it("leaves a message scheduled for the future untouched", async () => {
+    await seedScheduled("m-future", Math.floor(Date.now() / 1000) + 3600);
+
+    await tick();
+
+    expect(sendEmail).not.toHaveBeenCalled();
+    const row = await env.DB.prepare("SELECT status FROM mail_messages WHERE id = 'm-future'").first();
+    expect(row.status).toBeNull();
+  });
+
+  // Same failure-isolation shape as the tempmail sweep and calendar refresh:
+  // one message's send failure must not stop the rest of the tick, or a
+  // second due message from still going out.
+  it("keeps dispatching the rest when one scheduled send fails", async () => {
+    sendEmail
+      .mockRejectedValueOnce(new Error("simulated provider failure"))
+      .mockResolvedValueOnce({ id: "rs_ok" });
+    const due = Math.floor(Date.now() / 1000) - 10;
+    await seedScheduled("m-bad", due);
+    await seedScheduled("m-good", due);
+
+    const res = await tick();
+
+    expect(res.status).not.toBe(500);
+    const rows = await env.DB.prepare("SELECT id, status FROM mail_messages ORDER BY id").all();
+    const byId = Object.fromEntries(rows.results.map((r) => [r.id, r.status]));
+    expect(byId["m-good"]).toBe("sent");
+    expect(byId["m-bad"]).toBe("failed");
   });
 });

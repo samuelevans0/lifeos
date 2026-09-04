@@ -24,7 +24,7 @@ function bytesToB64(bytes) {
 // it failed would let a Retry click re-send the same message a second time.
 // A perpetually 'sending' row is the safer failure mode; see
 // src/db/mail.js's updateOutboundStatus for the same note.
-async function dispatch(env, id) {
+export async function dispatch(env, id) {
   // Dynamic import, not a static one: this resolves fresh at call time
   // against vitest's mock registry (@cloudflare/vitest-pool-workers' server
   // pool doesn't reliably intercept a static top-level import with vi.mock
@@ -94,6 +94,14 @@ export async function handleCompose(request, env) {
   if (!text.trim()) return json({ error: "message text is required" }, 400);
 
   const now = Math.floor(Date.now() / 1000);
+  let scheduledAt = null;
+  if (body.scheduledAt != null) {
+    scheduledAt = Math.floor(Number(body.scheduledAt));
+    if (!Number.isFinite(scheduledAt) || scheduledAt <= now) {
+      return json({ error: "scheduled time must be in the future" }, 400);
+    }
+  }
+
   let threadId;
   let inReplyToHdr = null;
   let referencesHdr = null;
@@ -105,7 +113,7 @@ export async function handleCompose(request, env) {
     inReplyToHdr = last?.messageIdHdr || null;
     referencesHdr = [last?.referencesHdr, last?.messageIdHdr].filter(Boolean).join(" ") || inReplyToHdr;
   } else {
-    ({ threadId } = await resolveThread(env.DB, { messageIdHdr: null, inReplyToHdr: null, referencesHdr: null, subject, now }));
+    ({ threadId } = await resolveThread(env.DB, { messageIdHdr: null, inReplyToHdr: null, referencesHdr: null, subject, now, direction: "out" }));
   }
 
   const id = crypto.randomUUID();
@@ -114,7 +122,7 @@ export async function handleCompose(request, env) {
   await insertOutboundMessage(env.DB, {
     id, threadId, addressId: from.id, fromAddr: `${from.localPart}@${domain}`,
     toAddrs: JSON.stringify(to), ccAddrs: cc.length ? JSON.stringify(cc) : null,
-    subject, textBody: text, messageIdHdr, inReplyToHdr, referencesHdr, createdAt: now,
+    subject, textBody: text, messageIdHdr, inReplyToHdr, referencesHdr, createdAt: now, scheduledAt,
   });
 
   for (const att of body.attachments || []) {
@@ -122,6 +130,10 @@ export async function handleCompose(request, env) {
       id: crypto.randomUUID(), messageId: id, filename: att.filename, mime: att.mime, size: att.size, r2Key: att.r2Key, createdAt: now,
     });
   }
+
+  // A scheduled send stops here -- src/api/tick.js picks it up once its
+  // time arrives and calls the same dispatch() below.
+  if (scheduledAt) return json({ id, status: "scheduled", scheduledAt });
 
   const result = await dispatch(env, id);
   if (!result.ok) return json({ error: result.error, id, status: "failed" }, 502);
