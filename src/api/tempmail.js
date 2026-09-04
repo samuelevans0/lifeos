@@ -3,6 +3,7 @@
 // same pattern src/api/calendar.js documents and follows.
 import { json, readJson, HttpError } from "../lib/http.js";
 import { isLocalPart } from "../lib/validate.js";
+import { revealImages } from "../lib/reveal-images.js";
 import {
   listAddresses, createAddress, relabelAddress, deleteAddress, findAddressByLocalPart, findAddressById,
   listInbox, getMessage, markRead, markUnread, deleteMessage,
@@ -100,6 +101,26 @@ export async function handleGetMessage(request, env, url) {
   if (row.readAt == null) await markRead(env.DB, id, Math.floor(Date.now() / 1000));
   const fresh = await getMessage(env.DB, id);
   return json({ message: { ...fresh, read: true }, attachments: fresh.attachments });
+}
+
+// Same CSP-scoping fix as src/api/mail.js's handleMessageBody -- see that
+// file's comment. Not shared code: this queries tm_messages, Mail's queries
+// mail_messages, and the two schemas are unrelated enough that a shared
+// helper would need to take the row shape as a parameter anyway, buying
+// nothing over two short functions.
+export async function handleMessageBody(request, env, url) {
+  const segments = url.pathname.split("/"); // /api/tempmail/messages/:id/body
+  const id = segments[segments.length - 2];
+  const row = await getMessage(env.DB, id);
+  if (!row || !row.htmlBody) return new Response("", { status: 404 });
+  const showImages = url.searchParams.get("images") === "1";
+  const html = showImages ? revealImages(row.htmlBody) : row.htmlBody;
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src * data:; script-src 'none';",
+    },
+  });
 }
 
 export async function handleDeleteMessage(request, env, url) {

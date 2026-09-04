@@ -24,7 +24,7 @@ import {
 } from "./api/calendar.js";
 import {
   handleListAddresses, handleCreateAddress, handleRelabelAddress, handleDeleteAddress,
-  handleInbox, handleGetMessage, handleDeleteMessage, handleMarkUnread,
+  handleInbox, handleGetMessage, handleMessageBody as handleTempmailMessageBody, handleDeleteMessage, handleMarkUnread,
   handleGetTempmailSettings, handleSetTempmailSettings,
 } from "./api/tempmail.js";
 import {
@@ -154,6 +154,7 @@ async function route(request, env, ctx) {
   if (/^\/api\/tempmail\/addresses\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteAddress(request, env, url);
   if (path === "/api/tempmail/inbox" && method === "GET") return handleInbox(request, env, url);
   if (/^\/api\/tempmail\/messages\/[\w-]+$/.test(path) && method === "GET") return handleGetMessage(request, env, url);
+  if (/^\/api\/tempmail\/messages\/[\w-]+\/body$/.test(path) && method === "GET") return handleTempmailMessageBody(request, env, url);
   if (/^\/api\/tempmail\/messages\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteMessage(request, env, url);
   if (/^\/api\/tempmail\/messages\/[\w-]+\/unread$/.test(path) && method === "POST") return handleMarkUnread(request, env, url);
   if (path === "/api/tempmail/settings" && method === "GET") return handleGetTempmailSettings(request, env);

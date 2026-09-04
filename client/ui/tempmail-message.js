@@ -11,18 +11,6 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
-// Rewrites every data-mail-src into a real src by transforming the HTML
-// STRING, not the live iframe document. The iframe deliberately never gets
-// allow-same-origin (it stays fully locked down), which means its srcdoc
-// document has an opaque origin and iframe.contentDocument is null in every
-// real browser -- reaching into it would throw. Instead we rebuild the HTML
-// and reassign the whole srcdoc; the (still sandboxed) frame is then free
-// to fetch its own <img src> on its own, which isn't a cross-origin DOM
-// access at all.
-export function revealImages(html) {
-  return html.replace(/data-mail-src="([^"]*)"/g, 'src="$1" data-mail-src="$1"');
-}
-
 export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onDeleted }) {
   el.textContent = "";
   el.className = "tm-message-view";
@@ -68,7 +56,7 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       const iframe = document.createElement("iframe");
       iframe.className = "tm-message-iframe";
       iframe.sandbox = ""; // no allow-scripts, no allow-same-origin -- fully locked down
-      iframe.srcdoc = message.htmlBody;
+      iframe.src = `/api/tempmail/messages/${messageId}/body`;
       bodyWrap.append(iframe);
 
       const loadImages = document.createElement("button");
@@ -76,7 +64,7 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       loadImages.className = "tm-message-load-images";
       loadImages.textContent = "Load remote images";
       loadImages.addEventListener("click", () => {
-        iframe.srcdoc = revealImages(message.htmlBody);
+        iframe.src = `/api/tempmail/messages/${messageId}/body?images=1`;
         loadImages.remove();
       });
       bodyWrap.append(loadImages);
