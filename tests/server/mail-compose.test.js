@@ -1,0 +1,142 @@
+// tests/server/mail-compose.test.js
+import { it, expect, beforeEach, vi } from "vitest";
+import { SELF, env } from "cloudflare:test";
+import { getAuthCookie } from "./test-helpers.js";
+
+const BASE = "https://os.test";
+
+vi.mock("../../src/lib/resend.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, sendEmail: vi.fn() };
+});
+import { sendEmail } from "../../src/lib/resend.js";
+
+beforeEach(async () => {
+  await env.DB.prepare("DELETE FROM mail_attachments").run();
+  await env.DB.prepare("DELETE FROM mail_messages").run();
+  await env.DB.prepare("DELETE FROM mail_search").run();
+  await env.DB.prepare("DELETE FROM mail_threads").run();
+  await env.DB.prepare("DELETE FROM mail_folders").run();
+  await env.DB.prepare("DELETE FROM mail_addresses").run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_addresses (id, local_part, label, active, created_at) VALUES ('a1','samuel','Samuel',1,1)"),
+  ]);
+  sendEmail.mockReset();
+});
+
+async function authed(path, init = {}) {
+  const cookie = await getAuthCookie(SELF, BASE);
+  return SELF.fetch(BASE + path, { ...init, headers: { ...init.headers, cookie, origin: BASE } });
+}
+
+it("composing a fresh message sends it and stores it as an outbound thread", async () => {
+  sendEmail.mockResolvedValue({ id: "rs_1" });
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "Hi", text: "Hello there" }),
+  });
+  expect(res.status).toBe(200);
+  const body = await res.json();
+  expect(body.status).toBe("sent");
+  const row = await env.DB.prepare("SELECT * FROM mail_messages WHERE id = ?").bind(body.id).first();
+  expect(row.direction).toBe("out");
+  expect(row.status).toBe("sent");
+  expect(row.resend_id).toBe("rs_1");
+  expect(JSON.parse(row.to_addrs)).toEqual(["x@y.test"]);
+});
+
+it("rejects an invalid recipient, a missing from address, or empty text", async () => {
+  const badRecipient = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["not-an-email"], subject: "s", text: "t" }),
+  });
+  expect(badRecipient.status).toBe(400);
+
+  const badFrom = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "nope", to: ["x@y.test"], subject: "s", text: "t" }),
+  });
+  expect(badFrom.status).toBe(400);
+
+  const emptyText = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "  " }),
+  });
+  expect(emptyText.status).toBe(400);
+  expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it("replying threads onto the original and carries In-Reply-To/References", async () => {
+  const { threadId } = await import("../../src/db/mail.js").then((m) =>
+    m.resolveThread(env.DB, { messageIdHdr: "<orig@test>", inReplyToHdr: null, referencesHdr: null, subject: "Order", now: 1 })
+  );
+  await import("../../src/db/mail.js").then((m) => m.insertInboundMessage(env.DB, {
+    id: "min", threadId, addressId: "a1", fromAddr: "them@test.example", fromName: null, toAddrs: "samuel@x",
+    subject: "Order", textBody: "t", htmlBody: null, snippet: "t", messageIdHdr: "<orig@test>",
+    inReplyToHdr: null, referencesHdr: null, hasAttachments: false, r2RawKey: null, sizeBytes: 1, createdAt: 1,
+  }));
+
+  sendEmail.mockResolvedValue({ id: "rs_2" });
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["them@test.example"], subject: "Re: Order", text: "Reply", inReplyToThreadId: threadId }),
+  });
+  expect(res.status).toBe(200);
+  const call = sendEmail.mock.calls[0][1];
+  expect(call.headers["In-Reply-To"]).toBe("<orig@test>");
+  expect(call.headers.References).toBe("<orig@test>");
+  const n = await env.DB.prepare("SELECT COUNT(DISTINCT thread_id) AS n FROM mail_messages").first();
+  expect(n.n).toBe(1);
+});
+
+it("a send failure marks the row failed with the provider's message, and retry only accepts failed rows", async () => {
+  sendEmail.mockRejectedValue(Object.assign(new Error("invalid from address"), { status: 422 }));
+  const { ResendError } = await import("../../src/lib/resend.js");
+  sendEmail.mockRejectedValue(new ResendError("invalid from address", 422));
+
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "t" }),
+  });
+  expect(res.status).toBe(502);
+  const { id } = await res.json();
+  let row = await env.DB.prepare("SELECT status, error FROM mail_messages WHERE id = ?").bind(id).first();
+  expect(row.status).toBe("failed");
+  expect(row.error).toBe("invalid from address");
+
+  const notFailedRetry = await authed(`/api/mail/messages/does-not-exist/retry`, { method: "POST" });
+  expect(notFailedRetry.status).toBe(404);
+
+  sendEmail.mockResolvedValue({ id: "rs_3" });
+  const retried = await authed(`/api/mail/messages/${id}/retry`, { method: "POST" });
+  expect(retried.status).toBe(200);
+  row = await env.DB.prepare("SELECT status FROM mail_messages WHERE id = ?").bind(id).first();
+  expect(row.status).toBe("sent");
+
+  const secondRetry = await authed(`/api/mail/messages/${id}/retry`, { method: "POST" });
+  expect(secondRetry.status).toBe(409); // only 'failed' rows can be retried
+});
+
+it("uploads an attachment to R2 and includes it in the Resend call as base64", async () => {
+  sendEmail.mockResolvedValue({ id: "rs_4" });
+  const form = new FormData();
+  form.append("file", new File([new Uint8Array([104, 105])], "hi.txt", { type: "text/plain" })); // "hi"
+  const uploadRes = await authed("/api/mail/attachments", { method: "POST", body: form });
+  expect(uploadRes.status).toBe(200);
+  const uploaded = await uploadRes.json();
+  expect(uploaded.filename).toBe("hi.txt");
+  expect(uploaded.size).toBe(2);
+  expect(await env.MAIL_STORE.get(uploaded.r2Key)).not.toBeNull();
+
+  const composeRes = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "t",
+      attachments: [{ r2Key: uploaded.r2Key, filename: uploaded.filename, mime: uploaded.mime, size: uploaded.size }],
+    }),
+  });
+  expect(composeRes.status).toBe(200);
+  const call = sendEmail.mock.calls[0][1];
+  expect(call.attachments).toEqual([{ filename: "hi.txt", content: btoa("hi") }]);
+});
