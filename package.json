@@ -17,7 +17,8 @@
     "verify:drag": "node scripts/verify-drag.mjs",
     "verify:calendar": "node scripts/verify-calendar.mjs",
     "verify:mobile": "node scripts/verify-mobile.mjs",
-    "verify:tempmail": "node scripts/verify-tempmail.mjs"
+    "verify:tempmail": "node scripts/verify-tempmail.mjs",
+    "verify:mail": "node scripts/verify-mail.mjs"
   },
   "dependencies": {
     "postal-mime": "^2.7.5"
