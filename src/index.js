@@ -28,7 +28,7 @@ import {
   handleGetTempmailSettings, handleSetTempmailSettings,
 } from "./api/tempmail.js";
 import {
-  handleListFolders, handleCreateFolder, handleRenameFolder, handleDeleteFolder,
+  handleListFolders, handleListMailAddresses, handleCreateFolder, handleRenameFolder, handleDeleteFolder,
   handleListThreads, handleGetThread, handlePatchThread, handleDeleteThread,
   handleMessageBody, handleDownloadAttachment, handleSearchMail,
   handleGetMailSettings, handleSetMailSettings,
@@ -164,6 +164,7 @@ async function route(request, env, ctx) {
   // from OPEN_PATHS, and tests/server/mail-api.test.js enumerates each route
   // to pin that. Compose/send routes (Task 11) join this block later.
   if (path === "/api/mail/folders" && method === "GET") return handleListFolders(request, env);
+  if (path === "/api/mail/addresses" && method === "GET") return handleListMailAddresses(request, env);
   if (path === "/api/mail/folders" && method === "POST") return handleCreateFolder(request, env);
   if (/^\/api\/mail\/folders\/[\w-]+$/.test(path) && method === "PATCH") return handleRenameFolder(request, env, url);
   if (/^\/api\/mail\/folders\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteFolder(request, env, url);
