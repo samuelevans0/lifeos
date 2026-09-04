@@ -523,20 +523,48 @@ healthy and never runs.
    `npx wrangler pages secret put INGEST_SECRET --project-name samuelos`
 2. Set `MAIL_DOMAIN=374585.xyz` as a SamuelOS secret (or plain var, matching
    how `PUBLIC_ORIGIN` is set) alongside it.
-3. In the Cloudflare dashboard, open the **`freehold-relay`** Worker's settings
-   (real name -- it's the Worker that has always fed Tempmail, unrelated to
-   the Freehold app despite the name)
-   and update two variables: `INGEST_URL` -> `https://os.374585.xyz/ingest`
-   (no trailing slash) and `INGEST_SECRET` -> the value from step 1. Deploy
-   the Worker for the change to take effect (a saved variable is not live
-   until Deploy is clicked -- the same gotcha already on file for My Email's
-   relay).
-4. Verify before relying on a real inbound message: run
+3. In the Cloudflare dashboard, open **`freehold-relay-876b028f6c2d`** (the
+   Worker that has always fed Tempmail, despite its old Freehold name). Set
+   `INGEST_URL` to `https://samuelos.pages.dev/ingest` (no trailing slash)
+   until `os.374585.xyz` is attached to SamuelOS, and set `INGEST_SECRET` to
+   the value from step 1. Its source must send `x-mail-timestamp`,
+   `x-mail-signature`, `x-mail-from`, and `x-mail-to` headers; the old
+   `x-freehold-*` names are rejected by SamuelOS. Deploy the Worker for the
+   change to take effect.
+4. In Email Routing for `374585.xyz`, first enable **Email Routing** itself.
+   The catch-all can look correct while the service is off; then Cloudflare
+   does not receive mail for the domain at all.
+5. Enable the catch-all rule and select **Send to a Worker** ->
+   `freehold-relay-876b028f6c2d`. A disabled catch-all whose action is
+   **Drop** silently discards every temp-mail message.
+6. Verify before relying on a real inbound message: run
    `npm run verify:tempmail` against the LIVE deployment
-   (`BASE_URL=https://os.374585.xyz INGEST_SECRET=<value from step 1> npm run verify:tempmail`).
-5. Send a real test email to any `@374585.xyz` address and confirm it
+   (`BASE_URL=https://samuelos.pages.dev INGEST_SECRET=<value from step 1> npm run verify:tempmail`).
+7. Send a real test email to any `@374585.xyz` address and confirm it
    appears in the Temp Mail dock app within a few seconds.
-6. Only after step 5 succeeds: decommission the standalone
+8. Only after step 7 succeeds: decommission the standalone
    `tempmail.374585.xyz` Pages project and its D1 database. This is
    Samuel's call, not an automated step -- do not do this as part of a
    build.
+
+## §14 — Phase 5b (My Email absorption): migration and cutover
+
+Additive only — eight new D1 objects, nothing existing touched.
+
+1. Apply `migrations/2026-09-03-mail.sql` against the LIVE `samuelos-db`.
+2. Create the R2 bucket: `wrangler r2 bucket create samuelos-mail`.
+3. Set new secrets: `MAIL_INGEST_SECRET` (fresh, distinct from Tempmail's
+   `INGEST_SECRET`), `PERSONAL_MAIL_DOMAIN=samuelevans.me`,
+   `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` (from Resend's webhook
+   settings, `whsec_...`).
+4. Insert the fixed address rows My Email's `addresses` table already has —
+   a one-time `wrangler d1 execute` insert per address.
+5. Repoint the existing `my-email-relay` Worker: `INGEST_URL` →
+   `https://os.374585.xyz/ingest/mail`, `INGEST_SECRET` → the new
+   `MAIL_INGEST_SECRET`. No code change to the relay itself.
+6. Point Resend's webhook at `https://os.374585.xyz/api/mail/webhooks/resend`.
+7. Verify with a self-signed test POST to `/ingest/mail` before relying on
+   a real inbound message.
+8. Only after that's confirmed and a real send round-trips: decommission
+   the standalone `mail.374585.xyz` deployment, its D1 database, and its
+   R2 bucket. Samuel's call, after live verification.

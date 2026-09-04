@@ -10,3 +10,7 @@ binding = "ASSETS"
 binding = "DB"
 database_name = "samuelos-db"
 database_id = "local"
+
+[[r2_buckets]]
+binding = "MAIL_STORE"
+bucket_name = "samuelos-mail"
