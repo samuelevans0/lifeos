@@ -1017,6 +1017,134 @@ function buildCalendarSection(fetchImpl) {
 }
 
 // ---------------------------------------------------------------------------
+// Mail (Phase 5b)
+// ---------------------------------------------------------------------------
+
+async function getMailSettings(fetchImpl) {
+  const res = await fetchImpl("/api/mail/settings");
+  if (!res.ok) throw new Error(`mail settings GET failed: ${res.status}`);
+  return res.json();
+}
+
+function buildMailFolderRow(folder, fetchImpl, refresh) {
+  const row = document.createElement("div");
+  row.className = "settings-row";
+
+  const info = document.createElement("div");
+  info.className = "settings-row-info";
+  const name = document.createElement("span");
+  name.className = "settings-row-name";
+  name.textContent = folder.name;
+  info.append(name);
+  row.append(info);
+
+  if (folder.isSystem) {
+    const badge = document.createElement("span");
+    badge.className = "settings-badge";
+    badge.textContent = "System";
+    info.append(badge);
+    return row;
+  }
+
+  const renameButton = document.createElement("button");
+  renameButton.type = "button";
+  renameButton.className = "settings-action";
+  renameButton.textContent = "Rename";
+  renameButton.addEventListener("click", async () => {
+    const next = window.prompt("Rename folder", folder.name);
+    if (!next || !next.trim()) return;
+    await fetchImpl(`/api/mail/folders/${folder.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: next.trim() }),
+    });
+    await refresh();
+  });
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "settings-danger";
+  deleteButton.textContent = "Delete";
+  deleteButton.addEventListener("click", async () => {
+    await fetchImpl(`/api/mail/folders/${folder.id}`, { method: "DELETE" });
+    await refresh();
+  });
+
+  row.append(renameButton, deleteButton);
+  return row;
+}
+
+function buildMailSection(fetchImpl) {
+  const wrap = section("Mail");
+
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "Push notifications for your regular inbox, separate from the morning debrief and Temp Mail.";
+  wrap.append(hint);
+
+  const toggleRow = document.createElement("label");
+  toggleRow.className = "settings-toggle-row";
+  const toggleInput = document.createElement("input");
+  toggleInput.type = "checkbox";
+  toggleInput.className = "settings-checkbox check";
+  const toggleText = document.createElement("span");
+  toggleText.textContent = "Notify me about new mail";
+  toggleRow.append(toggleInput, toggleText);
+
+  const status = statusLine("settings-hint");
+
+  toggleInput.addEventListener("change", async () => {
+    status.className = "settings-hint";
+    status.textContent = "Saving...";
+    try {
+      const res = await fetchImpl("/api/mail/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pushEnabled: toggleInput.checked }),
+      });
+      if (!res.ok) throw new Error("save failed");
+      status.className = "settings-success";
+      status.textContent = "Saved.";
+    } catch {
+      status.className = "settings-error";
+      status.textContent = "Could not save. Try again.";
+      toggleInput.checked = !toggleInput.checked;
+    }
+  });
+
+  const folderHeading = document.createElement("p");
+  folderHeading.className = "settings-subheading";
+  folderHeading.textContent = "Folders";
+  const folderList = document.createElement("div");
+  folderList.className = "settings-list";
+
+  async function refreshFolders() {
+    const res = await fetchImpl("/api/mail/folders");
+    const { folders } = await res.json();
+    folderList.textContent = "";
+    for (const folder of folders) folderList.append(buildMailFolderRow(folder, fetchImpl, refreshFolders));
+  }
+
+  wrap.append(toggleRow, status, folderHeading, folderList);
+
+  getMailSettings(fetchImpl)
+    .then((body) => { toggleInput.checked = !!body.pushEnabled; })
+    .catch(() => {
+      status.className = "settings-hint";
+      status.textContent = "Can't reach the server to check the current setting.";
+    });
+
+  refreshFolders().catch(() => {
+    const error = document.createElement("p");
+    error.className = "settings-error";
+    error.textContent = "Couldn't load folders.";
+    folderList.replaceChildren(error);
+  });
+
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
 // Temp Mail default expiry (Phase 5a)
 // ---------------------------------------------------------------------------
 
@@ -1157,6 +1285,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
       buildNotificationsSection(fetchImpl),
       buildCalendarSection(fetchImpl),
       buildTempmailSection(fetchImpl),
+      buildMailSection(fetchImpl),
       buildHabitsSection(store),
       buildBackupSection(store),
       buildSessionsSection(fetchImpl),
