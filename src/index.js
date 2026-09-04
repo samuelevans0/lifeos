@@ -34,6 +34,7 @@ import {
   handleGetMailSettings, handleSetMailSettings,
 } from "./api/mail.js";
 import { handleMailVapidKey, handleMailPushSubscribe, handleMailPushUnsubscribe } from "./api/mail-push.js";
+import { handleUploadAttachment, handleCompose, handleRetryMessage } from "./api/mail-compose.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -177,6 +178,9 @@ async function route(request, env, ctx) {
   if (path === "/api/mail/push/vapid-key" && method === "GET") return handleMailVapidKey(request, env);
   if (path === "/api/mail/push/subscribe" && method === "POST") return handleMailPushSubscribe(request, env);
   if (path === "/api/mail/push/subscribe" && method === "DELETE") return handleMailPushUnsubscribe(request, env);
+  if (path === "/api/mail/attachments" && method === "POST") return handleUploadAttachment(request, env);
+  if (path === "/api/mail/compose" && method === "POST") return handleCompose(request, env);
+  if (/^\/api\/mail\/messages\/[\w-]+\/retry$/.test(path) && method === "POST") return handleRetryMessage(request, env, url);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 
