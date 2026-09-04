@@ -27,6 +27,13 @@ import {
   handleInbox, handleGetMessage, handleDeleteMessage, handleMarkUnread,
   handleGetTempmailSettings, handleSetTempmailSettings,
 } from "./api/tempmail.js";
+import {
+  handleListFolders, handleCreateFolder, handleRenameFolder, handleDeleteFolder,
+  handleListThreads, handleGetThread, handlePatchThread, handleDeleteThread,
+  handleMessageBody, handleDownloadAttachment, handleSearchMail,
+  handleGetMailSettings, handleSetMailSettings,
+} from "./api/mail.js";
+import { handleMailVapidKey, handleMailPushSubscribe, handleMailPushUnsubscribe } from "./api/mail-push.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -150,6 +157,26 @@ async function route(request, env, ctx) {
   if (/^\/api\/tempmail\/messages\/[\w-]+\/unread$/.test(path) && method === "POST") return handleMarkUnread(request, env, url);
   if (path === "/api/tempmail/settings" && method === "GET") return handleGetTempmailSettings(request, env);
   if (path === "/api/tempmail/settings" && method === "POST") return handleSetTempmailSettings(request, env);
+
+  // Phase 5b. All session-gated by the block above -- deliberately absent
+  // from OPEN_PATHS, and tests/server/mail-api.test.js enumerates each route
+  // to pin that. Compose/send routes (Task 11) join this block later.
+  if (path === "/api/mail/folders" && method === "GET") return handleListFolders(request, env);
+  if (path === "/api/mail/folders" && method === "POST") return handleCreateFolder(request, env);
+  if (/^\/api\/mail\/folders\/[\w-]+$/.test(path) && method === "PATCH") return handleRenameFolder(request, env, url);
+  if (/^\/api\/mail\/folders\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteFolder(request, env, url);
+  if (path === "/api/mail/threads" && method === "GET") return handleListThreads(request, env, url);
+  if (/^\/api\/mail\/threads\/[\w-]+$/.test(path) && method === "GET") return handleGetThread(request, env, url);
+  if (/^\/api\/mail\/threads\/[\w-]+$/.test(path) && method === "PATCH") return handlePatchThread(request, env, url);
+  if (/^\/api\/mail\/threads\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteThread(request, env, url);
+  if (/^\/api\/mail\/messages\/[\w-]+\/body$/.test(path) && method === "GET") return handleMessageBody(request, env, url);
+  if (/^\/api\/mail\/attachments\/[\w-]+\/download$/.test(path) && method === "GET") return handleDownloadAttachment(request, env, url);
+  if (path === "/api/mail/search" && method === "GET") return handleSearchMail(request, env, url);
+  if (path === "/api/mail/settings" && method === "GET") return handleGetMailSettings(request, env);
+  if (path === "/api/mail/settings" && method === "POST") return handleSetMailSettings(request, env);
+  if (path === "/api/mail/push/vapid-key" && method === "GET") return handleMailVapidKey(request, env);
+  if (path === "/api/mail/push/subscribe" && method === "POST") return handleMailPushSubscribe(request, env);
+  if (path === "/api/mail/push/subscribe" && method === "DELETE") return handleMailPushUnsubscribe(request, env);
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 
