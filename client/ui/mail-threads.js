@@ -13,6 +13,25 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
+const MOBILE_MEDIA = "(max-width: 640px)";
+const AVATAR_TONE_COUNT = 5;
+
+function isMobileViewport() {
+  return typeof window !== "undefined" && window.matchMedia(MOBILE_MEDIA).matches;
+}
+
+function avatarTone(value) {
+  let hash = 0;
+  for (const char of String(value || "Unknown")) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+  return hash % AVATAR_TONE_COUNT;
+}
+
+function avatarLabel(sender, outbound) {
+  if (outbound) return "↗";
+  const first = String(sender || "Unknown").trim().match(/[\p{L}\p{N}]/u)?.[0];
+  return first ? first.toLocaleUpperCase() : "?";
+}
+
 // Shared by every row's Move button and the bulk toolbar's Move button --
 // only one can be open at a time, so it lives outside mountThreadList's
 // per-row closures rather than being rebuilt per row.
@@ -96,15 +115,47 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   el.append(toolbar, list);
 
   const selected = new Set();
+  const mobile = isMobileViewport();
+  let suppressClickUntil = 0;
+  let swipe = null;
 
   function paintToolbar() {
     bulkActions.hidden = selected.size === 0;
+    if (mobile) toolbar.classList.toggle("ml-list-toolbar-active", selected.size > 0);
     bulkCount.textContent = `${selected.size} selected`;
     selectAll.checked = selected.size > 0 && selected.size === list.querySelectorAll(".ml-thread-row").length;
     selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
+    if (mobile) {
+      for (const row of list.querySelectorAll(".ml-thread-row")) {
+        const isSelected = selected.has(row.dataset.id);
+        row.classList.toggle("ml-thread-row-selected", isSelected);
+        const avatar = row.querySelector(".ml-thread-avatar");
+        if (avatar) {
+          avatar.classList.toggle("ml-thread-avatar-selected", isSelected);
+          avatar.setAttribute("aria-pressed", String(isSelected));
+          avatar.textContent = isSelected ? "✓" : avatar.dataset.label;
+        }
+      }
+    }
   }
 
   function onClick(event) {
+    if (mobile && Date.now() < suppressClickUntil) {
+      event.preventDefault();
+      return;
+    }
+
+    const avatar = event.target.closest(".ml-thread-avatar");
+    if (mobile && avatar?.dataset.id) {
+      event.stopPropagation();
+      const id = avatar.dataset.id;
+      if (selected.has(id)) selected.delete(id); else selected.add(id);
+      const box = list.querySelector(`.ml-thread-check[data-id="${CSS.escape(id)}"]`);
+      if (box) box.checked = selected.has(id);
+      paintToolbar();
+      return;
+    }
+
     const openBtn = event.target.closest(".ml-thread-open");
     if (openBtn && openBtn.dataset.id) { onOpenThread(openBtn.dataset.id); return; }
 
@@ -177,6 +228,107 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     });
   });
 
+  function resetSwipe(row) {
+    if (!row) return;
+    row.style.removeProperty("--ml-swipe-x");
+    row.classList.remove("ml-thread-row-swiping-left", "ml-thread-row-swiping-right", "ml-thread-row-committing");
+  }
+
+  async function runSwipeAction(row, id, action) {
+    try {
+      if (action === "delete") {
+        await fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" });
+      } else {
+        await fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ folderId: "archive" }),
+        });
+      }
+      selected.delete(id);
+      await refresh();
+    } catch (err) {
+      console.error(`${action} swipe failed:`, err);
+      resetSwipe(row);
+    }
+  }
+
+  function onTouchStart(event) {
+    if (!mobile || event.touches.length !== 1) return;
+    if (event.target.closest(".ml-thread-avatar, .ml-thread-check, .ml-thread-hover-actions")) return;
+    const row = event.target.closest(".ml-thread-row");
+    if (!row) return;
+    const touch = event.touches[0];
+    swipe = {
+      row,
+      id: row.dataset.id,
+      touchId: touch.identifier,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      dx: 0,
+      dragging: false,
+      cancelled: false,
+    };
+  }
+
+  function onTouchMove(event) {
+    if (!swipe || swipe.cancelled) return;
+    const touch = [...event.touches].find((item) => item.identifier === swipe.touchId);
+    if (!touch) return;
+    const rawX = touch.clientX - swipe.startX;
+    const rawY = touch.clientY - swipe.startY;
+    if (!swipe.dragging) {
+      if (Math.max(Math.abs(rawX), Math.abs(rawY)) < 10) return;
+      if (Math.abs(rawY) >= Math.abs(rawX)) {
+        swipe.cancelled = true;
+        return;
+      }
+      swipe.dragging = true;
+    }
+
+    event.preventDefault();
+    const limit = Math.min(132, swipe.row.clientWidth * 0.42);
+    const overshoot = Math.max(0, Math.abs(rawX) - limit);
+    swipe.dx = Math.sign(rawX) * Math.min(limit + overshoot * 0.16, limit + 18);
+    swipe.row.style.setProperty("--ml-swipe-x", `${swipe.dx}px`);
+    swipe.row.classList.toggle("ml-thread-row-swiping-right", swipe.dx > 0);
+    swipe.row.classList.toggle("ml-thread-row-swiping-left", swipe.dx < 0);
+  }
+
+  function finishSwipe(event) {
+    if (!swipe) return;
+    const current = swipe;
+    swipe = null;
+    if (!current.dragging || current.cancelled) {
+      resetSwipe(current.row);
+      return;
+    }
+    if (event.cancelable) event.preventDefault();
+    suppressClickUntil = Date.now() + 450;
+    const threshold = Math.min(88, current.row.clientWidth * 0.26);
+    if (Math.abs(current.dx) < threshold) {
+      resetSwipe(current.row);
+      return;
+    }
+    const action = current.dx < 0 ? "delete" : "archive";
+    current.row.classList.add("ml-thread-row-committing");
+    current.row.style.setProperty("--ml-swipe-x", `${Math.sign(current.dx) * Math.min(132, current.row.clientWidth * 0.42)}px`);
+    runSwipeAction(current.row, current.id, action);
+  }
+
+  function cancelSwipe() {
+    if (!swipe) return;
+    resetSwipe(swipe.row);
+    swipe = null;
+  }
+
+  if (mobile) {
+    list.addEventListener("touchstart", onTouchStart, { passive: true });
+    list.addEventListener("touchmove", onTouchMove, { passive: false });
+    list.addEventListener("touchend", finishSwipe, { passive: false });
+    list.addEventListener("touchcancel", cancelSwipe, { passive: true });
+  }
+
   function renderRow(thread) {
     const row = document.createElement("div");
     row.className = thread.unreadCount > 0 ? "ml-thread-row ml-thread-row-unread" : "ml-thread-row";
@@ -230,7 +382,33 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     deleteBtn.dataset.id = thread.id;
     hover.append(unreadBtn, moveBtn, deleteBtn);
 
-    row.append(check, open, time, hover);
+    if (mobile) {
+      const reveal = document.createElement("div");
+      reveal.className = "ml-thread-swipe-reveal";
+      reveal.setAttribute("aria-hidden", "true");
+      const archiveReveal = document.createElement("span");
+      archiveReveal.className = "ml-thread-swipe-archive";
+      archiveReveal.textContent = "Archive";
+      const deleteReveal = document.createElement("span");
+      deleteReveal.className = "ml-thread-swipe-delete";
+      deleteReveal.textContent = "Delete";
+      reveal.append(archiveReveal, deleteReveal);
+
+      const content = document.createElement("div");
+      content.className = "ml-thread-row-content";
+      const avatar = document.createElement("button");
+      avatar.type = "button";
+      avatar.className = `ml-thread-avatar ml-thread-avatar-tone-${avatarTone(thread.sender)}`;
+      avatar.dataset.id = thread.id;
+      avatar.dataset.label = avatarLabel(thread.sender, folderId === "sent");
+      avatar.textContent = avatar.dataset.label;
+      avatar.setAttribute("aria-label", `Select ${thread.sender || "unknown sender"}`);
+      avatar.setAttribute("aria-pressed", "false");
+      content.append(check, avatar, open, time, hover);
+      row.append(reveal, content);
+    } else {
+      row.append(check, open, time, hover);
+    }
     return row;
   }
 
@@ -262,6 +440,12 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     destroy() {
       list.removeEventListener("click", onClick);
       list.removeEventListener("change", onCheckChange);
+      if (mobile) {
+        list.removeEventListener("touchstart", onTouchStart);
+        list.removeEventListener("touchmove", onTouchMove);
+        list.removeEventListener("touchend", finishSwipe);
+        list.removeEventListener("touchcancel", cancelSwipe);
+      }
       closeMoveMenu();
     },
   };
