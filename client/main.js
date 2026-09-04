@@ -17,6 +17,8 @@ import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountNotes } from "./ui/notes.js";
+import { mountMail } from "./ui/mail.js";
+import { prefetchMail } from "./ui/mail-folders.js";
 import { mountTempmail } from "./ui/tempmail.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
@@ -206,15 +208,16 @@ const CARDS = [
   calendarCard(),
 ];
 
-// Five slots per the Canva layout sketch: Notes, Calendar, Temp Mail, Timer,
-// Settings. Settings goes live this task (16); the other four stay disabled
-// placeholders until their own phase, per spec 3.1 ("the dock is built in
-// Phase 1 with only Settings live").
+// Five slots. "mail" replaces the never-built "timer" placeholder --
+// Phase 5b's scope decision: giving up the unbuilt Phase 6 reservation
+// rather than growing the dock past five tiles or merging Mail into Temp
+// Mail's tile. Whenever Phase 6 (the cubing timer) is eventually specced,
+// it inherits a full dock and needs its own placement decision then.
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
+  { id: "mail", label: "Mail", icon: "EM", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
-  { id: "timer", label: "Timer", icon: "TR", enabled: false, phase: 6 },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
 
@@ -470,6 +473,52 @@ function closeTempmail() {
   if (tempmailMount) tempmailMount.textContent = "";
 }
 
+// Mail's overlay, same lazily-created mount pattern as Temp Mail above.
+// mountMail is synchronous and DOM-only -- Mail's data is server-owned via
+// /api/mail/*, never IndexedDB -- so this follows the Settings/Calendar/
+// Temp Mail try/catch shape, not the Habits/Tasks/Notes .then().catch()
+// shape those cards use for their async getStore() chain.
+let mailMount = null;
+let mailUnmount = null;
+let mailOpen = false;
+
+function ensureMailMount() {
+  if (!mailMount) {
+    mailMount = document.createElement("div");
+    document.body.append(mailMount);
+  }
+  return mailMount;
+}
+
+function openMail() {
+  if (mailOpen) return;
+  mailOpen = true;
+  setOverlayOpen(true);
+  const mountEl = ensureMailMount();
+  try {
+    mailUnmount = mountMail(mountEl, { fetchImpl: fetch });
+  } catch (err) {
+    console.error("mail failed to mount:", err);
+    mailUnmount = null;
+    mountEl.textContent = "";
+    const message = document.createElement("p");
+    message.className = "settings-error";
+    message.textContent = "Couldn't load Mail. Reload to try again.";
+    mountEl.append(message);
+  }
+}
+
+function closeMail() {
+  if (!mailOpen) return;
+  mailOpen = false;
+  setOverlayOpen(false);
+  if (mailUnmount) {
+    mailUnmount();
+    mailUnmount = null;
+  }
+  if (mailMount) mailMount.textContent = "";
+}
+
 // The single source of truth for "is Settings open": the URL hash. Firing
 // on both a fresh load (shot.mjs navigates straight to "/#/settings", per
 // the task brief) and every later hashchange, so a direct link, the dock
@@ -482,30 +531,43 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeNotes(); closeTempmail(); openSettings();
+    closeCalendar(); closeNotes(); closeTempmail(); closeMail(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); closeNotes(); closeTempmail(); openCalendar();
+    closeSettings(); closeNotes(); closeTempmail(); closeMail(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
     return;
   }
   if (location.hash === "#/notes") {
-    closeSettings(); closeCalendar(); closeTempmail(); openNotes();
+    closeSettings(); closeCalendar(); closeTempmail(); closeMail(); openNotes();
     if (shellHandle) shellHandle.setActiveApp("notes");
     return;
   }
   if (location.hash === "#/tempmail") {
-    closeSettings(); closeCalendar(); closeNotes(); openTempmail();
+    closeSettings(); closeCalendar(); closeNotes(); closeMail(); openTempmail();
     if (shellHandle) shellHandle.setActiveApp("tempmail");
+    return;
+  }
+  if (location.hash === "#/mail") {
+    closeSettings(); closeCalendar(); closeNotes(); closeTempmail(); openMail();
+    if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   closeSettings();
   closeCalendar();
   closeNotes();
   closeTempmail();
+  closeMail();
   if (shellHandle) shellHandle.setActiveApp(null);
+}
+
+// Fired on pointer-down, before the tap has even finished. Only Mail has
+// anything to gain here so far: the other apps read from local storage,
+// which is already fast, while its folder list is a server round trip.
+function onIntent(id) {
+  if (id === "mail") void prefetchMail(fetch);
 }
 
 function onNavigate(id) {
@@ -513,6 +575,7 @@ function onNavigate(id) {
   if (id === "calendar") location.hash = "#/calendar";
   if (id === "notes") location.hash = "#/notes";
   if (id === "tempmail") location.hash = "#/tempmail";
+  if (id === "mail") location.hash = "#/mail";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's
@@ -540,6 +603,7 @@ function mountShell(offline = false) {
     cards: CARDS,
     dock: DOCK,
     onNavigate,
+    onIntent,
     offline,
     syncStatus: offline ? null : syncStatusLabel("syncing"),
   });
