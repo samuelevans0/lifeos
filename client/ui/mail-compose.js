@@ -1,4 +1,134 @@
-// Replaced in Task 17 with the real compose form.
-export function mountCompose() {
+// Compose/reply. Attachments upload immediately per file (POST
+// /api/mail/attachments) so a large file doesn't block typing the rest of
+// the message; the send itself references the already-uploaded R2 keys
+// (POST /api/mail/compose's `attachments` field).
+
+async function fetchJson(fetchImpl, path, init) {
+  const res = await fetchImpl(path, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
+  return body;
+}
+
+export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCancel }) {
+  el.textContent = "";
+  el.className = "ml-compose";
+
+  const form = document.createElement("form");
+  form.className = "ml-compose-form";
+
+  const fromSelect = document.createElement("select");
+  fromSelect.className = "ml-input";
+
+  const toInput = document.createElement("input");
+  toInput.type = "text";
+  toInput.className = "ml-input";
+  toInput.placeholder = "To (comma-separated)";
+  toInput.required = true;
+
+  const ccInput = document.createElement("input");
+  ccInput.type = "text";
+  ccInput.className = "ml-input";
+  ccInput.placeholder = "Cc (optional)";
+
+  const subjectInput = document.createElement("input");
+  subjectInput.type = "text";
+  subjectInput.className = "ml-input";
+  subjectInput.placeholder = "Subject";
+  subjectInput.value = prefill.subject ? `Re: ${prefill.subject.replace(/^Re:\s*/i, "")}` : "";
+
+  const textArea = document.createElement("textarea");
+  textArea.className = "ml-input ml-compose-body";
+  textArea.rows = 10;
+  textArea.required = true;
+
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.multiple = true;
+  fileInput.className = "ml-compose-files";
+
+  const fileList = document.createElement("div");
+  fileList.className = "ml-compose-file-list";
+  const uploaded = [];
+
+  fileInput.addEventListener("change", async () => {
+    for (const file of fileInput.files) {
+      const row = document.createElement("p");
+      row.className = "ml-note";
+      row.textContent = `Uploading ${file.name}…`;
+      fileList.append(row);
+      try {
+        const form2 = new FormData();
+        form2.append("file", file);
+        const res = await fetchImpl("/api/mail/attachments", { method: "POST", body: form2 });
+        const att = await res.json();
+        if (!res.ok) throw new Error(att.error || "upload failed");
+        uploaded.push(att);
+        row.textContent = `${file.name} (${att.size} bytes)`;
+      } catch (err) {
+        row.className = "ml-note ml-note-bad";
+        row.textContent = `${file.name}: ${err.message}`;
+      }
+    }
+    fileInput.value = "";
+  });
+
+  const error = document.createElement("p");
+  error.className = "ml-note ml-note-bad";
+
+  const actions = document.createElement("div");
+  actions.className = "ml-compose-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ml-btn";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", onCancel);
+  const send = document.createElement("button");
+  send.type = "submit";
+  send.className = "ml-btn ml-btn-primary";
+  send.textContent = "Send";
+  actions.append(cancel, send);
+
+  form.append(fromSelect, toInput, ccInput, subjectInput, textArea, fileInput, fileList, error, actions);
+  el.append(form);
+
+  fetchJson(fetchImpl, "/api/mail/addresses")
+    .then(({ addresses }) => {
+      for (const addr of addresses) {
+        const option = document.createElement("option");
+        option.value = addr.id;
+        option.textContent = addr.label ? `${addr.label} <${addr.localPart}>` : addr.localPart;
+        fromSelect.append(option);
+      }
+    })
+    .catch((err) => console.error("failed to load from addresses:", err));
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.textContent = "";
+    send.disabled = true;
+    try {
+      const payload = {
+        fromAddressId: fromSelect.value,
+        to: toInput.value.split(",").map((s) => s.trim()).filter(Boolean),
+        cc: ccInput.value.split(",").map((s) => s.trim()).filter(Boolean),
+        subject: subjectInput.value,
+        text: textArea.value,
+        attachments: uploaded.map((a) => ({ r2Key: a.r2Key, filename: a.filename, mime: a.mime, size: a.size })),
+      };
+      if (prefill.inReplyToThreadId) payload.inReplyToThreadId = prefill.inReplyToThreadId;
+      await fetchJson(fetchImpl, "/api/mail/compose", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      onSent();
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      send.disabled = false;
+    }
+  });
+
   return () => {};
 }

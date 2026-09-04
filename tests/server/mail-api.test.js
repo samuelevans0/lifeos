@@ -25,6 +25,7 @@ async function authed(path, init = {}) {
 it("every /api/mail/* route requires a session", async () => {
   const routes = [
     ["/api/mail/folders", "GET"], ["/api/mail/folders", "POST"],
+    ["/api/mail/addresses", "GET"],
     ["/api/mail/threads", "GET"], ["/api/mail/threads/x", "GET"],
     ["/api/mail/threads/x", "PATCH"], ["/api/mail/threads/x", "DELETE"],
     ["/api/mail/messages/x/body", "GET"], ["/api/mail/attachments/x/download", "GET"],

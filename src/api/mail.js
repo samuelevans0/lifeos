@@ -1,6 +1,6 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
-  listFolders, createFolder, renameFolder, deleteFolder,
+  listFolders, createFolder, renameFolder, deleteFolder, listAddresses,
   listThreads, getThread, markThreadRead, moveThread, deleteThread,
   getMessageBody, searchMail,
 } from "../db/mail.js";
@@ -11,6 +11,10 @@ const PAGE_SIZE = 50;
 
 export async function handleListFolders(request, env) {
   return json({ folders: await listFolders(env.DB) });
+}
+
+export async function handleListMailAddresses(request, env) {
+  return json({ addresses: await listAddresses(env.DB) });
 }
 
 export async function handleCreateFolder(request, env) {
