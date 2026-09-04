@@ -15,6 +15,7 @@ import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
 import { handleIngest } from "./tempmail/ingest.js";
 import { handleMailIngest } from "./mail/ingest.js";
+import { handleResendWebhook } from "./api/mail-webhooks.js";
 import {
   handleCalendarFeedGet,
   handleCalendarFeedPost,
@@ -84,6 +85,12 @@ async function route(request, env, ctx) {
   // reasoning as /api/tick and /ingest above.
   if (path === "/ingest/mail") {
     return handleMailIngest(request, env, ctx);
+  }
+
+  // Machine endpoint: own auth (Svix signature, src/lib/resend.js), no
+  // origin check, no session -- Resend's webhook POST carries neither.
+  if (path === "/api/mail/webhooks/resend") {
+    return handleResendWebhook(request, env);
   }
 
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
