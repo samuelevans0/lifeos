@@ -1192,10 +1192,15 @@ git commit -m "Phase 5b task 5: Resend send + webhook verification"
 
 ```js
 // tests/server/mail-ingest.test.js
+// Calls handleMailIngest directly rather than through SELF.fetch(BASE +
+// "/ingest/mail", ...): the route isn't wired into src/index.js until
+// Task 7, and this task's own suite must pass before that task exists.
+// Task 7's tests/server/mail-gates.test.js is what exercises the real
+// HTTP route once it's wired.
 import { it, expect, beforeEach, vi } from "vitest";
-import { SELF, env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { signIngestForTest } from "../../src/lib/mail-hmac.js";
-import { LIMITS } from "../../src/mail/ingest.js";
+import { handleMailIngest, LIMITS } from "../../src/mail/ingest.js";
 
 vi.mock("../../src/api/mail-push.js", () => ({ notifyNewMail: vi.fn().mockResolvedValue(undefined) }));
 
@@ -1219,7 +1224,7 @@ async function ingest(rawText, { to = "samuel@samuelevans.me", from = "sender@ex
   const raw = new TextEncoder().encode(rawText);
   const t = ts || Math.floor(Date.now() / 1000).toString();
   const sig = await signIngestForTest(secret || "test-mail-ingest-secret", t, raw);
-  return SELF.fetch(BASE + "/ingest/mail", {
+  return handleMailIngest(new Request(BASE + "/ingest/mail", {
     method: "POST",
     headers: {
       "content-type": "message/rfc822",
@@ -1229,7 +1234,7 @@ async function ingest(rawText, { to = "samuel@samuelevans.me", from = "sender@ex
       "x-mail-to": to,
     },
     body: raw,
-  });
+  }), env);
 }
 
 const SAMPLE =
