@@ -547,7 +547,7 @@ healthy and never runs.
    Samuel's call, not an automated step -- do not do this as part of a
    build.
 
-## §14 — Phase 5b (My Email absorption): migration and cutover
+## 16. Phase 5b migration (My Email) and cutover
 
 Additive only — eight new D1 objects, nothing existing touched.
 
