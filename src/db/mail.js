@@ -223,3 +223,40 @@ export async function getMessageBody(db, id) {
 export async function getMessageRow(db, id) {
   return db.prepare("SELECT * FROM mail_messages WHERE id = ?").bind(id).first();
 }
+
+// A user-typed query wrapped as a quoted prefix phrase -- turns FTS5 query
+// syntax (AND/OR/NOT/column filters/etc.) into inert literal text, so a
+// query containing e.g. `OR 1=1 --` searches for that text instead of being
+// interpreted as FTS5 syntax. Internal quotes are escaped by doubling, FTS5's
+// own within-string escape.
+function buildFtsQuery(q) {
+  const escaped = q.trim().replace(/"/g, '""');
+  return `"${escaped}"*`;
+}
+
+export async function searchMail(db, { q, cursor, pageSize = 50 }) {
+  const ftsQuery = buildFtsQuery(q);
+  const offset = cursor ? (parseInt(cursor, 10) || 0) : 0;
+  const { results } = await db.prepare(
+    `SELECT DISTINCT m.thread_id AS thread_id, t.last_message_at AS last_message_at
+     FROM mail_search s
+     JOIN mail_messages m ON m.id = s.message_id
+     JOIN mail_threads t ON t.id = m.thread_id
+     WHERE mail_search MATCH ?
+     ORDER BY t.last_message_at DESC
+     LIMIT ? OFFSET ?`
+  ).bind(ftsQuery, pageSize + 1, offset).all();
+  const page = results.slice(0, pageSize);
+  const nextCursor = results.length > pageSize ? String(offset + pageSize) : null;
+  const threads = [];
+  for (const row of page) {
+    const t = await db.prepare("SELECT * FROM mail_threads WHERE id = ?").bind(row.thread_id).first();
+    if (t) {
+      threads.push({
+        id: t.id, subject: t.subject, folderId: t.folder_id, lastMessageAt: t.last_message_at,
+        messageCount: t.message_count, unreadCount: t.unread_count,
+      });
+    }
+  }
+  return { threads, nextCursor };
+}
