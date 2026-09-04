@@ -2984,3 +2984,448 @@ body.dnd-active {
   .tm-panel:not(.tm-panel-message-open) .tm-address-pane,
   .tm-panel:not(.tm-panel-message-open) .tm-inbox-pane { display: block; }
 }
+
+/* --- Phase 5b: Mail -----------------------------------------------------
+
+   Mail shares Temp Mail's panel, controls, rows and message treatment. The
+   one structural difference is its persistent folder rail: it pairs with
+   whichever main pane is open, rather than being a screen of its own. */
+
+.ml-root { min-height: 0; }
+
+.ml-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--scrim);
+}
+
+.ml-panel {
+  width: min(64rem, 94vw);
+  height: min(46rem, 88dvh);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.ml-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1rem 1.25rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.ml-title {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.ml-head .ml-btn-primary { margin-left: auto; }
+
+/* Class display values otherwise override the browser's built-in hidden
+   rule, leaving a supposedly closed pane on top of the open one. */
+.ml-overlay [hidden] { display: none; }
+
+.ml-body {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  min-height: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.ml-panel-thread-open .ml-list-pane,
+.ml-panel-compose-open .ml-list-pane { display: none; }
+
+/* --- Shared controls ---------------------------------------------------- */
+
+.ml-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.ml-btn:hover { border-color: var(--accent); color: var(--ink); }
+.ml-btn:active { background: var(--line); }
+.ml-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ml-btn[disabled] { opacity: 0.55; cursor: default; }
+
+.ml-btn-quiet,
+.ml-btn-back { background: var(--bg); }
+
+.ml-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 500;
+}
+.ml-btn-primary:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+
+.ml-btn-danger:hover { border-color: var(--bad); color: var(--bad); }
+.ml-btn-armed,
+.ml-btn-armed:hover {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--bg);
+}
+
+.ml-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+.ml-input:focus { outline: none; border-color: var(--accent); }
+
+.ml-note {
+  margin: 0;
+  padding: 1.1rem 0.25rem;
+  color: var(--dim);
+  font-size: 0.85rem;
+}
+.ml-note-bad { color: var(--bad); }
+.ml-note-bad:empty { display: none; }
+
+/* --- Folder sidebar ----------------------------------------------------- */
+
+.ml-sidebar {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.75rem;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.ml-search-form { display: grid; }
+
+.ml-folder-list {
+  display: grid;
+  align-content: start;
+  gap: 0.15rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ml-folder-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+}
+.ml-folder-add .ml-btn { min-width: 2.25rem; padding-inline: 0.5rem; }
+
+.ml-folder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.55rem 0.6rem;
+  background: none;
+  border: 1px solid var(--panel);
+  border-radius: 0.35rem;
+  color: var(--dim);
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.ml-folder-row:hover { background: var(--bg); color: var(--ink); }
+.ml-folder-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ml-folder-row-active {
+  background: var(--bg);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.ml-folder-badge {
+  min-width: 1.25rem;
+  padding: 0.05rem 0.3rem;
+  background: var(--accent);
+  border-radius: 0.7rem;
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* --- Thread list -------------------------------------------------------- */
+
+.ml-list-pane,
+.ml-thread-list {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ml-thread-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0.4rem;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ml-thread-row:hover { background: var(--panel); }
+.ml-thread-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.ml-thread-subject {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dim);
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-thread-row-unread .ml-thread-subject { color: var(--ink); font-weight: 600; }
+
+.ml-thread-time {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* --- Thread view -------------------------------------------------------- */
+
+.ml-thread-view {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.ml-thread-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem clamp(1rem, 2vw, 1.75rem);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.ml-thread-view-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+
+.ml-thread-subject-head {
+  margin: 0;
+  padding: 1rem clamp(1rem, 2vw, 1.75rem);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--sans);
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.ml-thread-messages {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 clamp(0.5rem, 1.5vw, 1rem);
+}
+
+.ml-message {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.ml-message:last-child { border-bottom: none; }
+
+.ml-message-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 0.75rem;
+  color: var(--ink);
+}
+.ml-message:not(.ml-message-open) .ml-message-head { cursor: pointer; }
+.ml-message:not(.ml-message-open) .ml-message-head:hover { background: var(--panel); }
+.ml-message-open {
+  margin: 0.6rem 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.ml-message-open .ml-message-head { border-bottom: 1px solid var(--line); }
+
+.ml-message-from {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-message-time {
+  flex: none;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ml-message-body { padding: clamp(1rem, 2vw, 1.25rem); }
+
+.ml-message-iframe {
+  display: block;
+  width: 100%;
+  min-height: 22rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.ml-message-load-images { margin-top: 0.6rem; }
+
+.ml-message-plain {
+  margin: 0;
+  padding: 1rem 1.1rem;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.ml-message-attachments:not(:empty) {
+  margin: 0 1rem 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.ml-message-attachment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+.ml-message-attachment:hover { color: var(--accent); }
+.ml-message-attachment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ml-message-attachment-detail {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+}
+
+/* --- Compose ------------------------------------------------------------ */
+
+.ml-compose {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 2vw, 1.75rem);
+  background: var(--bg);
+}
+
+.ml-compose-form {
+  display: grid;
+  gap: 0.65rem;
+  max-width: 42rem;
+  margin: 0 auto;
+}
+.ml-compose-form .ml-input { box-sizing: border-box; }
+
+.ml-compose-body {
+  min-height: 14rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.ml-compose-files {
+  width: 100%;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+.ml-compose-file-list { min-height: 0; }
+.ml-compose-file-list .ml-note { padding-block: 0.25rem; }
+
+.ml-compose-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+/* --- Mobile ------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .ml-overlay { padding: 0.4rem; }
+  .ml-panel { width: 100%; height: 96dvh; }
+  .ml-head { padding: 0.9rem 1rem; }
+  .ml-title { font-size: 1.25rem; }
+  .ml-body { grid-template-columns: 9.25rem minmax(0, 1fr); }
+  .ml-sidebar { padding: 0.55rem; }
+  .ml-folder-row { padding: 0.55rem 0.45rem; }
+  .ml-folder-add { grid-template-columns: 1fr; }
+  .ml-folder-add .ml-btn { width: 100%; }
+  .ml-thread-row { padding: 0.85rem 0.6rem; }
+  .ml-thread-view-head { padding: 0.85rem 1rem; }
+  .ml-thread-subject-head { padding: 0.9rem 1rem; font-size: 1.15rem; }
+  .ml-thread-messages { padding-inline: 0.5rem; }
+  .ml-message-head { padding: 0.8rem 0.65rem; gap: 0.5rem; }
+  .ml-message-body { padding: 0.85rem; }
+  .ml-message-attachments:not(:empty) { margin-inline: 0.85rem; }
+  .ml-compose { padding: 1rem; }
+  .ml-panel-thread-open .ml-sidebar,
+  .ml-panel-compose-open .ml-sidebar { display: none; }
+  .ml-panel-thread-open .ml-body,
+  .ml-panel-compose-open .ml-body { grid-template-columns: minmax(0, 1fr); }
+}
