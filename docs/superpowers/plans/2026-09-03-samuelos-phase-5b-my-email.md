@@ -2373,7 +2373,7 @@ it("replying threads onto the original and carries In-Reply-To/References", asyn
     m.resolveThread(env.DB, { messageIdHdr: "<orig@test>", inReplyToHdr: null, referencesHdr: null, subject: "Order", now: 1 })
   );
   await import("../../src/db/mail.js").then((m) => m.insertInboundMessage(env.DB, {
-    id: "min", threadId, addressId: "a1", fromAddr: "them@test", fromName: null, toAddrs: "samuel@x",
+    id: "min", threadId, addressId: "a1", fromAddr: "them@test.example", fromName: null, toAddrs: "samuel@x",
     subject: "Order", textBody: "t", htmlBody: null, snippet: "t", messageIdHdr: "<orig@test>",
     inReplyToHdr: null, referencesHdr: null, hasAttachments: false, r2RawKey: null, sizeBytes: 1, createdAt: 1,
   }));
@@ -2381,7 +2381,7 @@ it("replying threads onto the original and carries In-Reply-To/References", asyn
   sendEmail.mockResolvedValue({ id: "rs_2" });
   const res = await authed("/api/mail/compose", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fromAddressId: "a1", to: ["them@test"], subject: "Re: Order", text: "Reply", inReplyToThreadId: threadId }),
+    body: JSON.stringify({ fromAddressId: "a1", to: ["them@test.example"], subject: "Re: Order", text: "Reply", inReplyToThreadId: threadId }),
   });
   expect(res.status).toBe(200);
   const call = sendEmail.mock.calls[0][1];
@@ -2456,7 +2456,6 @@ import {
   getAddressById, getThread, resolveThread, insertOutboundMessage, updateOutboundStatus,
   getMessageRow, listAttachments, attachAttachment,
 } from "../db/mail.js";
-import { sendEmail, ResendError } from "../lib/resend.js";
 import { isEmail } from "../lib/validate.js";
 
 const RECIPIENTS_MAX = 20;
@@ -2479,6 +2478,12 @@ function bytesToB64(bytes) {
 // A perpetually 'sending' row is the safer failure mode; see
 // src/db/mail.js's updateOutboundStatus for the same note.
 async function dispatch(env, id) {
+  // Dynamic import, not a static one: this resolves fresh at call time
+  // against vitest's mock registry (@cloudflare/vitest-pool-workers' server
+  // pool doesn't reliably intercept a static top-level import with vi.mock
+  // -- see [[vi.mock on a static import doesn't intercept in the Workers
+  // test pool]]).
+  const { sendEmail, ResendError } = await import("../lib/resend.js");
   const row = await getMessageRow(env.DB, id);
   if (!row) return { ok: false, error: "message not found" };
   const headers = {};
