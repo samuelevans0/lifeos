@@ -82,7 +82,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
       fetchImpl, threadId,
       onBack: closeThread,
       onDeleted: closeThread,
-      onReply: (thread) => openCompose({ inReplyToThreadId: thread.id, subject: thread.subject }),
+      onReply: (thread, to) => openCompose({ inReplyToThreadId: thread.id, subject: thread.subject, to }),
     });
   }
 

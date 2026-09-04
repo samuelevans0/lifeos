@@ -133,6 +133,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
   el.append(header, subjectEl, list);
 
   let thread = null;
+  let replyTo = [];
 
   fetchJson(fetchImpl, `/api/mail/threads/${threadId}`)
     .then((data) => {
@@ -144,6 +145,15 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
         const expanded = i === data.messages.length - 1 || m.readAt == null;
         list.append(renderMessage(m, expanded));
       });
+      // Reply targets whoever the other party is: the sender of their last
+      // message to us, or -- if we sent last and they haven't replied yet --
+      // the same recipients we already sent to.
+      const last = data.messages[data.messages.length - 1];
+      if (last) {
+        replyTo = last.direction === "in"
+          ? [last.fromAddr].filter(Boolean)
+          : JSON.parse(last.toAddrs || "[]");
+      }
     })
     .catch((err) => {
       console.error("thread view failed to load:", err);
@@ -154,7 +164,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
       list.append(error);
     });
 
-  reply.addEventListener("click", () => { if (thread) onReply(thread); });
+  reply.addEventListener("click", () => { if (thread) onReply(thread, replyTo); });
 
   archive.addEventListener("click", async () => {
     try {

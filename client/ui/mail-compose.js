@@ -25,6 +25,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   toInput.className = "ml-input";
   toInput.placeholder = "To (comma-separated)";
   toInput.required = true;
+  toInput.value = Array.isArray(prefill.to) ? prefill.to.join(", ") : "";
 
   const ccInput = document.createElement("input");
   ccInput.type = "text";
