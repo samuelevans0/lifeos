@@ -1,0 +1,135 @@
+// tests/server/mail-api.test.js
+import { it, expect, beforeEach } from "vitest";
+import { SELF, env } from "cloudflare:test";
+import { getAuthCookie } from "./test-helpers.js";
+
+const BASE = "https://os.test";
+
+beforeEach(async () => {
+  await env.DB.prepare("DELETE FROM mail_attachments").run();
+  await env.DB.prepare("DELETE FROM mail_messages").run();
+  await env.DB.prepare("DELETE FROM mail_search").run();
+  await env.DB.prepare("DELETE FROM mail_threads").run();
+  await env.DB.prepare("DELETE FROM mail_folders").run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,1,1)"),
+  ]);
+});
+
+async function authed(path, init = {}) {
+  const cookie = await getAuthCookie(SELF, BASE);
+  return SELF.fetch(BASE + path, { ...init, headers: { ...init.headers, cookie, origin: BASE } });
+}
+
+it("every /api/mail/* route requires a session", async () => {
+  const routes = [
+    ["/api/mail/folders", "GET"], ["/api/mail/folders", "POST"],
+    ["/api/mail/threads", "GET"], ["/api/mail/threads/x", "GET"],
+    ["/api/mail/threads/x", "PATCH"], ["/api/mail/threads/x", "DELETE"],
+    ["/api/mail/messages/x/body", "GET"], ["/api/mail/attachments/x/download", "GET"],
+    ["/api/mail/search", "GET"], ["/api/mail/settings", "GET"], ["/api/mail/settings", "POST"],
+    ["/api/mail/push/vapid-key", "GET"], ["/api/mail/push/subscribe", "POST"],
+  ];
+  for (const [path, method] of routes) {
+    const res = await SELF.fetch(BASE + path, { method, headers: { origin: BASE } });
+    expect(res.status, `${method} ${path}`).toBe(401);
+  }
+});
+
+it("creates, renames, and deletes a folder; rejects touching a system one", async () => {
+  const created = await authed("/api/mail/folders", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Receipts" }),
+  });
+  const { id } = await created.json();
+  const renamed = await authed(`/api/mail/folders/${id}`, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Bills" }),
+  });
+  expect(renamed.status).toBe(200);
+  const rejected = await authed("/api/mail/folders/inbox", {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Nope" }),
+  });
+  expect(rejected.status).toBe(400);
+  const deleted = await authed(`/api/mail/folders/${id}`, { method: "DELETE" });
+  expect(deleted.status).toBe(200);
+});
+
+it("gets a thread, marking it read, and serves the message body with a permissive scoped CSP", async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','s','inbox','k1',1,1,1,1)"),
+    env.DB.prepare(
+      "INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, html_body, created_at) VALUES ('m1','t1','in','s','t','<p>hi <img data-mail-src=\"https://x.test/a.png\"></p>',1)"
+    ),
+  ]);
+  const got = await authed("/api/mail/threads/t1");
+  const body = await got.json();
+  expect(body.messages[0].hasHtml).toBe(true);
+  expect(body.messages[0].textBody).toBe("t"); // JSON never carries raw htmlBody
+
+  const thread = await env.DB.prepare("SELECT unread_count FROM mail_threads WHERE id = 't1'").first();
+  expect(thread.unread_count).toBe(0);
+
+  const bodyRes = await authed("/api/mail/messages/m1/body");
+  expect(bodyRes.headers.get("content-security-policy")).toContain("script-src 'none'");
+  const html = await bodyRes.text();
+  expect(html).toContain("data-mail-src");
+  expect(html).not.toContain(' src="https://x.test/a.png"');
+
+  const withImages = await authed("/api/mail/messages/m1/body?images=1");
+  const htmlWithImages = await withImages.text();
+  expect(htmlWithImages).toContain('src="https://x.test/a.png"');
+});
+
+it("moves and deletes a thread, cleaning up R2", async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','s','inbox','k1',1,1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, r2_raw_key, created_at) VALUES ('m1','t1','in','s','t','raw/m1.eml',1)"),
+  ]);
+  await env.MAIL_STORE.put("raw/m1.eml", new Uint8Array([1]));
+
+  const moved = await authed("/api/mail/threads/t1", {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ folderId: "archive" }),
+  });
+  expect(moved.status).toBe(200);
+  let thread = await env.DB.prepare("SELECT folder_id FROM mail_threads WHERE id = 't1'").first();
+  expect(thread.folder_id).toBe("archive");
+
+  const deleted = await authed("/api/mail/threads/t1", { method: "DELETE" });
+  expect(deleted.status).toBe(200);
+  thread = await env.DB.prepare("SELECT id FROM mail_threads WHERE id = 't1'").first();
+  expect(thread).toBeNull();
+  expect(await env.MAIL_STORE.get("raw/m1.eml")).toBeNull();
+});
+
+it("downloads an attachment with its real filename and mime type", async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','s','inbox','k1',1,1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, created_at) VALUES ('m1','t1','in','s','t',1)"),
+    env.DB.prepare("INSERT INTO mail_attachments (id, message_id, filename, mime, size, r2_key, created_at) VALUES ('att1','m1','notes.pdf','application/pdf',3,'att/att1/notes.pdf',1)"),
+  ]);
+  await env.MAIL_STORE.put("att/att1/notes.pdf", new Uint8Array([1, 2, 3]));
+  const res = await authed("/api/mail/attachments/att1/download");
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("application/pdf");
+  expect(res.headers.get("content-disposition")).toContain("notes.pdf");
+});
+
+it("searches and returns thread-grouped results", async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','Findable subject','inbox','k1',1,1,0,1)"),
+    env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, created_at) VALUES ('m1','t1','in','Findable subject','body text',1)"),
+    env.DB.prepare("INSERT INTO mail_search (message_id, subject, from_addr, from_name, text_body) VALUES ('m1','Findable subject',NULL,NULL,'body text')"),
+  ]);
+  const res = await authed("/api/mail/search?q=Findable");
+  const body = await res.json();
+  expect(body.threads.map((t) => t.id)).toEqual(["t1"]);
+});
+
+it("gets and sets mail push settings", async () => {
+  const got = await authed("/api/mail/settings");
+  expect(await got.json()).toEqual({ pushEnabled: true });
+  const set = await authed("/api/mail/settings", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pushEnabled: false }),
+  });
+  expect(await set.json()).toEqual({ pushEnabled: false });
+});

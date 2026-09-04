@@ -1,0 +1,125 @@
+import { json, readJson, HttpError } from "../lib/http.js";
+import {
+  listFolders, createFolder, renameFolder, deleteFolder,
+  listThreads, getThread, markThreadRead, moveThread, deleteThread,
+  getMessageBody, searchMail,
+} from "../db/mail.js";
+import { isMailPushEnabled, setMailPushEnabled } from "../db/mail-push.js";
+import { revealImages } from "../lib/reveal-images.js";
+
+const PAGE_SIZE = 50;
+
+export async function handleListFolders(request, env) {
+  return json({ folders: await listFolders(env.DB) });
+}
+
+export async function handleCreateFolder(request, env) {
+  const body = await readJson(request);
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
+  if (!name) return json({ error: "name is required" }, 400);
+  const id = crypto.randomUUID();
+  await createFolder(env.DB, { id, name, sortOrder: 100, createdAt: Math.floor(Date.now() / 1000) });
+  return json({ id, name });
+}
+
+export async function handleRenameFolder(request, env, url) {
+  const id = url.pathname.split("/").pop();
+  const body = await readJson(request);
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
+  if (!name) return json({ error: "name is required" }, 400);
+  try { await renameFolder(env.DB, id, name); }
+  catch (err) { return json({ error: err.message }, 400); }
+  return json({ ok: true });
+}
+
+export async function handleDeleteFolder(request, env, url) {
+  const id = url.pathname.split("/").pop();
+  try { await deleteFolder(env.DB, id); }
+  catch (err) { return json({ error: err.message }, 400); }
+  return json({ ok: true });
+}
+
+export async function handleListThreads(request, env, url) {
+  const folderId = url.searchParams.get("folder_id");
+  const cursor = url.searchParams.get("cursor");
+  const page = await listThreads(env.DB, { folderId, cursor, pageSize: PAGE_SIZE });
+  return json({ threads: page.threads, next_cursor: page.nextCursor });
+}
+
+export async function handleGetThread(request, env, url) {
+  const id = url.pathname.split("/").pop();
+  const row = await getThread(env.DB, id);
+  if (!row) throw new HttpError(404, "not found");
+  await markThreadRead(env.DB, id, Math.floor(Date.now() / 1000));
+  const fresh = await getThread(env.DB, id);
+  return json(fresh);
+}
+
+export async function handlePatchThread(request, env, url) {
+  const id = url.pathname.split("/").pop();
+  const body = await readJson(request);
+  if (body.folderId) await moveThread(env.DB, id, body.folderId);
+  return json({ ok: true });
+}
+
+export async function handleDeleteThread(request, env, url) {
+  const id = url.pathname.split("/").pop();
+  const r2Keys = await deleteThread(env.DB, id);
+  for (const key of r2Keys) await env.MAIL_STORE.delete(key).catch(() => {});
+  return json({ ok: true });
+}
+
+// Served with its OWN Content-Security-Policy header, distinct from the app
+// shell's -- this is what lets the thread view point its sandboxed iframe's
+// `src` here instead of assigning `srcdoc`, so THIS response's CSP governs
+// rendering instead of public/index.html's meta tag. See the design doc Â§7.4
+// and [[A srcdoc iframe inherits the page CSP, so sanitised email HTML
+// renders unstyled]].
+export async function handleMessageBody(request, env, url) {
+  const segments = url.pathname.split("/"); // /api/mail/messages/:id/body
+  const id = segments[segments.length - 2];
+  const row = await getMessageBody(env.DB, id);
+  if (!row || !row.htmlBody) return new Response("", { status: 404 });
+  const showImages = url.searchParams.get("images") === "1";
+  const html = showImages ? revealImages(row.htmlBody) : row.htmlBody;
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src * data:; script-src 'none';",
+    },
+  });
+}
+
+export async function handleDownloadAttachment(request, env, url) {
+  const segments = url.pathname.split("/"); // /api/mail/attachments/:id/download
+  const id = segments[segments.length - 2];
+  const row = await env.DB.prepare("SELECT * FROM mail_attachments WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "not found");
+  const obj = await env.MAIL_STORE.get(row.r2_key);
+  if (!obj) throw new HttpError(404, "not found");
+  return new Response(obj.body, {
+    headers: {
+      "content-type": row.mime,
+      "content-disposition": `attachment; filename="${row.filename.replace(/"/g, "")}"`,
+      "content-length": String(row.size),
+    },
+  });
+}
+
+export async function handleSearchMail(request, env, url) {
+  const q = url.searchParams.get("q") || "";
+  const cursor = url.searchParams.get("cursor");
+  if (!q.trim()) return json({ threads: [], next_cursor: null });
+  const page = await searchMail(env.DB, { q, cursor, pageSize: PAGE_SIZE });
+  return json({ threads: page.threads, next_cursor: page.nextCursor });
+}
+
+export async function handleGetMailSettings(request, env) {
+  return json({ pushEnabled: await isMailPushEnabled(env.DB) });
+}
+
+export async function handleSetMailSettings(request, env) {
+  const body = await readJson(request);
+  await setMailPushEnabled(env.DB, !!body.pushEnabled);
+  return json({ pushEnabled: !!body.pushEnabled });
+}
