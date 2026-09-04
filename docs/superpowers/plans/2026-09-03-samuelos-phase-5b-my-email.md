@@ -2068,17 +2068,25 @@ This test imports a shared helper, `./test-helpers.js`, that does not exist in t
 ```js
 // tests/server/test-helpers.js
 // A shared session-cookie helper for server route tests that need
-// requireSession to pass. Claims the vault with a throwaway password on
+// requireSession to pass. Claims the vault with a throwaway auth token on
 // first call (idempotent per test run -- POST /api/setup 409s harmlessly
 // on a second call within the same worker instance) and logs in.
+//
+// NOTE: /api/setup and /api/login take {authToken, kdfSalt, kdfIterations}
+// and {authToken} respectively -- NOT {password}. This app derives an
+// auth token client-side via PBKDF2 before it ever reaches the server (see
+// the project note on why the slow hash stays client-side); the server
+// never sees a raw password at all. This plan's earlier draft assumed
+// {password} without checking the real src/api/setup.js/auth.js -- caught
+// when Task 10's actual test run hit a 400.
 export async function getAuthCookie(SELF, base) {
   await SELF.fetch(base + "/api/setup", {
     method: "POST", headers: { "content-type": "application/json", origin: base },
-    body: JSON.stringify({ password: "test-password-123456" }),
+    body: JSON.stringify({ authToken: "test-auth-token-123456", kdfSalt: "test-kdf-salt", kdfIterations: 600000 }),
   }).catch(() => {});
   const res = await SELF.fetch(base + "/api/login", {
     method: "POST", headers: { "content-type": "application/json", origin: base },
-    body: JSON.stringify({ password: "test-password-123456" }),
+    body: JSON.stringify({ authToken: "test-auth-token-123456" }),
   });
   const setCookie = res.headers.get("set-cookie") || "";
   return setCookie.split(";")[0];
