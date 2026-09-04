@@ -14,6 +14,7 @@ import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/setti
 import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
 import { handleIngest } from "./tempmail/ingest.js";
+import { handleMailIngest } from "./mail/ingest.js";
 import {
   handleCalendarFeedGet,
   handleCalendarFeedPost,
@@ -74,6 +75,15 @@ async function route(request, env, ctx) {
   // reason /api/tick is (tests/server/gates.test.js pins both).
   if (path === "/ingest") {
     return handleIngest(request, env);
+  }
+
+  // Machine endpoint: own auth (HMAC, src/lib/mail-hmac.js), no origin
+  // check, no session. A SECOND, DISTINCT path from Tempmail's /ingest --
+  // deliberately not shared, so a compromised relay credential for one
+  // cannot forge mail into the other's tables. Matched EXACTLY, same
+  // reasoning as /api/tick and /ingest above.
+  if (path === "/ingest/mail") {
+    return handleMailIngest(request, env, ctx);
   }
 
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
