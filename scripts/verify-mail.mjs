@@ -74,17 +74,31 @@ async function main() {
   check("the fixture thread appears in the Inbox folder", rowCount >= 1);
 
   await page.click(".ml-thread-row");
-  await page.waitForSelector(".ml-thread-subject-head", { timeout: 5000 });
+  // .ml-thread-subject-head exists in the DOM immediately (mountThreadView
+  // creates it empty, before its fetch resolves) -- waitForSelector alone
+  // would race the async populate. Wait for the actual text instead.
+  await page.waitForFunction(
+    (want) => (document.querySelector(".ml-thread-subject-head")?.textContent || "").includes(want),
+    { timeout: 5000 },
+    subject,
+  );
   const shownSubject = await page.$eval(".ml-thread-subject-head", (el) => el.textContent);
   check("the thread view shows the fixture subject", shownSubject.includes(subject));
 
   // The srcdoc-CSP fix (Task 12/§7.4): confirm the message iframe is
   // src-based (not srcdoc) and that its OWN document actually applied the
   // inline color style -- the exact thing the original bug silently dropped.
+  // The iframe element (like the subject header above) only exists after the
+  // thread's fetch resolves, so waitForSelector here is not itself racy --
+  // but the iframe's OWN cross-origin navigation can still be in flight the
+  // instant it appears, so wait for its frame to actually finish loading
+  // before reading anything out of it.
   await page.waitForSelector(".ml-message-iframe", { timeout: 5000 });
   const iframeSrc = await page.$eval(".ml-message-iframe", (el) => el.getAttribute("src"));
   check("the message body renders via src, not srcdoc", !!iframeSrc && iframeSrc.includes("/body"));
-  const frame = page.frames().find((f) => f.url().includes("/body"));
+  const iframeHandle = await page.$(".ml-message-iframe");
+  const frame = await iframeHandle.contentFrame();
+  await frame.waitForSelector("p", { timeout: 5000 }).catch(() => {});
   const styledColor = frame
     ? await frame.evaluate(() => {
         const p = document.querySelector("p");
