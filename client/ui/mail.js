@@ -61,6 +61,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.textContent = "";
     if (threadUnmount) { threadUnmount(); threadUnmount = null; }
     panel.classList.remove("ml-panel-thread-open");
+    if (composeEl.hidden) listEl.hidden = false;
   }
 
   function clearCompose() {
@@ -68,11 +69,13 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     composeEl.textContent = "";
     if (composeUnmount) { composeUnmount(); composeUnmount = null; }
     panel.classList.remove("ml-panel-compose-open");
+    if (threadEl.hidden) listEl.hidden = false;
   }
 
   function openThread(threadId) {
     clearCompose();
     panel.classList.add("ml-panel-thread-open");
+    listEl.hidden = true;
     threadEl.hidden = false;
     threadEl.textContent = "";
     threadUnmount = mountThreadView(threadEl, {
@@ -91,6 +94,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   function openCompose(prefill = {}) {
     clearThread();
     panel.classList.add("ml-panel-compose-open");
+    listEl.hidden = true;
     composeEl.hidden = false;
     composeEl.textContent = "";
     composeUnmount = mountCompose(composeEl, { fetchImpl, prefill, onSent: closeCompose, onCancel: closeCompose });
@@ -102,6 +106,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function selectFolder(folderId) {
+    clearThread();
+    clearCompose();
     if (listHandle) listHandle.destroy();
     listEl.textContent = "";
     listHandle = mountThreadList(listEl, { fetchImpl, folderId, onOpenThread: openThread });
