@@ -64,16 +64,30 @@ async function main() {
   const subject = `verify-mail fixture ${Date.now()}`;
   await ingestFixture(subject);
 
-  const browser = await puppeteer.launch({ headless: "new" });
+  const browser = await puppeteer.launch({
+    headless: true,
+    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--disable-crash-reporter"],
+  });
   const page = await browser.newPage();
   await page.setCookie({ name: "sos_session", value: cookie, url: BASE });
-  await page.goto(`${BASE}/#/mail`, { waitUntil: "networkidle0" });
+  // Mail keeps background refreshes running while it is open, so the network
+  // never becomes fully idle. The row wait below proves the screen instead.
+  await page.goto(`${BASE}/#/mail`, { waitUntil: "domcontentloaded" });
 
   await page.waitForSelector(".ml-thread-row", { timeout: 5000 });
   const rowCount = await page.$$eval(".ml-thread-row", (els) => els.length);
   check("the fixture thread appears in the Inbox folder", rowCount >= 1);
 
-  await page.click(".ml-thread-row");
+  const row = await page.$(".ml-thread-row");
+  await row.hover();
+  const hoverActions = await row.$$eval(".ml-thread-hover-actions .ml-icon-btn", (buttons) => buttons.map((button) => ({
+    width: button.getBoundingClientRect().width,
+    height: button.getBoundingClientRect().height,
+    clickable: getComputedStyle(button.parentElement).pointerEvents !== "none",
+  })));
+  check("hover actions are visible, clickable, and large enough to hit", hoverActions.length === 3 && hoverActions.every((button) => button.clickable && button.width >= 36 && button.height >= 36));
+
+  await page.click(".ml-thread-open");
   // .ml-thread-subject-head exists in the DOM immediately (mountThreadView
   // creates it empty, before its fetch resolves) -- waitForSelector alone
   // would race the async populate. Wait for the actual text instead.

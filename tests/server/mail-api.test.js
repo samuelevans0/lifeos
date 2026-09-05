@@ -15,6 +15,7 @@ beforeEach(async () => {
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)"),
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('archive','Archive',1,2,1)"),
+    env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('trash','Trash',1,3,1)"),
   ]);
 });
 
@@ -98,7 +99,7 @@ it("marks a thread unread again, without needing to reopen it", async () => {
   expect(msgs.results.every((m) => m.read_at === null)).toBe(true);
 });
 
-it("moves and deletes a thread, cleaning up R2", async () => {
+it("moves a deleted thread to Trash without deleting its files", async () => {
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES ('t1','s','inbox','k1',1,1,0,1)"),
     env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, r2_raw_key, created_at) VALUES ('m1','t1','in','s','t','raw/m1.eml',1)"),
@@ -114,9 +115,10 @@ it("moves and deletes a thread, cleaning up R2", async () => {
 
   const deleted = await authed("/api/mail/threads/t1", { method: "DELETE" });
   expect(deleted.status).toBe(200);
-  thread = await env.DB.prepare("SELECT id FROM mail_threads WHERE id = 't1'").first();
-  expect(thread).toBeNull();
-  expect(await env.MAIL_STORE.get("raw/m1.eml")).toBeNull();
+  expect(await deleted.json()).toEqual({ ok: true, trashed: true });
+  thread = await env.DB.prepare("SELECT folder_id FROM mail_threads WHERE id = 't1'").first();
+  expect(thread.folder_id).toBe("trash");
+  expect(await env.MAIL_STORE.get("raw/m1.eml")).not.toBeNull();
 });
 
 it("downloads an attachment with its real filename and mime type", async () => {

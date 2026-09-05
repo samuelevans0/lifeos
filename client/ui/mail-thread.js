@@ -125,7 +125,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
   const del = document.createElement("button");
   del.type = "button";
   del.className = "ml-btn ml-btn-danger";
-  del.textContent = "Delete";
+  del.textContent = "Trash";
   actions.append(reply, archive, del);
   header.append(back, actions);
 
@@ -144,6 +144,10 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
     .then((data) => {
       thread = data.thread;
       subjectEl.textContent = thread.subject || "(no subject)";
+      if (thread.folderId === "trash") {
+        del.textContent = "Restore";
+        del.classList.remove("ml-btn-danger");
+      }
       reply.disabled = false;
       list.textContent = "";
       data.messages.forEach((m, i) => {
@@ -189,9 +193,22 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
 
   let armedDelete = false;
   del.addEventListener("click", async () => {
+    if (thread?.folderId === "trash") {
+      try {
+        await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ folderId: "inbox" }),
+        });
+        onBack();
+      } catch (err) {
+        console.error("restore failed:", err);
+      }
+      return;
+    }
     if (!armedDelete) {
       armedDelete = true;
-      del.textContent = "Confirm delete";
+      del.textContent = "Confirm trash";
       del.classList.add("ml-btn-armed");
       return;
     }

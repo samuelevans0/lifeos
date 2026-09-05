@@ -1,7 +1,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
   listFolders, createFolder, renameFolder, deleteFolder, listAddresses,
-  listThreads, getThread, markThreadRead, markThreadUnread, moveThread, deleteThread,
+  listThreads, getThread, markThreadRead, markThreadUnread, moveThread,
   getMessageBody, searchMail,
 } from "../db/mail.js";
 import { isMailPushEnabled, setMailPushEnabled } from "../db/mail-push.js";
@@ -69,9 +69,8 @@ export async function handlePatchThread(request, env, url) {
 
 export async function handleDeleteThread(request, env, url) {
   const id = url.pathname.split("/").pop();
-  const r2Keys = await deleteThread(env.DB, id);
-  for (const key of r2Keys) await env.MAIL_STORE.delete(key).catch(() => {});
-  return json({ ok: true });
+  await moveThread(env.DB, id, "trash");
+  return json({ ok: true, trashed: true });
 }
 
 // Served with its OWN Content-Security-Policy header, distinct from the app

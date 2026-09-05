@@ -181,6 +181,10 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       const action = actionBtn.dataset.action;
       if (action === "delete") {
         fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" }).then(refresh).catch((err) => console.error("delete failed:", err));
+      } else if (action === "restore") {
+        fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
+          method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ folderId: "inbox" }),
+        }).then(refresh).catch((err) => console.error("restore failed:", err));
       } else if (action === "unread") {
         fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
           method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ unread: true }),
@@ -260,6 +264,12 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     try {
       if (action === "delete") {
         await fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" });
+      } else if (action === "restore") {
+        await fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ folderId: "inbox" }),
+        });
       } else {
         await fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
           method: "PATCH",
@@ -386,6 +396,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     unreadBtn.type = "button";
     unreadBtn.className = "ml-icon-btn";
     unreadBtn.title = "Mark unread";
+    unreadBtn.setAttribute("aria-label", "Mark unread");
     unreadBtn.textContent = "✉";
     unreadBtn.dataset.action = "unread";
     unreadBtn.dataset.id = thread.id;
@@ -393,15 +404,18 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     moveBtn.type = "button";
     moveBtn.className = "ml-icon-btn";
     moveBtn.title = "Move to folder";
+    moveBtn.setAttribute("aria-label", "Move to folder");
     moveBtn.textContent = "📁";
     moveBtn.dataset.action = "move";
     moveBtn.dataset.id = thread.id;
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
-    deleteBtn.className = "ml-icon-btn ml-icon-btn-danger";
-    deleteBtn.title = "Delete";
-    deleteBtn.textContent = "🗑";
-    deleteBtn.dataset.action = "delete";
+    const inTrash = folderId === "trash";
+    deleteBtn.className = inTrash ? "ml-icon-btn" : "ml-icon-btn ml-icon-btn-danger";
+    deleteBtn.title = inTrash ? "Restore to Inbox" : "Move to Trash";
+    deleteBtn.setAttribute("aria-label", deleteBtn.title);
+    deleteBtn.textContent = inTrash ? "↩" : "🗑";
+    deleteBtn.dataset.action = inTrash ? "restore" : "delete";
     deleteBtn.dataset.id = thread.id;
     hover.append(unreadBtn, moveBtn, deleteBtn);
 
@@ -415,9 +429,9 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       archiveReveal.dataset.swipeAction = "archive";
       const deleteReveal = document.createElement("button");
       deleteReveal.type = "button";
-      deleteReveal.className = "ml-btn ml-btn-danger ml-thread-swipe-delete";
-      deleteReveal.textContent = "Delete";
-      deleteReveal.dataset.swipeAction = "delete";
+      deleteReveal.className = inTrash ? "ml-btn ml-thread-swipe-delete" : "ml-btn ml-btn-danger ml-thread-swipe-delete";
+      deleteReveal.textContent = inTrash ? "Restore" : "Trash";
+      deleteReveal.dataset.swipeAction = inTrash ? "restore" : "delete";
       reveal.append(archiveReveal, deleteReveal);
 
       const content = document.createElement("div");

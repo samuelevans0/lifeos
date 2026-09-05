@@ -3302,19 +3302,22 @@ body.dnd-active {
   display: flex;
   align-items: center;
   gap: 0.15rem;
+  z-index: 1;
   opacity: 0;
   pointer-events: none;
   background: var(--panel);
 }
-.ml-thread-row:hover .ml-thread-hover-actions { opacity: 1; pointer-events: auto; }
-.ml-thread-row:hover .ml-thread-time { opacity: 0; }
+.ml-thread-row:hover .ml-thread-hover-actions,
+.ml-thread-row:focus-within .ml-thread-hover-actions { opacity: 1; pointer-events: auto; }
+.ml-thread-row:hover .ml-thread-time,
+.ml-thread-row:focus-within .ml-thread-time { opacity: 0; }
 
 .ml-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 2.25rem;
+  height: 2.25rem;
   background: none;
   border: none;
   border-radius: 0.35rem;

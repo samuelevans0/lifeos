@@ -184,6 +184,8 @@ INSERT INTO mail_folders (id, name, is_system, sort_order, created_at)
   VALUES ('sent', 'Sent', 1, 1, strftime('%s','now'));
 INSERT INTO mail_folders (id, name, is_system, sort_order, created_at)
   VALUES ('archive', 'Archive', 1, 2, strftime('%s','now'));
+INSERT INTO mail_folders (id, name, is_system, sort_order, created_at)
+  VALUES ('trash', 'Trash', 1, 3, strftime('%s','now'));
 
 CREATE TABLE mail_threads (
   id               TEXT    PRIMARY KEY,
