@@ -2,7 +2,7 @@ import { json, readJson, HttpError } from "../lib/http.js";
 import {
   listFolders, createFolder, renameFolder, deleteFolder, listAddresses,
   listThreads, getThread, markThreadRead, markThreadUnread, moveThread,
-  getMessageBody, searchMail,
+  getMessageBody, searchMail, getThreadFolder, deleteThread,
 } from "../db/mail.js";
 import { isMailPushEnabled, setMailPushEnabled } from "../db/mail-push.js";
 import { revealImages } from "../lib/reveal-images.js";
@@ -67,8 +67,21 @@ export async function handlePatchThread(request, env, url) {
   return json({ ok: true });
 }
 
+// Delete means different things depending on where the thread already is --
+// the same convention Gmail uses. From anywhere else, it's a soft delete
+// (move to Trash, recoverable). From Trash itself, there is nowhere further
+// to move it, so this is the one place a thread is actually destroyed:
+// messages, attachments, search rows and their R2 objects, all gone.
 export async function handleDeleteThread(request, env, url) {
   const id = url.pathname.split("/").pop();
+  const folderId = await getThreadFolder(env.DB, id);
+  if (folderId === "trash") {
+    const r2Keys = await deleteThread(env.DB, id);
+    if (r2Keys.length) {
+      await Promise.all(r2Keys.map((key) => env.MAIL_STORE.delete(key).catch(() => {})));
+    }
+    return json({ ok: true, deleted: true });
+  }
   await moveThread(env.DB, id, "trash");
   return json({ ok: true, trashed: true });
 }

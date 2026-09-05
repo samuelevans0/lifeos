@@ -18,7 +18,7 @@ import { badgeCount } from "../../client/core/reminders-model.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 import { sweepTempmail } from "../db/tempmail.js";
-import { listDueScheduledMessages } from "../db/mail.js";
+import { listDueScheduledMessages, sweepMailTrash } from "../db/mail.js";
 import { dispatch as dispatchOutboundMail } from "./mail-compose.js";
 
 function errMsg(err) {
@@ -59,6 +59,21 @@ async function sweepTempmailOnTick(env, now) {
     await sweepTempmail(env.DB, Math.floor(now.getTime() / 1000));
   } catch (err) {
     console.error("tempmail sweep failed during tick:", errMsg(err));
+  }
+}
+
+// How long a thread may sit in Trash before the tick destroys it for good.
+const MAIL_TRASH_MAX_AGE_SEC = 30 * 24 * 60 * 60;
+
+// Same failure-isolation shape as sweepTempmailOnTick, and for the same
+// reason: this is opportunistic housekeeping, not part of the debrief, and
+// a bad row (or a missing R2 binding in a test env) must not be able to
+// stop the 9 AM push.
+async function sweepMailTrashOnTick(env, now) {
+  try {
+    await sweepMailTrash(env.DB, Math.floor(now.getTime() / 1000), env.MAIL_STORE, MAIL_TRASH_MAX_AGE_SEC);
+  } catch (err) {
+    console.error("mail trash sweep failed during tick:", errMsg(err));
   }
 }
 
@@ -336,6 +351,10 @@ export async function handleTick(request, env, ctx) {
   // Same reasoning again: scheduled-send mail is opportunistic housekeeping
   // relative to the debrief, not part of it.
   ctx.waitUntil(dispatchScheduledMailOnTick(env, now));
+
+  // Same reasoning again: purging old Trash is opportunistic housekeeping,
+  // not part of the debrief.
+  ctx.waitUntil(sweepMailTrashOnTick(env, now));
 
   let state;
   let subs;

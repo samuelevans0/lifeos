@@ -251,6 +251,14 @@ export async function moveThread(db, id, folderId) {
     .bind(folderId, Math.floor(Date.now() / 1000), id).run();
 }
 
+// Cheap enough to call before every delete decision: just the one column
+// that decides soft-delete (move to trash) vs hard-delete (already there),
+// not the full getThread() with its messages/attachments join.
+export async function getThreadFolder(db, id) {
+  const row = await db.prepare("SELECT folder_id FROM mail_threads WHERE id = ?").bind(id).first();
+  return row ? row.folder_id : null;
+}
+
 export async function deleteThread(db, id) {
   const { results: messages } = await db.prepare("SELECT id, r2_raw_key FROM mail_messages WHERE thread_id = ?").bind(id).all();
   const r2Keys = [];
@@ -264,6 +272,25 @@ export async function deleteThread(db, id) {
   await db.prepare("DELETE FROM mail_messages WHERE thread_id = ?").bind(id).run();
   await db.prepare("DELETE FROM mail_threads WHERE id = ?").bind(id).run();
   return r2Keys;
+}
+
+// Permanently removes anything that has sat in Trash for maxAgeSec (default
+// 30 days), same failure-isolation shape as Tempmail's sweep: called once a
+// minute from the tick, one bad row must not stop the rest. `r2` is optional
+// so this stays testable/callable without a live bucket -- deleteThread()
+// has already done the D1 side by the time an R2 delete could fail.
+export async function sweepMailTrash(db, nowSec, r2, maxAgeSec = 30 * 24 * 60 * 60) {
+  const cutoff = nowSec - maxAgeSec;
+  const { results } = await db.prepare(
+    "SELECT id FROM mail_threads WHERE folder_id = 'trash' AND updated_at < ?"
+  ).bind(cutoff).all();
+  for (const row of results || []) {
+    const r2Keys = await deleteThread(db, row.id);
+    if (r2 && r2Keys.length) {
+      await Promise.all(r2Keys.map((key) => r2.delete(key).catch(() => {})));
+    }
+  }
+  return (results || []).length;
 }
 
 export async function getMessageBody(db, id) {

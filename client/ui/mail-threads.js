@@ -145,12 +145,18 @@ async function showRowActionsSheet({ fetchImpl, container, id, inTrash, canArchi
     moveBtn.innerHTML = `${iconSvg("folder")}<span>Move to folder…</span>`;
     moveBtn.addEventListener("click", () => { renderFolderMenu(); });
     sheet.append(moveBtn);
-    sheet.append(item(
-      inTrash ? "Restore to Inbox" : "Move to Trash",
-      inTrash ? "undo" : "trash",
-      !inTrash,
-      () => (inTrash ? patch({ folderId: "inbox" }) : fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" })),
-    ));
+    // In Trash, DELETE now means "for good" (the server hard-deletes once
+    // a thread is already there -- see handleDeleteThread), so Restore and
+    // Delete Forever are two separate, equally-visible choices rather than
+    // one item that silently changes meaning.
+    if (inTrash) {
+      sheet.append(item("Restore to Inbox", "undo", false, () => patch({ folderId: "inbox" })));
+      sheet.append(item("Delete Forever", "trash", true,
+        () => fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" })));
+    } else {
+      sheet.append(item("Move to Trash", "trash", true,
+        () => fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" })));
+    }
   }
 
   async function renderFolderMenu() {
@@ -339,22 +345,33 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     });
   });
 
+  // Trash is the one folder where swipe is two-way: left permanently
+  // deletes, right restores to Inbox. Everywhere else there is only one
+  // thing to swipe to (Trash), so a rightward drag is inert -- see the
+  // clamp in onTouchMove.
+  const trashSwipeBothWays = folderId === "trash";
+
   function resetSwipe(row) {
     if (!row) return;
     row.style.removeProperty("--ml-swipe-x");
-    row.classList.remove("ml-thread-row-swiping-left", "ml-thread-row-committing", "ml-thread-row-dragging");
+    row.classList.remove(
+      "ml-thread-row-swiping-left", "ml-thread-row-swiping-right",
+      "ml-thread-row-committing", "ml-thread-row-dragging",
+    );
     if (row === openSwipeRow) openSwipeRow = null;
   }
 
   function setSwipePosition(row, dx) {
     row.style.setProperty("--ml-swipe-x", `${dx}px`);
     row.classList.toggle("ml-thread-row-swiping-left", dx < 0);
+    row.classList.toggle("ml-thread-row-swiping-right", dx > 0);
   }
 
-  // Only "delete" (or, in the Trash folder, "restore") reaches here now --
-  // Archive moved to the long-press sheet below, so this single action can
-  // commit either from a tap on the revealed button or from a far-enough
-  // swipe (see LONG_PRESS_MS / the commit threshold in finishSwipe).
+  // "delete" (permanent, once already in Trash -- the server decides that
+  // half) or "restore". Archive moved to the long-press sheet below, so
+  // these are the only two swipe actions, and either can commit from a tap
+  // on the revealed button or from a far-enough swipe (see LONG_PRESS_MS /
+  // the commit threshold in finishSwipe).
   async function runSwipeAction(row, id, action) {
     try {
       row.classList.add("ml-thread-row-committing");
@@ -430,12 +447,12 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
 
     event.preventDefault();
     const limit = Math.min(96, swipe.row.clientWidth * 0.34);
-    // Swipe-to-delete is left-only now that Archive lives in the long-press
-    // sheet instead of a second swipe direction -- a rightward drag is
-    // clamped to 0 rather than revealing anything.
-    const totalX = Math.min(0, swipe.startDx + rawX);
+    // Outside Trash there is only Delete, revealed by a left swipe -- a
+    // rightward drag is clamped to 0 rather than revealing nothing. In
+    // Trash both directions are live (left: delete forever, right: restore).
+    const totalX = trashSwipeBothWays ? swipe.startDx + rawX : Math.min(0, swipe.startDx + rawX);
     const overshoot = Math.max(0, Math.abs(totalX) - limit);
-    swipe.dx = -Math.min(Math.abs(totalX), limit + overshoot * 0.16, limit + 18);
+    swipe.dx = Math.sign(totalX) * Math.min(Math.abs(totalX), limit + overshoot * 0.16, limit + 18);
     setSwipePosition(swipe.row, swipe.dx);
   }
 
@@ -457,15 +474,20 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       return;
     }
     current.row.classList.remove("ml-thread-row-dragging");
+    // Which button this direction reveals -- only meaningful in Trash,
+    // where both a delete (left) and a restore (right) button exist on the
+    // same row; elsewhere current.dx is never positive (see onTouchMove).
+    const wantedAction = current.dx < 0 ? "delete" : "restore";
+    const actionBtn = current.row.querySelector(`[data-swipe-action="${wantedAction}"]`);
     // Dragged past the button's own reveal width: commit immediately
     // instead of making him tap a second time, the way Mail/Gmail's own
     // full swipe does.
-    if (Math.abs(current.dx) >= limit + 10) {
-      const action = current.row.querySelector("[data-swipe-action]")?.dataset.swipeAction;
-      if (action) { runSwipeAction(current.row, current.id, action); return; }
+    if (actionBtn && Math.abs(current.dx) >= limit + 10) {
+      runSwipeAction(current.row, current.id, wantedAction);
+      return;
     }
     if (openSwipeRow && openSwipeRow !== current.row) resetSwipe(openSwipeRow);
-    setSwipePosition(current.row, -limit);
+    setSwipePosition(current.row, Math.sign(current.dx) * limit);
     openSwipeRow = current.row;
   }
 
@@ -551,17 +573,50 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     deleteBtn.innerHTML = inTrash ? iconSvg("undo") : iconSvg("trash");
     deleteBtn.dataset.action = inTrash ? "restore" : "delete";
     deleteBtn.dataset.id = thread.id;
-    hover.append(unreadBtn, moveBtn, deleteBtn);
+    // In Trash, DELETE is now permanent (see handleDeleteThread), so the
+    // hover row gets a second, distinct icon for it rather than only
+    // offering Restore -- a mouse user should not have to fall back to
+    // select-then-bulk-delete just to empty one row for good.
+    if (inTrash) {
+      const forgetBtn = document.createElement("button");
+      forgetBtn.type = "button";
+      forgetBtn.className = "ml-icon-btn ml-icon-btn-danger";
+      forgetBtn.title = "Delete Forever";
+      forgetBtn.setAttribute("aria-label", "Delete Forever");
+      forgetBtn.innerHTML = iconSvg("trash");
+      forgetBtn.dataset.action = "delete";
+      forgetBtn.dataset.id = thread.id;
+      hover.append(unreadBtn, moveBtn, deleteBtn, forgetBtn);
+    } else {
+      hover.append(unreadBtn, moveBtn, deleteBtn);
+    }
 
     if (mobile) {
       const reveal = document.createElement("div");
       reveal.className = "ml-thread-swipe-reveal";
-      const deleteReveal = document.createElement("button");
-      deleteReveal.type = "button";
-      deleteReveal.className = "ml-thread-swipe-delete";
-      deleteReveal.innerHTML = `${iconSvg(inTrash ? "undo" : "trash")}<span>${inTrash ? "Restore" : "Delete"}</span>`;
-      deleteReveal.dataset.swipeAction = inTrash ? "restore" : "delete";
-      reveal.append(deleteReveal);
+      if (inTrash) {
+        // Two-way: left permanently deletes, right restores. Both buttons
+        // exist at once; CSS shows only the one the current drag direction
+        // reveals (see .ml-thread-row-swiping-left/-right).
+        const restoreReveal = document.createElement("button");
+        restoreReveal.type = "button";
+        restoreReveal.className = "ml-thread-swipe-action ml-thread-swipe-restore";
+        restoreReveal.innerHTML = `${iconSvg("undo")}<span>Restore</span>`;
+        restoreReveal.dataset.swipeAction = "restore";
+        const deleteForeverReveal = document.createElement("button");
+        deleteForeverReveal.type = "button";
+        deleteForeverReveal.className = "ml-thread-swipe-action ml-thread-swipe-delete";
+        deleteForeverReveal.innerHTML = `${iconSvg("trash")}<span>Delete Forever</span>`;
+        deleteForeverReveal.dataset.swipeAction = "delete";
+        reveal.append(restoreReveal, deleteForeverReveal);
+      } else {
+        const deleteReveal = document.createElement("button");
+        deleteReveal.type = "button";
+        deleteReveal.className = "ml-thread-swipe-action ml-thread-swipe-delete";
+        deleteReveal.innerHTML = `${iconSvg("trash")}<span>Delete</span>`;
+        deleteReveal.dataset.swipeAction = "delete";
+        reveal.append(deleteReveal);
+      }
 
       const content = document.createElement("div");
       content.className = "ml-thread-row-content";

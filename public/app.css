@@ -4046,28 +4046,31 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     touch-action: pan-y;
   }
   .ml-thread-row:hover { background: transparent; }
-  /* Swipe now only ever reveals one action (Delete, or Restore in Trash) --
-     Archive moved to the long-press sheet. The revealed surface IS the
-     button: a solid colour field with no floating pill inside it, so
-     dragging further just extends the same surface rather than uncovering
-     a box drawn on top of it (this replaced a bordered button sitting on a
-     half-opacity strip, which read as two overlapping controls). */
+  /* Everywhere but Trash, swipe only ever reveals Delete (left). In Trash
+     it is two-way: left permanently deletes, right restores, both real
+     buttons on the same row with CSS showing only the one the current
+     drag direction faces. Archive lives in the long-press sheet instead of
+     a swipe direction. The revealed surface IS the button: a solid colour
+     field with no floating pill drawn on top of it (that was two
+     overlapping controls, not one). */
   .ml-thread-swipe-reveal {
     position: absolute;
     inset: 0;
     opacity: 0;
   }
-  .ml-thread-row-swiping-left .ml-thread-swipe-reveal { opacity: 1; }
-  .ml-thread-swipe-delete {
-    width: 100%;
-    height: 100%;
+  .ml-thread-row-swiping-left .ml-thread-swipe-reveal,
+  .ml-thread-row-swiping-right .ml-thread-swipe-reveal { opacity: 1; }
+  /* Stacked exactly on top of each other (not side by side): in Trash two
+     of these share one reveal area, and only one is ever meant to be seen
+     at a time -- the visibility rule below, not layout, is what picks
+     which. Each still fills the whole area independently. */
+  .ml-thread-swipe-action {
+    position: absolute;
+    inset: 0;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     gap: 0.4rem;
     padding: 0 1.35rem;
-    background: var(--bad);
-    color: var(--bg);
     border: none;
     font-family: var(--mono);
     font-size: 0.7rem;
@@ -4076,12 +4079,16 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     text-transform: uppercase;
     cursor: pointer;
   }
-  .ml-thread-swipe-delete svg { flex-shrink: 0; }
-  .ml-thread-swipe-delete[data-swipe-action="restore"] {
-    background: var(--panel);
-    color: var(--ink);
-    border-left: 1px solid var(--line);
-  }
+  .ml-thread-swipe-action svg { flex-shrink: 0; }
+  .ml-thread-swipe-delete { justify-content: flex-end; background: var(--bad); color: var(--bg); }
+  .ml-thread-swipe-restore { justify-content: flex-start; background: var(--accent); color: var(--bg); }
+  /* Only relevant in Trash, where both buttons exist in the DOM at once --
+     elsewhere there is exactly one and no "-swiping-right" class ever
+     applies (onTouchMove clamps a rightward drag to 0 there). */
+  .ml-thread-row-swiping-left .ml-thread-swipe-restore,
+  .ml-thread-row-swiping-right .ml-thread-swipe-delete { visibility: hidden; }
+  .ml-thread-row-swiping-left .ml-thread-swipe-delete,
+  .ml-thread-row-swiping-right .ml-thread-swipe-restore { visibility: visible; }
   .ml-thread-row-content {
     position: relative;
     z-index: 1;
