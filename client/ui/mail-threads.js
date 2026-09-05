@@ -13,6 +13,22 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
+// Thin-stroke line icons, not emoji: emoji renders as a different (often
+// colour) glyph per OS/browser and reads as a placeholder rather than a
+// designed icon. `currentColor` picks up .ml-icon-btn's own text colour, so
+// hover/danger states (public/app.css) still work with no icon-specific CSS.
+const ICON_SVG = {
+  mail: '<path d="M3 5h18v14H3z"/><path d="m3 6 9 7 9-7"/>',
+  folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+  trash: '<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  undo: '<path d="M8 7 4 11l4 4"/><path d="M4 11h10a5 5 0 0 1 0 10h-3"/>',
+  archive: '<path d="M3 4h18v4H3z"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 13h4"/>',
+};
+
+function iconSvg(name) {
+  return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_SVG[name]}</svg>`;
+}
+
 const MOBILE_MEDIA = "(max-width: 640px)";
 const AVATAR_TONE_COUNT = 5;
 
@@ -74,6 +90,82 @@ async function showMoveMenu({ fetchImpl, anchorEl, container, onPick }) {
   openMoveMenu = menu;
 }
 
+// The touch equivalent of the desktop hover row: a long press pops this up
+// instead, since there is no hover on a phone and swipe now only reaches
+// Delete/Restore (Archive would otherwise have nowhere left to live on
+// mobile). One sheet instance at a time, same singleton shape as the move
+// menu above.
+let openRowSheet = null;
+function closeRowActionsSheet() {
+  if (openRowSheet) { openRowSheet.remove(); openRowSheet = null; }
+}
+
+async function showRowActionsSheet({ fetchImpl, container, id, inTrash, canArchive, onDone }) {
+  closeRowActionsSheet();
+
+  async function patch(body) {
+    await fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+  }
+
+  const wrap = document.createElement("div");
+  wrap.className = "ml-row-sheet-wrap";
+  const scrim = document.createElement("button");
+  scrim.type = "button";
+  scrim.className = "ml-sheet-scrim";
+  scrim.setAttribute("aria-label", "Close");
+  const sheet = document.createElement("div");
+  sheet.className = "ml-row-sheet";
+  wrap.append(scrim, sheet);
+
+  function close() { closeRowActionsSheet(); }
+  scrim.addEventListener("click", close);
+
+  function item(label, icon, danger, run) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = danger ? "ml-row-sheet-item ml-row-sheet-item-danger" : "ml-row-sheet-item";
+    btn.innerHTML = `${iconSvg(icon)}<span>${label}</span>`;
+    btn.addEventListener("click", async () => {
+      close();
+      try { await run(); } catch (err) { console.error(`${label} failed:`, err); }
+      onDone();
+    });
+    return btn;
+  }
+
+  function renderMainMenu() {
+    sheet.textContent = "";
+    sheet.append(item("Mark unread", "mail", false, () => patch({ unread: true })));
+    if (canArchive) sheet.append(item("Archive", "archive", false, () => patch({ folderId: "archive" })));
+    const moveBtn = document.createElement("button");
+    moveBtn.type = "button";
+    moveBtn.className = "ml-row-sheet-item";
+    moveBtn.innerHTML = `${iconSvg("folder")}<span>Move to folder…</span>`;
+    moveBtn.addEventListener("click", () => { renderFolderMenu(); });
+    sheet.append(moveBtn);
+    sheet.append(item(
+      inTrash ? "Restore to Inbox" : "Move to Trash",
+      inTrash ? "undo" : "trash",
+      !inTrash,
+      () => (inTrash ? patch({ folderId: "inbox" }) : fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" })),
+    ));
+  }
+
+  async function renderFolderMenu() {
+    sheet.textContent = "";
+    const { folders } = await fetchJson(fetchImpl, "/api/mail/folders");
+    for (const folder of folders) {
+      sheet.append(item(folder.name, "folder", false, () => patch({ folderId: folder.id })));
+    }
+  }
+
+  renderMainMenu();
+  container.append(wrap);
+  openRowSheet = wrap;
+}
+
 export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread }) {
   el.textContent = "";
   // el already carries "ml-list-pane" from client/ui/mail.js, which a
@@ -96,17 +188,17 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   bulkUnread.type = "button";
   bulkUnread.className = "ml-icon-btn";
   bulkUnread.title = "Mark unread";
-  bulkUnread.textContent = "✉";
+  bulkUnread.innerHTML = iconSvg("mail");
   const bulkMove = document.createElement("button");
   bulkMove.type = "button";
   bulkMove.className = "ml-icon-btn";
   bulkMove.title = "Move to folder";
-  bulkMove.textContent = "📁";
+  bulkMove.innerHTML = iconSvg("folder");
   const bulkDelete = document.createElement("button");
   bulkDelete.type = "button";
   bulkDelete.className = "ml-icon-btn ml-icon-btn-danger";
   bulkDelete.title = "Delete";
-  bulkDelete.textContent = "🗑";
+  bulkDelete.innerHTML = iconSvg("trash");
   bulkActions.append(bulkCount, bulkUnread, bulkMove, bulkDelete);
   toolbar.append(selectAll, bulkActions);
 
@@ -250,32 +342,30 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   function resetSwipe(row) {
     if (!row) return;
     row.style.removeProperty("--ml-swipe-x");
-    row.classList.remove("ml-thread-row-swiping-left", "ml-thread-row-swiping-right", "ml-thread-row-committing");
+    row.classList.remove("ml-thread-row-swiping-left", "ml-thread-row-committing", "ml-thread-row-dragging");
     if (row === openSwipeRow) openSwipeRow = null;
   }
 
   function setSwipePosition(row, dx) {
     row.style.setProperty("--ml-swipe-x", `${dx}px`);
-    row.classList.toggle("ml-thread-row-swiping-right", dx > 0);
     row.classList.toggle("ml-thread-row-swiping-left", dx < 0);
   }
 
+  // Only "delete" (or, in the Trash folder, "restore") reaches here now --
+  // Archive moved to the long-press sheet below, so this single action can
+  // commit either from a tap on the revealed button or from a far-enough
+  // swipe (see LONG_PRESS_MS / the commit threshold in finishSwipe).
   async function runSwipeAction(row, id, action) {
     try {
-      if (action === "delete") {
-        await fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" });
-      } else if (action === "restore") {
+      row.classList.add("ml-thread-row-committing");
+      if (action === "restore") {
         await fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ folderId: "inbox" }),
         });
       } else {
-        await fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ folderId: "archive" }),
-        });
+        await fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" });
       }
       selected.delete(id);
       await refresh();
@@ -283,6 +373,13 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       console.error(`${action} swipe failed:`, err);
       resetSwipe(row);
     }
+  }
+
+  const LONG_PRESS_MS = 480;
+  let longPressTimer = null;
+
+  function clearLongPressTimer() {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
   }
 
   function onTouchStart(event) {
@@ -303,6 +400,15 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       dragging: false,
       cancelled: false,
     };
+    clearLongPressTimer();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      if (!swipe || swipe.dragging || swipe.cancelled || swipe.row !== row) return;
+      swipe = null;
+      suppressClickUntil = Date.now() + 600;
+      if (navigator.vibrate) navigator.vibrate(12);
+      openRowActions(row, row.dataset.id);
+    }, LONG_PRESS_MS);
   }
 
   function onTouchMove(event) {
@@ -313,22 +419,28 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     const rawY = touch.clientY - swipe.startY;
     if (!swipe.dragging) {
       if (Math.max(Math.abs(rawX), Math.abs(rawY)) < 10) return;
+      clearLongPressTimer();
       if (Math.abs(rawY) >= Math.abs(rawX)) {
         swipe.cancelled = true;
         return;
       }
       swipe.dragging = true;
+      swipe.row.classList.add("ml-thread-row-dragging");
     }
 
     event.preventDefault();
-    const limit = Math.min(132, swipe.row.clientWidth * 0.42);
-    const totalX = swipe.startDx + rawX;
+    const limit = Math.min(96, swipe.row.clientWidth * 0.34);
+    // Swipe-to-delete is left-only now that Archive lives in the long-press
+    // sheet instead of a second swipe direction -- a rightward drag is
+    // clamped to 0 rather than revealing anything.
+    const totalX = Math.min(0, swipe.startDx + rawX);
     const overshoot = Math.max(0, Math.abs(totalX) - limit);
-    swipe.dx = Math.sign(totalX) * Math.min(Math.abs(totalX), limit + overshoot * 0.16, limit + 18);
+    swipe.dx = -Math.min(Math.abs(totalX), limit + overshoot * 0.16, limit + 18);
     setSwipePosition(swipe.row, swipe.dx);
   }
 
   function finishSwipe(event) {
+    clearLongPressTimer();
     if (!swipe) return;
     const current = swipe;
     swipe = null;
@@ -338,18 +450,27 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     }
     if (event.cancelable) event.preventDefault();
     suppressClickUntil = Date.now() + 450;
-    const threshold = Math.min(56, current.row.clientWidth * 0.16);
+    const limit = Math.min(96, current.row.clientWidth * 0.34);
+    const threshold = Math.min(48, current.row.clientWidth * 0.14);
     if (Math.abs(current.dx) < threshold) {
       resetSwipe(current.row);
       return;
     }
+    current.row.classList.remove("ml-thread-row-dragging");
+    // Dragged past the button's own reveal width: commit immediately
+    // instead of making him tap a second time, the way Mail/Gmail's own
+    // full swipe does.
+    if (Math.abs(current.dx) >= limit + 10) {
+      const action = current.row.querySelector("[data-swipe-action]")?.dataset.swipeAction;
+      if (action) { runSwipeAction(current.row, current.id, action); return; }
+    }
     if (openSwipeRow && openSwipeRow !== current.row) resetSwipe(openSwipeRow);
-    const reveal = Math.min(132, current.row.clientWidth * 0.42);
-    setSwipePosition(current.row, Math.sign(current.dx) * reveal);
+    setSwipePosition(current.row, -limit);
     openSwipeRow = current.row;
   }
 
   function cancelSwipe() {
+    clearLongPressTimer();
     if (!swipe) return;
     resetSwipe(swipe.row);
     swipe = null;
@@ -360,6 +481,19 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     list.addEventListener("touchmove", onTouchMove, { passive: false });
     list.addEventListener("touchend", finishSwipe, { passive: false });
     list.addEventListener("touchcancel", cancelSwipe, { passive: true });
+  }
+
+  async function openRowActions(row, id) {
+    if (openSwipeRow) resetSwipe(openSwipeRow);
+    const inTrash = folderId === "trash";
+    await showRowActionsSheet({
+      fetchImpl,
+      container: el,
+      id,
+      inTrash,
+      canArchive: folderId !== "archive" && folderId !== "trash",
+      onDone: () => { selected.delete(id); refresh(); },
+    });
   }
 
   function renderRow(thread) {
@@ -397,7 +531,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     unreadBtn.className = "ml-icon-btn";
     unreadBtn.title = "Mark unread";
     unreadBtn.setAttribute("aria-label", "Mark unread");
-    unreadBtn.textContent = "✉";
+    unreadBtn.innerHTML = iconSvg("mail");
     unreadBtn.dataset.action = "unread";
     unreadBtn.dataset.id = thread.id;
     const moveBtn = document.createElement("button");
@@ -405,7 +539,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     moveBtn.className = "ml-icon-btn";
     moveBtn.title = "Move to folder";
     moveBtn.setAttribute("aria-label", "Move to folder");
-    moveBtn.textContent = "📁";
+    moveBtn.innerHTML = iconSvg("folder");
     moveBtn.dataset.action = "move";
     moveBtn.dataset.id = thread.id;
     const deleteBtn = document.createElement("button");
@@ -414,7 +548,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     deleteBtn.className = inTrash ? "ml-icon-btn" : "ml-icon-btn ml-icon-btn-danger";
     deleteBtn.title = inTrash ? "Restore to Inbox" : "Move to Trash";
     deleteBtn.setAttribute("aria-label", deleteBtn.title);
-    deleteBtn.textContent = inTrash ? "↩" : "🗑";
+    deleteBtn.innerHTML = inTrash ? iconSvg("undo") : iconSvg("trash");
     deleteBtn.dataset.action = inTrash ? "restore" : "delete";
     deleteBtn.dataset.id = thread.id;
     hover.append(unreadBtn, moveBtn, deleteBtn);
@@ -422,17 +556,12 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     if (mobile) {
       const reveal = document.createElement("div");
       reveal.className = "ml-thread-swipe-reveal";
-      const archiveReveal = document.createElement("button");
-      archiveReveal.type = "button";
-      archiveReveal.className = "ml-btn ml-btn-primary ml-thread-swipe-archive";
-      archiveReveal.textContent = "Archive";
-      archiveReveal.dataset.swipeAction = "archive";
       const deleteReveal = document.createElement("button");
       deleteReveal.type = "button";
-      deleteReveal.className = inTrash ? "ml-btn ml-thread-swipe-delete" : "ml-btn ml-btn-danger ml-thread-swipe-delete";
-      deleteReveal.textContent = inTrash ? "Restore" : "Trash";
+      deleteReveal.className = "ml-thread-swipe-delete";
+      deleteReveal.innerHTML = `${iconSvg(inTrash ? "undo" : "trash")}<span>${inTrash ? "Restore" : "Delete"}</span>`;
       deleteReveal.dataset.swipeAction = inTrash ? "restore" : "delete";
-      reveal.append(archiveReveal, deleteReveal);
+      reveal.append(deleteReveal);
 
       const content = document.createElement("div");
       content.className = "ml-thread-row-content";

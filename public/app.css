@@ -4046,33 +4046,42 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     touch-action: pan-y;
   }
   .ml-thread-row:hover { background: transparent; }
+  /* Swipe now only ever reveals one action (Delete, or Restore in Trash) --
+     Archive moved to the long-press sheet. The revealed surface IS the
+     button: a solid colour field with no floating pill inside it, so
+     dragging further just extends the same surface rather than uncovering
+     a box drawn on top of it (this replaced a bordered button sitting on a
+     half-opacity strip, which read as two overlapping controls). */
   .ml-thread-swipe-reveal {
     position: absolute;
     inset: 0;
+    opacity: 0;
+  }
+  .ml-thread-row-swiping-left .ml-thread-swipe-reveal { opacity: 1; }
+  .ml-thread-swipe-delete {
+    width: 100%;
+    height: 100%;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    opacity: 0;
-    color: var(--ink);
+    justify-content: flex-end;
+    gap: 0.4rem;
+    padding: 0 1.35rem;
+    background: var(--bad);
+    color: var(--bg);
+    border: none;
     font-family: var(--mono);
     font-size: 0.7rem;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
+    cursor: pointer;
   }
-  .ml-thread-swipe-reveal span { padding: 0 1rem; }
-  .ml-thread-row-swiping-right .ml-thread-swipe-reveal {
-    opacity: 1;
-    background: color-mix(in srgb, var(--accent) 28%, var(--panel));
+  .ml-thread-swipe-delete svg { flex-shrink: 0; }
+  .ml-thread-swipe-delete[data-swipe-action="restore"] {
+    background: var(--panel);
+    color: var(--ink);
+    border-left: 1px solid var(--line);
   }
-  .ml-thread-row-swiping-left .ml-thread-swipe-reveal {
-    opacity: 1;
-    background: color-mix(in srgb, var(--bad) 50%, var(--panel));
-  }
-  .ml-thread-swipe-delete,
-  .ml-thread-row-swiping-left .ml-thread-swipe-archive,
-  .ml-thread-row-swiping-right .ml-thread-swipe-delete { visibility: hidden; }
-  .ml-thread-row-swiping-left .ml-thread-swipe-delete { visibility: visible; }
   .ml-thread-row-content {
     position: relative;
     z-index: 1;
@@ -4083,8 +4092,17 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     min-height: 4.75rem;
     padding: 0.72rem 0.8rem;
     transform: translateX(var(--ml-swipe-x, 0));
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
     background: var(--bg);
     border-bottom: 1px solid var(--line);
+  }
+  /* No transition while a finger is actively dragging it -- the row must
+     track 1:1 with the touch point, not lag behind an eased animation. */
+  .ml-thread-row-dragging .ml-thread-row-content { transition: none; }
+  .ml-thread-row-committing .ml-thread-row-content {
+    transition: transform 220ms ease, opacity 220ms ease;
+    transform: translateX(-100%);
+    opacity: 0;
   }
   .ml-thread-row-selected .ml-thread-row-content {
     background: color-mix(in srgb, var(--accent) 9%, var(--bg));
@@ -4212,4 +4230,56 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-compose-schedule-toggle { min-height: 2.75rem; }
   .ml-compose-schedule-toggle input { width: 1.1rem; height: 1.1rem; }
   .ml-compose-schedule-input { max-width: none; }
+
+  /* Long-press action sheet -- the touch equivalent of the desktop hover
+     icons, and where Archive lives now that swipe is delete-only. Opaque
+     scrim and a transform/opacity-only entrance, no backdrop-filter: this
+     runs on hardware with GPU acceleration off, where a blur is a full
+     software repaint every frame (see the Temp Mail restyle notes). */
+  .ml-row-sheet-wrap { position: absolute; inset: 0; z-index: 30; }
+  .ml-sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    border: none;
+    padding: 0;
+  }
+  .ml-row-sheet {
+    position: absolute;
+    left: 0.6rem;
+    right: 0.6rem;
+    bottom: calc(0.6rem + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.4rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.45);
+    animation: ml-sheet-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes ml-sheet-in {
+    from { transform: translateY(0.75rem); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  .ml-row-sheet-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.85rem 0.9rem;
+    background: none;
+    border: none;
+    border-radius: 0.5rem;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ml-row-sheet-item:active { background: var(--bg); }
+  .ml-row-sheet-item svg { flex-shrink: 0; color: var(--dim); }
+  .ml-row-sheet-item-danger { color: var(--bad); }
+  .ml-row-sheet-item-danger svg { color: var(--bad); }
 }
