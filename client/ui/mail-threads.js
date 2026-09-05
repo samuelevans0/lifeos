@@ -118,6 +118,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   const mobile = isMobileViewport();
   let suppressClickUntil = 0;
   let swipe = null;
+  let openSwipeRow = null;
 
   function paintToolbar() {
     bulkActions.hidden = selected.size === 0;
@@ -142,6 +143,20 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   function onClick(event) {
     if (mobile && Date.now() < suppressClickUntil) {
       event.preventDefault();
+      return;
+    }
+
+    const swipeAction = event.target.closest("[data-swipe-action]");
+    if (swipeAction) {
+      event.stopPropagation();
+      const row = swipeAction.closest(".ml-thread-row");
+      if (row?.dataset.id) runSwipeAction(row, row.dataset.id, swipeAction.dataset.swipeAction);
+      return;
+    }
+
+    const row = event.target.closest(".ml-thread-row");
+    if (mobile && row && row === openSwipeRow) {
+      resetSwipe(row);
       return;
     }
 
@@ -232,6 +247,13 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     if (!row) return;
     row.style.removeProperty("--ml-swipe-x");
     row.classList.remove("ml-thread-row-swiping-left", "ml-thread-row-swiping-right", "ml-thread-row-committing");
+    if (row === openSwipeRow) openSwipeRow = null;
+  }
+
+  function setSwipePosition(row, dx) {
+    row.style.setProperty("--ml-swipe-x", `${dx}px`);
+    row.classList.toggle("ml-thread-row-swiping-right", dx > 0);
+    row.classList.toggle("ml-thread-row-swiping-left", dx < 0);
   }
 
   async function runSwipeAction(row, id, action) {
@@ -255,9 +277,10 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
 
   function onTouchStart(event) {
     if (!mobile || event.touches.length !== 1) return;
-    if (event.target.closest(".ml-thread-avatar, .ml-thread-check, .ml-thread-hover-actions")) return;
+    if (event.target.closest(".ml-thread-avatar, .ml-thread-check, .ml-thread-hover-actions, [data-swipe-action]")) return;
     const row = event.target.closest(".ml-thread-row");
     if (!row) return;
+    if (openSwipeRow && openSwipeRow !== row) resetSwipe(openSwipeRow);
     const touch = event.touches[0];
     swipe = {
       row,
@@ -265,7 +288,8 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       touchId: touch.identifier,
       startX: touch.clientX,
       startY: touch.clientY,
-      dx: 0,
+      startDx: Number.parseFloat(row.style.getPropertyValue("--ml-swipe-x")) || 0,
+      dx: Number.parseFloat(row.style.getPropertyValue("--ml-swipe-x")) || 0,
       dragging: false,
       cancelled: false,
     };
@@ -288,11 +312,10 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
 
     event.preventDefault();
     const limit = Math.min(132, swipe.row.clientWidth * 0.42);
-    const overshoot = Math.max(0, Math.abs(rawX) - limit);
-    swipe.dx = Math.sign(rawX) * Math.min(limit + overshoot * 0.16, limit + 18);
-    swipe.row.style.setProperty("--ml-swipe-x", `${swipe.dx}px`);
-    swipe.row.classList.toggle("ml-thread-row-swiping-right", swipe.dx > 0);
-    swipe.row.classList.toggle("ml-thread-row-swiping-left", swipe.dx < 0);
+    const totalX = swipe.startDx + rawX;
+    const overshoot = Math.max(0, Math.abs(totalX) - limit);
+    swipe.dx = Math.sign(totalX) * Math.min(Math.abs(totalX), limit + overshoot * 0.16, limit + 18);
+    setSwipePosition(swipe.row, swipe.dx);
   }
 
   function finishSwipe(event) {
@@ -305,15 +328,15 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     }
     if (event.cancelable) event.preventDefault();
     suppressClickUntil = Date.now() + 450;
-    const threshold = Math.min(88, current.row.clientWidth * 0.26);
+    const threshold = Math.min(56, current.row.clientWidth * 0.16);
     if (Math.abs(current.dx) < threshold) {
       resetSwipe(current.row);
       return;
     }
-    const action = current.dx < 0 ? "delete" : "archive";
-    current.row.classList.add("ml-thread-row-committing");
-    current.row.style.setProperty("--ml-swipe-x", `${Math.sign(current.dx) * Math.min(132, current.row.clientWidth * 0.42)}px`);
-    runSwipeAction(current.row, current.id, action);
+    if (openSwipeRow && openSwipeRow !== current.row) resetSwipe(openSwipeRow);
+    const reveal = Math.min(132, current.row.clientWidth * 0.42);
+    setSwipePosition(current.row, Math.sign(current.dx) * reveal);
+    openSwipeRow = current.row;
   }
 
   function cancelSwipe() {
@@ -385,13 +408,16 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     if (mobile) {
       const reveal = document.createElement("div");
       reveal.className = "ml-thread-swipe-reveal";
-      reveal.setAttribute("aria-hidden", "true");
-      const archiveReveal = document.createElement("span");
-      archiveReveal.className = "ml-thread-swipe-archive";
+      const archiveReveal = document.createElement("button");
+      archiveReveal.type = "button";
+      archiveReveal.className = "ml-btn ml-btn-primary ml-thread-swipe-archive";
       archiveReveal.textContent = "Archive";
-      const deleteReveal = document.createElement("span");
-      deleteReveal.className = "ml-thread-swipe-delete";
+      archiveReveal.dataset.swipeAction = "archive";
+      const deleteReveal = document.createElement("button");
+      deleteReveal.type = "button";
+      deleteReveal.className = "ml-btn ml-btn-danger ml-thread-swipe-delete";
       deleteReveal.textContent = "Delete";
+      deleteReveal.dataset.swipeAction = "delete";
       reveal.append(archiveReveal, deleteReveal);
 
       const content = document.createElement("div");
@@ -415,6 +441,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   async function refresh() {
     const { threads } = await fetchJson(fetchImpl, `/api/mail/threads?folder_id=${encodeURIComponent(folderId)}`);
     list.textContent = "";
+    openSwipeRow = null;
     selected.clear();
     paintToolbar();
     if (threads.length === 0) {

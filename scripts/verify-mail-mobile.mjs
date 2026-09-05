@@ -189,13 +189,29 @@ async function main() {
 
     const archiveId = await page.$eval(".ml-thread-row", (row) => row.dataset.id);
     await swipeRow(page, archiveId, 118);
+    await page.waitForSelector(`.ml-thread-row[data-id="${archiveId}"].ml-thread-row-swiping-right`);
+    check("swiping right reveals Archive instead of acting immediately", true);
+
+    await swipeRow(page, archiveId, -118);
+    await page.waitForFunction((id) => {
+      const row = document.querySelector(`.ml-thread-row[data-id="${id}"]`);
+      return row && !row.classList.contains("ml-thread-row-swiping-left") && !row.classList.contains("ml-thread-row-swiping-right");
+    }, { timeout: 10000 }, archiveId);
+    check("swiping the revealed row back returns it to center", true);
+
+    await swipeRow(page, archiveId, 118);
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    await page.click(`.ml-thread-row[data-id="${archiveId}"] .ml-thread-swipe-archive`);
     await page.waitForFunction((id) => !document.querySelector(`.ml-thread-row[data-id="${id}"]`), { timeout: 10000 }, archiveId);
-    check("swiping right archives the row", true);
+    check("tapping Archive moves the row", true);
 
     const deleteId = await page.$eval(".ml-thread-row", (row) => row.dataset.id);
     await swipeRow(page, deleteId, -118);
+    await page.waitForSelector(`.ml-thread-row[data-id="${deleteId}"].ml-thread-row-swiping-left`);
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    await page.click(`.ml-thread-row[data-id="${deleteId}"] .ml-thread-swipe-delete`);
     await page.waitForFunction((id) => !document.querySelector(`.ml-thread-row[data-id="${id}"]`), { timeout: 10000 }, deleteId);
-    check("swiping left deletes the row", true);
+    check("tapping Delete removes the row", true);
 
     await new Promise((resolve) => setTimeout(resolve, 550));
     await page.click(".ml-thread-open");
