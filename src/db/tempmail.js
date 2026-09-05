@@ -4,12 +4,16 @@
 // src/api/calendar.js.
 
 const PAGE_SIZE_DEFAULT = 50;
+// Existing production D1 tables have expires_at NOT NULL. This timestamp is
+// effectively forever for an address owner, while keeping that schema safe.
+export const MANUAL_EXPIRY_AT = 253402300799;
 
 function rowToAddress(row) {
   return {
-    id: row.id, localPart: row.local_part, label: row.label,
+    id: row.id, localPart: row.local_part, label: row.label, title: row.label,
+    description: row.description,
     autoCreated: !!row.auto_created, createdAt: row.created_at,
-    expiresAt: row.expires_at,
+    expiresAt: row.expires_at === MANUAL_EXPIRY_AT ? null : row.expires_at,
     messageCount: row.message_count ?? 0, unreadCount: row.unread_count ?? 0,
   };
 }
@@ -24,12 +28,20 @@ export async function listAddresses(db) {
   return results.map(rowToAddress);
 }
 
-export async function createAddress(db, { id, localPart, label, createdAt, expiresAt }) {
+export async function createAddress(db, { id, localPart, label, description, createdAt, expiresAt }) {
   await db.prepare(
-    "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at, expires_at) VALUES (?, ?, ?, 0, ?, ?)"
-  ).bind(id, localPart, label, createdAt, expiresAt).run();
+    "INSERT INTO tm_addresses (id, local_part, label, description, auto_created, created_at, expires_at) VALUES (?, ?, ?, ?, 0, ?, ?)"
+  ).bind(id, localPart, label ?? null, description ?? null, createdAt, expiresAt ?? MANUAL_EXPIRY_AT).run();
 }
 
+export async function updateAddress(db, id, { label, description, expiresAt }) {
+  await db.prepare(
+    "UPDATE tm_addresses SET label = ?, description = ?, expires_at = ? WHERE id = ?"
+  ).bind(label, description ?? null, expiresAt ?? MANUAL_EXPIRY_AT, id).run();
+}
+
+// Kept for the small data-layer callers that only change a title. Route code
+// uses updateAddress so a settings save is one atomic write.
 export async function relabelAddress(db, id, label) {
   await db.prepare("UPDATE tm_addresses SET label = ? WHERE id = ?").bind(label, id).run();
 }
@@ -59,8 +71,8 @@ export async function findAddressById(db, id) {
 // verbatim. Exported so a test can drive it directly, proving the actual
 // production SQL is self-guarding rather than a hand-copied stand-in.
 export const GUARDED_INSERT_SQL =
-  "INSERT INTO tm_addresses (id, local_part, label, auto_created, created_at, expires_at) " +
-  "SELECT ?, ?, NULL, 1, ?, ? WHERE (SELECT COUNT(*) FROM tm_addresses) < ? " +
+  "INSERT INTO tm_addresses (id, local_part, label, description, auto_created, created_at, expires_at) " +
+  "SELECT ?, ?, NULL, NULL, 1, ?, ? WHERE (SELECT COUNT(*) FROM tm_addresses) < ? " +
   "ON CONFLICT(local_part) DO NOTHING";
 
 export async function resolveOrCreateAddress(db, { localPart, now, maxAddresses, expiryHours }) {
@@ -173,8 +185,8 @@ export async function recordSweep(db, at) {
 export async function sweepTempmail(db, now) {
   await db.prepare(
     "DELETE FROM tm_messages WHERE address_id IN " +
-    "(SELECT id FROM tm_addresses WHERE expires_at < ?)"
+    "(SELECT id FROM tm_addresses WHERE expires_at IS NOT NULL AND expires_at < ?)"
   ).bind(now).run();
-  await db.prepare("DELETE FROM tm_addresses WHERE expires_at < ?").bind(now).run();
+  await db.prepare("DELETE FROM tm_addresses WHERE expires_at IS NOT NULL AND expires_at < ?").bind(now).run();
   await recordSweep(db, now);
 }

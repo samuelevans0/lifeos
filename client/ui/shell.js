@@ -16,6 +16,7 @@ export function renderShell({
   cards,
   dock,
   onNavigate,
+  onIntent,
   now = new Date(),
   offline = false,
   syncStatus = null,
@@ -111,6 +112,19 @@ export function renderShell({
 
     if (tile.enabled) {
       button.setAttribute("aria-label", tile.label);
+      // Pointer DOWN, not click: an app whose data lives on the server can
+      // start asking for it while the finger is still on the tile. That is
+      // the press-to-release time plus the mount -- a real slice of a round
+      // trip on a phone, spent before the panel is even on screen. Harmless
+      // if the press is then cancelled: it is a GET, and the answer is kept.
+      const intent = () => onIntent?.(tile.id);
+      // Hover on a computer, press on a phone. Both mean "about to open this",
+      // and both happen before the panel mounts -- a hover buys as long as the
+      // pointer travels, a press buys the press. The handler is idempotent and
+      // the request is a GET, so a hover that goes nowhere costs one cheap call
+      // and a press that follows reuses its answer rather than asking again.
+      button.addEventListener("pointerenter", intent);
+      button.addEventListener("pointerdown", intent);
       button.addEventListener("click", () => {
         caption.hidden = true;
         caption.textContent = "";

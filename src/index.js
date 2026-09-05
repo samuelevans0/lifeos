@@ -1,3 +1,4 @@
+import { BUILD_ID } from "./build-id.js";
 import { json, HttpError, checkOrigin } from "./lib/http.js";
 import { requireSession } from "./lib/session.js";
 import { handleSetup } from "./api/setup.js";
@@ -47,6 +48,22 @@ const NOINDEX = "noindex, nofollow, noarchive";
 // it returns before either gate runs (see the early return below), so its
 // membership here is never actually consulted.
 export const OPEN_PATHS = ["/api/health", "/api/kdf", "/api/setup", "/api/login", "/api/logout"];
+
+// The two files that ARE the app. Named explicitly rather than matched by a
+// selector: the icons and the manifest gain nothing from a version and
+// re-downloading them on every deploy is pure waste.
+const VERSIONED = new Set(["/app.css", "/app.js"]);
+
+// Appends the build id: /app.css -> /app.css?v=20260903190549. The query is
+// ignored when Pages resolves the asset, so this needs no routing of its own.
+class VersionedAsset {
+  constructor(attribute) { this.attribute = attribute; }
+  element(el) {
+    const value = el.getAttribute(this.attribute);
+    if (!VERSIONED.has(value)) return;
+    el.setAttribute(this.attribute, value + "?v=" + BUILD_ID);
+  }
+}
 
 function withHeaders(response) {
   const r = new Response(response.body, response);
@@ -186,7 +203,34 @@ async function route(request, env, ctx) {
 
   if (path.startsWith("/api/")) throw new HttpError(404, "not found");
 
-  return env.ASSETS.fetch(request);
+  // Two separate things kept a deploy from reaching a browser that had
+  // already opened the app earlier that day.
+  //
+  // 1. Pages serves assets with `max-age=14400` -- four hours in which a
+  //    browser answers from its own cache without asking anyone. Setting
+  //    max-age=0 here fixes that on *.pages.dev. It does NOT fix it on
+  //    os.374585.xyz: the zone's Browser Cache TTL rewrites Cache-Control
+  //    on the way out and puts the four hours back, and nothing this Worker
+  //    sets can outrank it. Set anyway -- it is correct, and it is what
+  //    makes the direct Pages hostname behave.
+  // 2. So the fix that actually lands has to be one no cache setting can
+  //    undo: the HTML below stamps a build id onto the asset URLs it asks
+  //    for. index.html is itself max-age=0 and revalidated on every visit,
+  //    so a new deploy hands the browser new URLs -- and a URL it has never
+  //    seen cannot be answered from a cache, whatever the TTL says.
+  // NOTE: none of this runs under `wrangler dev`. That uses [assets] in
+  // wrangler.toml, which serves a matching static file before the Worker is
+  // ever invoked, so locally the HTML comes back unstamped. Production is
+  // Pages advanced mode (public/_worker.js), where this Worker does see every
+  // request. Verify this behaviour against a deployment, not localhost.
+  const asset = await env.ASSETS.fetch(request);
+  const out = new Response(asset.body, asset);
+  out.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  if (!(out.headers.get("content-type") || "").includes("text/html")) return out;
+  return new HTMLRewriter()
+    .on("link", new VersionedAsset("href"))
+    .on("script", new VersionedAsset("src"))
+    .transform(out);
 }
 
 export default {

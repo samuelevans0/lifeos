@@ -46,6 +46,28 @@ it("mints an address with the apex domain", async () => {
   expect(await res.json()).toMatchObject({ localPart: "netflix", email: "netflix@374585.xyz" });
 });
 
+it("makes a random address when its name is blank and keeps its details", async () => {
+  const made = await (await req("/api/tempmail/addresses", {
+    method: "POST", body: JSON.stringify({ localPart: "", title: "Receipts", description: "For one checkout", expiryHours: 24.5 }),
+  })).json();
+  expect(made.localPart).toMatch(/^mail-[a-f0-9]{12}$/);
+  expect(made).toMatchObject({ title: "Receipts", description: "For one checkout" });
+  expect(made.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000) + 24 * 3600);
+});
+
+it("can keep an address until it is burned manually and edit its settings", async () => {
+  const made = await (await req("/api/tempmail/addresses", {
+    method: "POST", body: JSON.stringify({ localPart: "manual", burnMode: "manual" }),
+  })).json();
+  expect(made.expiresAt).toBeNull();
+  const res = await req(`/api/tempmail/addresses/${made.id}`, {
+    method: "PATCH", body: JSON.stringify({ title: "Long-lived", description: "Keep this", expiryHours: 24.5 }),
+  });
+  expect(res.status).toBe(200);
+  const { addresses } = await (await req("/api/tempmail/addresses")).json();
+  expect(addresses.find((address) => address.id === made.id)).toMatchObject({ title: "Long-lived", description: "Keep this" });
+});
+
 it("rejects an invalid local part and a duplicate", async () => {
   expect((await req("/api/tempmail/addresses", { method: "POST", body: JSON.stringify({ localPart: "a..b" }) })).status).toBe(400);
   await req("/api/tempmail/addresses", { method: "POST", body: JSON.stringify({ localPart: "dup" }) });

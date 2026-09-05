@@ -1,5 +1,124 @@
 # Build log
 
+## Temp Mail
+
+- **A deploy was not reaching the phone at all.** Pages serves static assets
+  with `max-age=14400`, so for four hours a browser answered /app.css and
+  /app.js from its own cache without asking the server anything -- which is
+  why the phone still showed the pre-restyle Temp Mail. Setting max-age=0 in
+  the Worker fixes the *.pages.dev host but NOT os.374585.xyz: the zone's
+  Browser Cache TTL rewrites Cache-Control on the way out, and nothing the
+  Worker sets outranks it. So the real fix is one no cache setting can undo:
+  a build id is generated on every build (`scripts/stamp-build.mjs` writes
+  `src/build-id.js`, gitignored) and the Worker stamps it onto the asset URLs
+  in index.html with HTMLRewriter. index.html is itself revalidated on every
+  visit, so a deploy hands out URLs the browser has never seen and therefore
+  cannot answer from cache. The service worker gained two matching pieces: an
+  `ignoreSearch` fallback so an offline cold start still finds the precached
+  shell under its unversioned name, and eviction of older `?v=` entries for a
+  path so the cache does not keep one copy per deploy forever.
+  **None of this is exercised by `wrangler dev`** -- that serves a matching
+  static file before the Worker runs, so the HTML comes back unstamped
+  locally. Only the Pages deployment goes through `_worker.js`. Verify it
+  against a deployment, not localhost.
+- **Apps no longer open empty and fill in a moment later.** Settings held all
+  eight of its sections behind one GET that only the morning-debrief section
+  needed, so the whole panel waited a round trip every single time: 163ms to
+  first content, measured with a 120ms trip emulated. The seven local sections
+  now render immediately and debrief fills its own slot -- 14ms. A failed
+  debrief fetch also no longer wipes Backup, Sessions and Change password off
+  the screen, none of which had asked the server for anything. Temp Mail keeps
+  the last address list and the last inbox per address in memory for the page
+  load and paints them at once, so reopening went from ~150ms to 5-9ms; the
+  dock also starts the address fetch on pointer-enter and pointer-down, before
+  the panel mounts. That prefetched answer is used for the FIRST paint only --
+  a later refresh runs precisely when something just changed, so it must not
+  reuse a request that predates the change. Notes and Calendar were already
+  3-18ms (they read local storage) and were left alone.
+- **Every visual effect in the app was removed, because Samuel runs Chrome
+  with hardware acceleration off.** With no GPU, a `backdrop-filter` is a
+  full software re-rasterisation of everything behind it on every frame, and
+  animating opacity or transform means repainting the animated area in
+  software each frame rather than handing a finished layer to the compositor.
+  The pass immediately before this one had *added* entrance animations and
+  hover transitions, which made it worse, not better. Gone now, app-wide:
+  all 8 backdrop blurs, all 9 large-radius drop shadows (`0 1.5rem 4rem`
+  around a near-full-screen panel), `filter: brightness()` on one hover, both
+  Temp Mail entrance animations, and every `transition` -- the file now
+  contains zero of each. Overlay grounds went opaque behind a new `--scrim`
+  token: without a blur, a translucent scrim just leaves the dashboard
+  legible underneath and competing with the panel, and an opaque one also
+  skips blending a full-screen layer. Hover and press states stayed, but they
+  land instantly and only ever swap a colour on the element under the
+  pointer. Full suite: 888 tests; verify-tempmail: 6 checks.
+  Headless *and* headful Chrome launched with `--disable-gpu` both
+  under-report software raster in a devtools trace, so this was not measured
+  against his machine -- it rests on the known cost of these effects without
+  a GPU, and on the fact that the app now asks for none of them.
+- Temp Mail was restyled and the whole app was made to feel quicker.
+  **Type** now has three jobs instead of one: names and subjects stay in the
+  app sans, everything machine-written -- the address, the countdown, the
+  timestamp, the unread count -- is set in mono, and every button label is a
+  small mono cap. No new font file; mono is the system face. The unread
+  weight moved off the whole row (three unread messages used to render as
+  three fully bold rows) onto the subject alone, with an accent dot in the
+  gutter doing the marking. Each address carries a hairline along its bottom
+  edge that shortens as its life runs out and turns amber in the last hour.
+  Two layout bugs went with it: the inbox timestamp had been landing under
+  the sender instead of at the right of the row, and on a phone a long
+  subject squeezed the sender column to nothing.
+- **Speed.** All three bundles are minified now -- the browser bundle went
+  300KB to 155KB, the server one 194KB to 121KB. The ten-second Temp Mail
+  refresh compares what it fetched against what is already on screen and
+  leaves an unchanged list alone instead of rebuilding it, which had been
+  throwing away the reader's scroll position mid-message every ten seconds;
+  it also stops polling while the tab is hidden. Every full-screen overlay's
+  backdrop blur dropped from 10px to 3px over a darker scrim -- a
+  full-viewport blurred layer is recomposited every frame behind a panel
+  that already covers most of it. Press states and 110ms hover transitions
+  were added so a tap answers before the network does.
+- **Found while verifying, not fixed:** the app CSP (`style-src 'self'` in
+  index.html) is inherited by the sandboxed message iframe, so every inline
+  style in an HTML email is blocked -- even though the server sanitiser
+  deliberately keeps them -- and `img-src 'self' data:` means Load remote
+  images can never actually load one. HTML mail therefore renders unstyled.
+  Fixing it properly means serving message bodies from their own endpoint
+  with their own policy rather than loosening the app's policy; left for a
+  decision.
+- Dead code removed with the restyle: the tear-off address tab pane
+  (mountAddressPane) and the old two-pane overlay (mountTempmail in
+  tempmail.js), both replaced during the build and unreferenced since,
+  plus their ~90 lines of CSS including a 27-point clip-path polygon.
+  `hidden` was also being silently overridden anywhere a class set
+  `display`, which left an empty message view covering the address list
+  after Back and a permanently visible plain-text toggle; the harness now
+  pins the toggle case. Full suite: 888 tests; verify-tempmail: 6 checks.
+- Temp Mail addresses can now be named or generated randomly, with a title
+  and private description. Their burn schedule can be after a decimal number
+  of hours, at the end of a chosen date, or manual; per-address Settings
+  changes those choices later. The desktop window now reaches 84rem by 54rem
+  where available, and Settings rows wrap safely on a phone rather than
+  creating horizontal scroll. Live D1 received the additive description
+  migration and the app was deployed 2026-09-03. Full suite: 888 tests.
+- The address form's burn schedule was simplified to a compact select with
+  the matching hours/date field beneath it. Address settings show only fields
+  that are actually editable, and saving opens the inbox before its background
+  address-list refresh completes. Browser-checked and deployed 2026-09-03.
+- While the Temp Mail app is open, its address tabs and inbox now refresh
+  every 10 seconds and immediately when the app regains focus. Refreshes
+  never overlap, so a slow connection cannot stack stale requests; closing
+  the app stops the timer. Built after live incoming mail was repaired and
+  deployed 2026-09-03. Full suite: 886 tests passed.
+- The desktop Temp Mail window is now a real inbox-sized workspace rather
+  than a small dialog: up to 70rem wide, 46rem tall, with a broader address
+  pane and larger message rows. The phone layout deliberately stays compact
+  and near-full-width. Deployed and live-checked 2026-09-03.
+- Temp Mail was then reshaped around the actual use flow: it opens to an
+  address menu showing each address and its expiry, selecting one opens only
+  that inbox, and creating an address is a focused pop-up with name, optional
+  label, and 6h/1d/3d/1w/custom expiry choices. Browser check 5/5, full suite
+  886/886, and live files confirmed 2026-09-03.
+
 ## Notes app
 
 - Checked Markdown tasks are visually struck through, both after an Obsidian

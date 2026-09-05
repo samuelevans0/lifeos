@@ -8,9 +8,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "build:worker": "esbuild src/index.js --bundle --format=esm --outfile=public/_worker.js",
-    "build:app": "esbuild client/main.js --bundle --format=iife --outfile=public/app.js",
-    "build:sw": "esbuild client/sw.js --bundle --format=iife --outfile=public/sw.js",
+    "build:worker": "npm run stamp && esbuild src/index.js --bundle --format=esm --minify --outfile=public/_worker.js",
+    "build:app": "esbuild client/main.js --bundle --format=iife --minify --outfile=public/app.js",
+    "build:sw": "esbuild client/sw.js --bundle --format=iife --minify --outfile=public/sw.js",
     "build": "npm run build:worker && npm run build:app && npm run build:sw",
     "deploy:pages": "npm run build && wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true",
     "vapid": "node scripts/generate-vapid.mjs",
@@ -18,7 +18,8 @@
     "verify:calendar": "node scripts/verify-calendar.mjs",
     "verify:mobile": "node scripts/verify-mobile.mjs",
     "verify:tempmail": "node scripts/verify-tempmail.mjs",
-    "verify:mail": "node scripts/verify-mail.mjs"
+    "verify:mail": "node scripts/verify-mail.mjs",
+    "stamp": "node scripts/stamp-build.mjs"
   },
   "dependencies": {
     "postal-mime": "^2.7.5"

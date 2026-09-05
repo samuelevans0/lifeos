@@ -65,6 +65,12 @@ async function readLocalSettings(store) {
   return row ? row.body : {};
 }
 
+// The morning-debrief schedule as last read this page load. Settings is
+// reopened often and the answer almost never changes between two opens, so
+// the second open should not stare at a gap waiting to be told the same
+// thing again. Module scope, so it dies with the tab.
+let lastDebriefSettings = null;
+
 async function getDebriefSettings(fetchImpl) {
   const res = await fetchImpl("/api/debrief-settings");
   if (!res.ok) throw new Error(`debrief-settings GET failed: ${res.status}`);
@@ -1265,31 +1271,50 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
 
   el.append(overlay);
 
-  (async () => {
-    let debriefInitial;
-    try {
-      debriefInitial = await getDebriefSettings(fetchImpl);
-    } catch (err) {
-      body.textContent = "";
-      const error = document.createElement("p");
-      error.className = "settings-error";
-      error.textContent = "Couldn't load settings. Reload to try again.";
-      body.append(error);
-      console.error("settings failed to load:", err);
-      return;
-    }
+  // Seven of these eight sections need nothing from the server -- they are
+  // built from what is already in the browser. They used to wait behind
+  // getDebriefSettings() anyway, which is one round trip, so opening Settings
+  // showed an empty panel for the length of it every single time. They go up
+  // now, immediately, and the morning-debrief section fills its own slot when
+  // its answer arrives.
+  const debriefSlot = document.createElement("div");
+  body.append(
+    buildPasswordSection(fetchImpl),
+    debriefSlot,
+    buildNotificationsSection(fetchImpl),
+    buildCalendarSection(fetchImpl),
+    buildTempmailSection(fetchImpl),
+    buildMailSection(fetchImpl),
+    buildHabitsSection(store),
+    buildBackupSection(store),
+    buildSessionsSection(fetchImpl),
+  );
 
-    body.append(
-      buildPasswordSection(fetchImpl),
-      buildDebriefSection(fetchImpl, store, debriefInitial),
-      buildNotificationsSection(fetchImpl),
-      buildCalendarSection(fetchImpl),
-      buildTempmailSection(fetchImpl),
-      buildMailSection(fetchImpl),
-      buildHabitsSection(store),
-      buildBackupSection(store),
-      buildSessionsSection(fetchImpl),
-    );
+  function fillDebrief(initial) {
+    debriefSlot.replaceChildren(buildDebriefSection(fetchImpl, store, initial));
+  }
+
+  // Whatever the schedule was last time this page load, shown at once. It is
+  // then confirmed or corrected by the fetch below.
+  if (lastDebriefSettings) fillDebrief(lastDebriefSettings);
+
+  (async () => {
+    try {
+      const initial = await getDebriefSettings(fetchImpl);
+      lastDebriefSettings = initial;
+      fillDebrief(initial);
+    } catch (err) {
+      // The failure is confined to the section that actually failed. Wiping
+      // the whole panel took Backup, Sessions and Change password down with
+      // it -- none of which had asked the server for anything.
+      if (!lastDebriefSettings) {
+        const error = document.createElement("p");
+        error.className = "settings-error";
+        error.textContent = "Couldn't load the morning debrief schedule. Reload to try again.";
+        debriefSlot.replaceChildren(error);
+      }
+      console.error("settings failed to load:", err);
+    }
   })();
 
   return () => document.removeEventListener("keydown", onKeydown);

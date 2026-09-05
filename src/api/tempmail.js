@@ -5,9 +5,9 @@ import { json, readJson, HttpError } from "../lib/http.js";
 import { isLocalPart } from "../lib/validate.js";
 import { revealImages } from "../lib/reveal-images.js";
 import {
-  listAddresses, createAddress, relabelAddress, deleteAddress, findAddressByLocalPart, findAddressById,
+  listAddresses, createAddress, updateAddress, deleteAddress, findAddressByLocalPart, findAddressById,
   listInbox, getMessage, markRead, markUnread, deleteMessage,
-  getTmSettings, setAddressExpiry, setDefaultExpiryHours,
+  getTmSettings, setDefaultExpiryHours,
 } from "../db/tempmail.js";
 
 const PAGE_SIZE = 50;
@@ -15,6 +15,29 @@ const EXPIRY_HOURS_MAX = 720;
 
 function addressJson(row, domain) {
   return { ...row, email: `${row.localPart}@${domain}` };
+}
+
+function text(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) || null : null;
+}
+
+function randomLocalPart() {
+  return `mail-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+}
+
+function expiryFromBody(body, now, fallbackHours) {
+  if (body.expiresAt === null || body.burnMode === "manual") return { expiresAt: null };
+  if (body.expiresAt !== undefined) {
+    const expiresAt = Number(body.expiresAt);
+    if (!Number.isInteger(expiresAt) || expiresAt <= now) return { error: "burn date must be in the future" };
+    return { expiresAt };
+  }
+  const value = body.expiryHours === undefined ? fallbackHours : body.expiryHours;
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || hours <= 0 || hours > EXPIRY_HOURS_MAX) {
+    return { error: `hours must be greater than 0 and no more than ${EXPIRY_HOURS_MAX}` };
+  }
+  return { expiresAt: now + Math.round(hours * 3600) };
 }
 
 export async function handleListAddresses(request, env) {
@@ -26,30 +49,25 @@ export async function handleListAddresses(request, env) {
 export async function handleCreateAddress(request, env) {
   const domain = (env.MAIL_DOMAIN || "").toLowerCase();
   const body = await readJson(request);
-  const local = typeof body.localPart === "string" ? body.localPart.trim().toLowerCase() : "";
+  let local = typeof body.localPart === "string" ? body.localPart.trim().toLowerCase() : "";
+  if (!local) {
+    // A blank name is intentionally useful: it means "make me a private,
+    // random address" instead of making the person think up a throwaway one.
+    do { local = randomLocalPart(); } while (await findAddressByLocalPart(env.DB, local));
+  }
   if (!isLocalPart(local)) return json({ error: "invalid address name" }, 400);
-  const label = typeof body.label === "string" ? body.label.slice(0, 80) : null;
+  const label = text(body.title ?? body.label, 80);
+  const description = text(body.description, 500);
   if (await findAddressByLocalPart(env.DB, local)) return json({ error: "address already exists" }, 409);
 
   const now = Math.floor(Date.now() / 1000);
-  let hours;
-  if (body.expiryHours !== undefined) {
-    hours = Number(body.expiryHours);
-    // Same bound check as handleSetTempmailSettings below -- otherwise a
-    // per-request value can mint an address that expires in, say, a
-    // billion hours, effectively never, unlike the default-expiry SETTING
-    // which already caps at EXPIRY_HOURS_MAX.
-    if (!Number.isInteger(hours) || hours < 1 || hours > EXPIRY_HOURS_MAX) {
-      return json({ error: `expiryHours must be between 1 and ${EXPIRY_HOURS_MAX} hours` }, 400);
-    }
-  } else {
-    hours = (await getTmSettings(env.DB)).defaultExpiryHours;
-  }
-  const expiresAt = now + hours * 3600;
+  const fallbackHours = (await getTmSettings(env.DB)).defaultExpiryHours;
+  const { expiresAt, error } = expiryFromBody(body, now, fallbackHours);
+  if (error) return json({ error }, 400);
 
   const id = crypto.randomUUID();
-  await createAddress(env.DB, { id, localPart: local, label, createdAt: now, expiresAt });
-  return json({ id, localPart: local, email: `${local}@${domain}`, expiresAt });
+  await createAddress(env.DB, { id, localPart: local, label, description, createdAt: now, expiresAt });
+  return json({ id, localPart: local, email: `${local}@${domain}`, label, title: label, description, expiresAt });
 }
 
 export async function handleRelabelAddress(request, env, url) {
@@ -59,26 +77,16 @@ export async function handleRelabelAddress(request, env, url) {
   // Validate everything before writing anything -- a request with a valid
   // label and an invalid expiresAt used to write the label first and only
   // THEN 400 on expiresAt, silently persisting half the request.
-  let expiresAt;
-  if (body.expiresAt !== undefined) {
-    expiresAt = Number(body.expiresAt);
-    // Must be a finite, non-negative, WHOLE number -- Number.isFinite alone
-    // (the old check) would accept a negative or fractional value.
-    if (!Number.isInteger(expiresAt) || expiresAt < 0) {
-      return json({ error: "invalid expiresAt" }, 400);
-    }
-  }
-
   const existing = await findAddressById(env.DB, id);
   if (!existing) throw new HttpError(404, "not found");
-
-  if (body.label !== undefined) {
-    await relabelAddress(env.DB, id, body.label === null ? null : String(body.label).slice(0, 80));
-  }
-  if (expiresAt !== undefined) {
-    await setAddressExpiry(env.DB, id, expiresAt);
-  }
-  return json({ ok: true });
+  const now = Math.floor(Date.now() / 1000);
+  const changingExpiry = body.expiresAt !== undefined || body.expiryHours !== undefined || body.burnMode === "manual";
+  const schedule = changingExpiry ? expiryFromBody(body, now, null) : { expiresAt: existing.expiresAt };
+  if (schedule.error) return json({ error: schedule.error }, 400);
+  const label = body.title !== undefined || body.label !== undefined ? text(body.title ?? body.label, 80) : existing.label;
+  const description = body.description !== undefined ? text(body.description, 500) : existing.description;
+  await updateAddress(env.DB, id, { label, description, expiresAt: schedule.expiresAt });
+  return json({ ok: true, address: addressJson({ ...existing, label, title: label, description, expiresAt: schedule.expiresAt }, (env.MAIL_DOMAIN || "").toLowerCase()) });
 }
 
 export async function handleDeleteAddress(request, env, url) {

@@ -142,11 +142,36 @@ if (typeof self !== "undefined") {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            caches.open(CACHE_NAME).then(async (cache) => {
+              // Every deploy gives /app.css and /app.js a new ?v=, so without
+              // this the cache would keep one entry per build for the life of
+              // the installation and never let go of any of them. A path only
+              // ever needs its newest version: drop the others as it lands.
+              if (url.search) {
+                for (const key of await cache.keys()) {
+                  const keyUrl = new URL(key.url);
+                  if (keyUrl.pathname === url.pathname && keyUrl.search !== url.search) {
+                    await cache.delete(key);
+                  }
+                }
+              }
+              await cache.put(event.request, copy);
+            });
           }
           return response;
         })
-        .catch(() => caches.match(event.request).then((cached) => cached || Response.error()))
+        // ignoreSearch on the second try: the shell is precached under
+        // "/app.css" and "/app.js", but the page now asks for those with a
+        // ?v=<build id> on the end (src/index.js stamps it so a deploy cannot
+        // be served from a stale browser cache). Without this, an offline
+        // cold start looks up the versioned URL, misses, and the installed
+        // app opens with no stylesheet and no script.
+        .catch(() =>
+          caches
+            .match(event.request)
+            .then((cached) => cached || caches.match(event.request, { ignoreSearch: true }))
+            .then((cached) => cached || Response.error())
+        )
     );
   });
 

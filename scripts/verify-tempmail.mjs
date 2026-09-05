@@ -72,46 +72,58 @@ async function main() {
   await page.setCookie({ name: "sos_session", value: cookie, url: BASE });
   await page.goto(`${BASE}/#/tempmail`, { waitUntil: "networkidle0" });
 
-  await page.waitForSelector(".tm-address-tab", { timeout: 5000 });
-  const tabCount = await page.$$eval(".tm-address-tab", (els) => els.length);
-  check("the auto-created address from the ingest fixture appears", tabCount >= 1);
+  await page.waitForSelector(".tm-addr", { timeout: 5000 });
+  const cardCount = await page.$$eval(".tm-addr", (els) => els.length);
+  check("the auto-created address from the ingest fixture appears", cardCount >= 1);
 
-  await page.click(".tm-address-tab-main");
-  await page.waitForSelector(".tm-inbox-row", { timeout: 5000 });
-  const unreadBefore = await page.$eval(".tm-inbox-row", (el) => el.classList.contains("tm-inbox-row-unread"));
+  await page.click(".tm-addr");
+  await page.waitForSelector(".tm-row", { timeout: 5000 });
+  const unreadBefore = await page.$eval(".tm-row", (el) => el.classList.contains("tm-row-unread"));
   check("the fixture message appears unread in the inbox", unreadBefore);
 
-  await page.click(".tm-inbox-row");
+  await page.click(".tm-row");
   await page.waitForSelector(".tm-message-subject", { timeout: 5000 });
   const subject = await page.$eval(".tm-message-subject", (el) => el.textContent);
   check("the message view shows the fixture subject", subject.includes("verify-tempmail fixture"));
 
-  await page.click(".tm-message-back");
-  await page.waitForSelector(".tm-inbox-row", { timeout: 5000 });
+  // The fixture is a plain-text message, so the "Plain text" toggle has
+  // nothing to toggle away from and hides itself. It is checked through the
+  // computed style, not the hidden property: .tm-btn sets display, and an
+  // author rule that sets display outranks the browser stylesheet rule that
+  // hides an element, which is exactly how this button came to sit there
+  // permanently once the buttons here gained a class.
+  const toggleHidden = await page.evaluate(() => {
+    const b = [...document.querySelectorAll(".tm-message .tm-btn")].find((x) => x.textContent === "Plain text");
+    return !b || getComputedStyle(b).display === "none";
+  });
+  check("the plain-text toggle stays hidden on a message with no HTML half", toggleHidden);
+
+  await page.click(".tm-message .tm-btn-back");
+  await page.waitForSelector(".tm-row", { timeout: 5000 });
   // Back triggers an inbox refresh() against the live server (the row is
   // never removed/hidden while the message view is open -- it's only
-  // covered by .tm-message-view's absolute overlay -- so waitForSelector
+  // covered by .tm-message's absolute overlay -- so waitForSelector
   // above resolves on the pre-existing, still-stale row and doesn't by
   // itself wait for that refresh's network round trip to land). Poll for
   // the settled state the same bounded way the delete check below already
-  // waits for .tm-inbox-empty, rather than assuming the refresh is
+  // waits for .tm-inbox-pane .tm-note, rather than assuming the refresh is
   // synchronous.
   await page.waitForFunction(
     () => {
-      const row = document.querySelector(".tm-inbox-row");
-      return row && !row.classList.contains("tm-inbox-row-unread");
+      const row = document.querySelector(".tm-row");
+      return row && !row.classList.contains("tm-row-unread");
     },
     { timeout: 5000 }
   ).catch(() => {});
-  const unreadAfter = await page.$eval(".tm-inbox-row", (el) => el.classList.contains("tm-inbox-row-unread"));
+  const unreadAfter = await page.$eval(".tm-row", (el) => el.classList.contains("tm-row-unread"));
   check("re-opening the inbox shows the message now read", !unreadAfter);
 
-  await page.click(".tm-inbox-row");
-  await page.waitForSelector(".tm-message-delete", { timeout: 5000 });
-  await page.click(".tm-message-delete"); // arms
-  await page.click(".tm-message-delete"); // confirms
-  await page.waitForSelector(".tm-inbox-empty", { timeout: 5000 }).catch(() => {});
-  const rowCountAfterDelete = await page.$$eval(".tm-inbox-row", (els) => els.length);
+  await page.click(".tm-row");
+  await page.waitForSelector(".tm-message .tm-btn-danger", { timeout: 5000 });
+  await page.click(".tm-message .tm-btn-danger"); // arms
+  await page.click(".tm-message .tm-btn-danger"); // confirms
+  await page.waitForSelector(".tm-inbox-pane .tm-note", { timeout: 5000 }).catch(() => {});
+  const rowCountAfterDelete = await page.$$eval(".tm-row", (els) => els.length);
   check("deleting the message removes it from the inbox", rowCountAfterDelete === 0);
 
   await browser.close();

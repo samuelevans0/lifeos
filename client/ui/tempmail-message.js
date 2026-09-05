@@ -11,33 +11,51 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
+function formatSize(bytes) {
+  if (!Number.isFinite(bytes)) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onDeleted }) {
   el.textContent = "";
-  el.className = "tm-message-view";
+  el.className = "tm-message";
 
   const header = document.createElement("div");
-  header.className = "tm-message-header";
+  header.className = "tm-message-head";
   const back = document.createElement("button");
   back.type = "button";
-  back.className = "tm-message-back";
-  back.textContent = "Back";
+  back.className = "tm-btn tm-btn-back";
+  back.textContent = "← Inbox";
   back.addEventListener("click", onBack);
+
+  const headActions = document.createElement("div");
+  headActions.className = "tm-message-head-actions";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "tm-btn";
+  toggle.textContent = "Plain text";
+  toggle.hidden = true;
   const del = document.createElement("button");
   del.type = "button";
-  del.className = "tm-message-delete";
+  del.className = "tm-btn tm-btn-danger";
   del.textContent = "Delete";
-  const delError = document.createElement("span");
-  delError.className = "tm-message-delete-error";
-  header.append(back, del, delError);
+  headActions.append(toggle, del);
+  header.append(back, headActions);
+
+  const sheet = document.createElement("div");
+  sheet.className = "tm-message-sheet";
 
   const meta = document.createElement("div");
   meta.className = "tm-message-meta";
+  const loadingNote = document.createElement("p");
+  loadingNote.className = "tm-note";
+  loadingNote.textContent = "Loading message…";
+  meta.append(loadingNote);
 
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "tm-message-toggle";
-  toggle.textContent = "Plain text";
-  toggle.hidden = true;
+  const delError = document.createElement("p");
+  delError.className = "tm-note tm-note-bad";
 
   const bodyWrap = document.createElement("div");
   bodyWrap.className = "tm-message-body";
@@ -45,7 +63,8 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
   const attachmentsList = document.createElement("div");
   attachmentsList.className = "tm-message-attachments";
 
-  el.append(header, meta, toggle, bodyWrap, attachmentsList);
+  sheet.append(meta, delError, bodyWrap, attachmentsList);
+  el.append(header, sheet);
 
   let htmlMode = true;
   let message = null;
@@ -55,13 +74,14 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
     if (htmlMode && message.htmlBody) {
       const iframe = document.createElement("iframe");
       iframe.className = "tm-message-iframe";
+      iframe.title = "Message contents";
       iframe.sandbox = ""; // no allow-scripts, no allow-same-origin -- fully locked down
       iframe.src = `/api/tempmail/messages/${messageId}/body`;
       bodyWrap.append(iframe);
 
       const loadImages = document.createElement("button");
       loadImages.type = "button";
-      loadImages.className = "tm-message-load-images";
+      loadImages.className = "tm-btn tm-message-load-images";
       loadImages.textContent = "Load remote images";
       loadImages.addEventListener("click", () => {
         iframe.src = `/api/tempmail/messages/${messageId}/body?images=1`;
@@ -82,15 +102,16 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
     renderBody();
   });
 
-  // Two-step confirm, same pattern as the address pane's delete: arm on
+  // Two-step confirm, same pattern as the inbox's address delete: arm on
   // first click, then require a second click to actually fire the request.
-  // A failed DELETE surfaces its message next to the button and disarms
+  // A failed DELETE surfaces its message under the header and disarms
   // rather than leaving the button stuck on "Sure?" with no feedback.
   let armedDelete = false;
   del.addEventListener("click", async () => {
     if (!armedDelete) {
       armedDelete = true;
-      del.textContent = "Sure?";
+      del.textContent = "Confirm delete";
+      del.classList.add("tm-btn-armed");
       delError.textContent = "";
       return;
     }
@@ -103,6 +124,7 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       delError.textContent = err.message;
       armedDelete = false;
       del.textContent = "Delete";
+      del.classList.remove("tm-btn-armed");
     } finally {
       del.disabled = false;
     }
@@ -111,13 +133,19 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
   fetchJson(fetchImpl, `/api/tempmail/messages/${messageId}`)
     .then(({ message: m, attachments }) => {
       message = m;
-      const from = document.createElement("p");
-      from.className = "tm-message-from";
-      from.textContent = `${m.fromName || m.fromAddr || "Unknown sender"} <${m.fromAddr || "?"}>`;
-      const subject = document.createElement("p");
+      meta.textContent = "";
+      const subject = document.createElement("h2");
       subject.className = "tm-message-subject";
       subject.textContent = m.subject || "(no subject)";
-      meta.append(from, subject);
+      const from = document.createElement("p");
+      from.className = "tm-message-from";
+      const fromName = document.createElement("strong");
+      fromName.textContent = m.fromName || m.fromAddr || "Unknown sender";
+      const fromAddr = document.createElement("span");
+      fromAddr.className = "tm-message-from-addr";
+      fromAddr.textContent = m.fromAddr || "?";
+      from.append(fromName, fromAddr);
+      meta.append(subject, from);
 
       toggle.hidden = !m.htmlBody;
       renderBody();
@@ -126,14 +154,19 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       for (const att of attachments) {
         const row = document.createElement("p");
         row.className = "tm-message-attachment";
-        row.textContent = `${att.filename} (${att.mime}, ${att.size} bytes)`;
+        const name = document.createElement("span");
+        name.textContent = att.filename;
+        const detail = document.createElement("span");
+        detail.className = "tm-message-attachment-detail";
+        detail.textContent = `${att.mime} · ${formatSize(att.size)}`;
+        row.append(name, detail);
         attachmentsList.append(row);
       }
     })
     .catch((err) => {
       meta.textContent = "";
       const error = document.createElement("p");
-      error.className = "tm-message-error";
+      error.className = "tm-note tm-note-bad";
       error.textContent = "Couldn't load this message.";
       meta.append(error);
       console.error("message view failed to load:", err);

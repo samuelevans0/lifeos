@@ -17,9 +17,10 @@ import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountNotes } from "./ui/notes.js";
+import { mountTempmail } from "./ui/tempmail-menu.js";
+import { prefetchAddresses } from "./ui/tempmail-address-landing.js";
 import { mountMail } from "./ui/mail.js";
 import { prefetchMail } from "./ui/mail-folders.js";
-import { mountTempmail } from "./ui/tempmail.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
 const NAME = "Samuel";
@@ -209,10 +210,12 @@ const CARDS = [
 ];
 
 // Five slots. "mail" replaces the never-built "timer" placeholder --
-// Phase 5b's scope decision: giving up the unbuilt Phase 6 reservation
-// rather than growing the dock past five tiles or merging Mail into Temp
-// Mail's tile. Whenever Phase 6 (the cubing timer) is eventually specced,
-// it inherits a full dock and needs its own placement decision then.
+// Phase 5b's scope decision (see the design doc and
+// [[2026-09-03 Phase 5b (My Email absorption) scope decided]]): giving up
+// the unbuilt Phase 6 reservation rather than growing the dock past five
+// tiles or merging Mail into Temp Mail's tile. Whenever Phase 6 (the cubing
+// timer) is eventually specced, it inherits a full dock and needs its own
+// placement decision then.
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
@@ -563,10 +566,11 @@ function syncOverlaysWithHash() {
   if (shellHandle) shellHandle.setActiveApp(null);
 }
 
-// Fired on pointer-down, before the tap has even finished. Only Mail has
-// anything to gain here so far: the other apps read from local storage,
-// which is already fast, while its folder list is a server round trip.
+// Fired on pointer-down, before the tap has even finished. Only Temp Mail
+// has anything to gain: the other apps read from local storage, which is
+// already fast, while its address list is a server round trip.
 function onIntent(id) {
+  if (id === "tempmail") void prefetchAddresses(fetch);
   if (id === "mail") void prefetchMail(fetch);
 }
 
