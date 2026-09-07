@@ -88,6 +88,14 @@ export function startSyncing({ sync, screen, onSessionLost }) {
   };
 }
 
+// Set by wireSync() once the sync engine exists; a mutation made before then
+// (or while offline, before wireSync ever runs) has nothing to call, which is
+// fine -- it still sits in the outbox for the next timer/focus tick same as
+// before this existed. A plain mutable reference rather than threading sync
+// through getStore()'s single construction call, which runs (and is cached)
+// long before wireSync does.
+let pushSoon = () => {};
+
 // One IndexedDB connection for the whole app, opened lazily on first card
 // mount and reused after -- both the Habits and (Task 15) Tasks cards read
 // through the same local-first store. Store construction is local-only
@@ -99,7 +107,13 @@ function getStore() {
     storePromise = (async () => {
       const db = await openDb();
       const id = await deviceId();
-      return createStore({ db, deviceId: id });
+      // onQueue: push right after a local add/edit/delete queues, instead of
+      // waiting for the 5-minute timer or the next focus/visibilitychange.
+      // Found 2026-09-06: a task typed on a phone PWA and then backgrounded
+      // could sit unsent for a long time, since iOS suspends the page's JS
+      // rather than letting the queue drain in the background -- the app had
+      // to be fully reopened before it got another chance to run.
+      return createStore({ db, deviceId: id, onQueue: () => pushSoon() });
     })();
   }
   return storePromise;
@@ -655,6 +669,11 @@ function wireSync(store, shell) {
     onApplied: refreshCards,
   });
 
+  // Every local add/edit/delete now nudges the same cycle onWake() below
+  // already uses on focus -- same concurrency guard (a mutation mid-cycle
+  // just waits for the next tick, same as before), same status feedback.
+  pushSoon = () => sync.runOnce();
+
   function onWake() {
     sync.runOnce();
   }
@@ -673,6 +692,9 @@ function wireSync(store, shell) {
       // start the exact 401 loop this exists to stop.
       document.removeEventListener("visibilitychange", onVisibilityWake);
       window.removeEventListener("focus", onWake);
+      // Same reasoning as the two listeners above: a mutation against a
+      // still-open card mid-teardown must not resurrect the stopped sync.
+      pushSoon = () => {};
       mountLoginScreen();
     },
   });

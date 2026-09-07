@@ -7,7 +7,12 @@
 import * as idb from "./idb.js";
 import { incomingWins } from "../../shared/merge.js";
 
-export function createStore({ db, deviceId, now = () => Date.now() }) {
+// onQueue fires after a local mutation queues into the outbox -- the signal
+// wireSync() (client/main.js) uses to push right away instead of waiting for
+// the next timer/focus/visibilitychange tick. Deliberately fire-and-forget
+// from the caller's side: a mutation must never block on, or fail because
+// of, the network.
+export function createStore({ db, deviceId, now = () => Date.now(), onQueue = () => {} }) {
   async function queue(record) {
     await idb.put(db, "outbox", {
       id: record.id,
@@ -17,6 +22,7 @@ export function createStore({ db, deviceId, now = () => Date.now() }) {
       deleted: record.deleted ? 1 : 0,
       body: JSON.stringify(record.body || {}),
     });
+    onQueue();
   }
 
   return {

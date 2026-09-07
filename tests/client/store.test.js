@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { openDb, get as idbGet } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
 
@@ -228,6 +228,47 @@ describe("store: applyRemote()", () => {
 
     const bad = await store.get("bad");
     expect(bad.damaged).toBe(true);
+  });
+});
+
+// Found 2026-09-06: a task typed on a phone PWA and then backgrounded could
+// sit unsent for a long time, because nothing pushed until the next timer
+// tick or the app being reopened, and iOS suspends a backgrounded page's JS
+// rather than letting a timer fire in it. onQueue is the hook wireSync()
+// (client/main.js) uses to push right after a mutation instead of waiting.
+describe("store: onQueue", () => {
+  it("fires after put() queues", async () => {
+    const db = await openDb(`test-store-${dbCounter++}`);
+    const onQueue = vi.fn();
+    const store = createStore({ db, deviceId: "dev-a", onQueue });
+
+    await store.put("task", "t1", { title: "a" });
+
+    expect(onQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires after remove() queues a tombstone", async () => {
+    const db = await openDb(`test-store-${dbCounter++}`);
+    const onQueue = vi.fn();
+    const store = createStore({ db, deviceId: "dev-a", onQueue });
+    await store.put("task", "t1", { title: "a" });
+    onQueue.mockClear();
+
+    await store.remove("t1");
+
+    expect(onQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire for applyRemote -- would turn every pull into a push", async () => {
+    const db = await openDb(`test-store-${dbCounter++}`);
+    const onQueue = vi.fn();
+    const store = createStore({ db, deviceId: "dev-a", onQueue });
+
+    await store.applyRemote([
+      { id: "r1", type: "task", updated_at: 1000, device_id: "dev-b", deleted: 0, body: "{}" },
+    ]);
+
+    expect(onQueue).not.toHaveBeenCalled();
   });
 });
 
