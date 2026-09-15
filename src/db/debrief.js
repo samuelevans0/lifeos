@@ -9,12 +9,15 @@
 const DEFAULTS = { debriefTime: "09:00", debriefEnabled: true, timezone: "America/New_York" };
 
 function rowToState(row) {
-  if (!row) return { ...DEFAULTS, lastSentAt: null, lastResult: null, lastTickAt: null };
+  if (!row) return {
+    ...DEFAULTS, lastSentAt: null, lastClearedDay: null, lastResult: null, lastTickAt: null,
+  };
   return {
     debriefTime: row.debrief_time,
     debriefEnabled: !!row.debrief_enabled,
     timezone: row.timezone,
     lastSentAt: row.last_sent_at,
+    lastClearedDay: row.last_cleared_day,
     lastResult: row.last_result,
     lastTickAt: row.last_tick_at,
   };
@@ -23,7 +26,7 @@ function rowToState(row) {
 export async function getDebriefState(db) {
   const row = await db
     .prepare(
-      "SELECT debrief_time, debrief_enabled, timezone, last_sent_at, last_result, last_tick_at FROM debrief_state WHERE id = 1",
+      "SELECT debrief_time, debrief_enabled, timezone, last_sent_at, last_cleared_day, last_result, last_tick_at FROM debrief_state WHERE id = 1",
     )
     .first();
   return rowToState(row);
@@ -71,5 +74,18 @@ export async function recordTickResult(db, { lastSentAt, lastResult }) {
        ON CONFLICT(id) DO UPDATE SET last_sent_at = excluded.last_sent_at, last_result = excluded.last_result`,
     )
     .bind(lastSentAt, lastResult)
+    .run();
+}
+
+// The close command goes out from the minute tick. This records only the day
+// whose daily debrief was actually closed, leaving the latest delivery result
+// intact for Settings and avoiding a second close push on every later tick.
+export async function recordDebriefCleared(db, civilDay) {
+  await db
+    .prepare(
+      `INSERT INTO debrief_state (id, last_cleared_day) VALUES (1, ?)
+       ON CONFLICT(id) DO UPDATE SET last_cleared_day = excluded.last_cleared_day`,
+    )
+    .bind(civilDay)
     .run();
 }

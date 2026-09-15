@@ -45,6 +45,9 @@
 // via textContent), no inline style="..." (CSSOM/classes only, and this
 // file uses classes exclusively), every handler wired with addEventListener.
 import { createHabitsModel, HabitValidationError } from "../core/habits-model.js";
+import { createGymModel, GymValidationError } from "../core/gym-model.js";
+import { createNotesModel } from "../core/notes-model.js";
+import { importNoteSources, NotesImportError, readNoteSources } from "../core/notes-import.js";
 import { buildBackupSection } from "./backup.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
@@ -707,6 +710,170 @@ function buildHabitsSection(store) {
 }
 
 // ---------------------------------------------------------------------------
+// Gym exercises and Obsidian import. They live in Settings rather than their
+// daily screens: working out and writing are the focused flows; maintaining a
+// master list or importing a phone vault is occasional setup work.
+// ---------------------------------------------------------------------------
+
+function buildGymExercisesSection(store) {
+  const wrap = section("Gym exercises");
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "This is your one master exercise list. The Gym screen always uses it in this order.";
+
+  const model = createGymModel(store);
+  const form = document.createElement("form");
+  form.className = "settings-form";
+  const nameField = field("Add an exercise");
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "settings-input";
+  nameInput.maxLength = 80;
+  nameInput.placeholder = "Lat pulldowns";
+  nameField.append(nameInput);
+  const add = document.createElement("button");
+  add.type = "submit";
+  add.className = "settings-submit";
+  add.textContent = "Add exercise";
+  const status = statusLine("settings-hint");
+  form.append(nameField, add, status);
+
+  const list = document.createElement("div");
+  list.className = "settings-list";
+  wrap.append(hint, form, list);
+
+  async function refresh() {
+    const exercises = await model.listExercises();
+    list.textContent = "";
+    if (!exercises.length) {
+      const empty = document.createElement("p");
+      empty.className = "settings-empty";
+      empty.textContent = "No exercises yet.";
+      list.append(empty);
+      return;
+    }
+    exercises.forEach((exercise, index) => {
+      const row = document.createElement("div");
+      row.className = "settings-row settings-gym-row";
+      const edit = document.createElement("input");
+      edit.type = "text";
+      edit.className = "settings-input settings-gym-name";
+      edit.maxLength = 80;
+      edit.value = exercise.name;
+      edit.setAttribute("aria-label", `Exercise name: ${exercise.name}`);
+      const save = document.createElement("button");
+      save.type = "button";
+      save.className = "settings-action";
+      save.textContent = "Save";
+      save.addEventListener("click", async () => {
+        try {
+          save.disabled = true;
+          await model.rename(exercise.id, edit.value);
+          status.className = "settings-success";
+          status.textContent = "Saved.";
+          await refresh();
+        } catch (error) {
+          status.className = "settings-error";
+          status.textContent = error instanceof GymValidationError ? error.message : "Couldn’t save that exercise.";
+        } finally {
+          save.disabled = false;
+        }
+      });
+      const up = document.createElement("button");
+      up.type = "button";
+      up.className = "settings-action";
+      up.textContent = "Up";
+      up.disabled = index === 0;
+      up.addEventListener("click", async () => { await model.move(exercise.id, -1); await refresh(); });
+      const down = document.createElement("button");
+      down.type = "button";
+      down.className = "settings-action";
+      down.textContent = "Down";
+      down.disabled = index === exercises.length - 1;
+      down.addEventListener("click", async () => { await model.move(exercise.id, 1); await refresh(); });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "settings-action settings-action-danger";
+      remove.textContent = "Remove";
+      let armed = false;
+      remove.addEventListener("click", async () => {
+        if (!armed) {
+          armed = true;
+          remove.textContent = "Sure?";
+          return;
+        }
+        await model.remove(exercise.id);
+        await refresh();
+      });
+      row.append(edit, save, up, down, remove);
+      list.append(row);
+    });
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      add.disabled = true;
+      await model.add(nameInput.value);
+      nameInput.value = "";
+      status.className = "settings-success";
+      status.textContent = "Exercise added.";
+      await refresh();
+    } catch (error) {
+      status.className = "settings-error";
+      status.textContent = error instanceof GymValidationError ? error.message : "Couldn’t add that exercise.";
+    } finally {
+      add.disabled = false;
+    }
+  });
+
+  refresh().catch(() => {
+    status.className = "settings-error";
+    status.textContent = "Couldn’t load your exercise list.";
+  });
+  return wrap;
+}
+
+function buildNotesImportSection(store) {
+  const wrap = section("Import Obsidian notes");
+  const hint = document.createElement("p");
+  hint.className = "settings-hint";
+  hint.textContent = "Choose Markdown files or a ZIP export from Files. Every imported file becomes a SamuelOS note; the originals stay unchanged.";
+  const chooser = document.createElement("input");
+  chooser.type = "file";
+  chooser.accept = ".md,.zip,text/markdown,application/zip";
+  chooser.multiple = true;
+  chooser.className = "settings-file-input";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "settings-submit";
+  button.textContent = "Choose notes or ZIP";
+  const status = statusLine("settings-hint");
+  const model = createNotesModel(store);
+  button.addEventListener("click", () => chooser.click());
+  chooser.addEventListener("change", async () => {
+    if (!chooser.files?.length) return;
+    button.disabled = true;
+    status.className = "settings-hint";
+    status.textContent = "Importing notes…";
+    try {
+      const sources = await readNoteSources(chooser.files);
+      const count = await importNoteSources(model, sources);
+      status.className = "settings-success";
+      status.textContent = `${count} note${count === 1 ? "" : "s"} imported.`;
+    } catch (error) {
+      status.className = "settings-error";
+      status.textContent = error instanceof NotesImportError ? error.message : "Couldn’t import those notes. Try again.";
+    } finally {
+      chooser.value = "";
+      button.disabled = false;
+    }
+  });
+  wrap.append(hint, chooser, button, status);
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
 // Backup export/import -- Task 17. buildBackupSection (client/ui/backup.js)
 // owns the whole section, including the `dataset.section = "backup"` mount
 // point this file originally reserved; settings.js only wires it in.
@@ -1286,6 +1453,8 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
     buildTempmailSection(fetchImpl),
     buildMailSection(fetchImpl),
     buildHabitsSection(store),
+    buildGymExercisesSection(store),
+    buildNotesImportSection(store),
     buildBackupSection(store),
     buildSessionsSection(fetchImpl),
   );

@@ -187,21 +187,33 @@ export function createHabitsModel(store) {
     async editHabit(id, fields, today) {
       const row = await store.get(id);
       if (!row) return;
+      const prior = { ...row.body };
       const body = { ...row.body };
       if (fields.name !== undefined) body.name = String(fields.name).trim();
-      if (fields.unit !== undefined) body.unit = String(fields.unit).trim();
-      if (fields.target !== undefined) {
+      if (fields.kind !== undefined) body.kind = fields.kind === "quantity" ? "quantity" : "check";
+      if (body.kind === "quantity" && fields.unit !== undefined) body.unit = String(fields.unit).trim();
+      if (body.kind === "quantity" && fields.target !== undefined) {
         body.target = Math.max(1, Math.trunc(Number(fields.target)) || 1);
+      }
+      if (body.kind === "quantity" && !body.target) body.target = 1;
+      if (body.kind === "check") {
+        body.target = 1;
+        body.unit = null;
       }
       await store.put("habit", id, body);
 
-      if (body.kind === "quantity" && today) {
+      const kindChanged = prior.kind !== body.kind;
+      if ((kindChanged || body.kind === "quantity") && today) {
         const { entries } = await readAll();
-        const entry = findEntry(entries, id, today);
-        if (entry) {
+        for (const entry of entries.filter((candidate) => candidate.habitId === id)) {
           const value = Number(entry.value) || 0;
-          await store.put("habit_entry", entryId(id, today), {
-            habitId: id, date: today, value, metTarget: value >= body.target,
+          const metTarget = entry.date === today
+            ? (body.kind === "quantity" ? value >= body.target : value >= 1)
+            : isComplete(prior, entry);
+          // Reuse the exact existing record id. In particular, never write a
+          // past entry through today's deterministic key.
+          await store.put("habit_entry", entry.id, {
+            habitId: id, date: entry.date, value, metTarget,
           });
         }
       }

@@ -1,0 +1,161 @@
+// Today's workout, deliberately without a routine picker, history pane, or
+// completion button. The only job here is entering the three sets in front
+// of the owner; exercise management stays in Settings.
+
+import { createGymModel, GymValidationError, isComplete } from "../core/gym-model.js";
+import { todayCivil } from "../core/civil.js";
+
+function gymDay() {
+  return todayCivil(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone, "00:00");
+}
+
+function readableDay(day) {
+  return new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
+    weekday: "short", month: "short", day: "numeric",
+  });
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function mountGym(root, { store }) {
+  const model = createGymModel(store);
+  let day = gymDay();
+  let closed = false;
+  const writes = new Map();
+
+  root.textContent = "";
+  const overlay = el("div", "gym-overlay");
+  const panel = el("section", "gym-panel");
+  const head = el("header", "gym-head");
+  const heading = el("div", "gym-heading");
+  heading.append(el("p", "gym-kicker", "Gym"), el("h1", "gym-title", "Today’s workout"));
+  const close = el("button", "gym-close", "Close");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close Gym");
+  close.addEventListener("click", () => { location.hash = ""; });
+  head.append(heading, close);
+
+  const body = el("div", "gym-body");
+  const date = el("p", "gym-date");
+  const list = el("div", "gym-list");
+  const status = el("p", "gym-status");
+  status.setAttribute("role", "status");
+  body.append(date, list, status);
+  panel.append(head, body);
+  overlay.append(panel);
+  root.append(overlay);
+
+  function setStatus(message = "", error = false) {
+    status.className = error ? "gym-status gym-status-error" : "gym-status";
+    status.textContent = message;
+  }
+
+  function markComplete(header, complete) {
+    const existing = header.querySelector(".gym-complete");
+    if (complete && !existing) {
+      const mark = el("span", "gym-complete", "✓");
+      mark.setAttribute("aria-label", "All three sets complete");
+      header.append(mark);
+    }
+    if (!complete && existing) existing.remove();
+  }
+
+  function inputFor(exercise, set, setIndex, field, header) {
+    const wrap = el("label", "gym-field");
+    const label = el("span", "gym-field-label", field === "weight" ? "Pounds" : "Reps");
+    const input = document.createElement("input");
+    input.className = "gym-input";
+    input.type = "number";
+    input.min = field === "weight" ? "0" : "1";
+    input.step = field === "weight" ? "any" : "1";
+    input.inputMode = field === "weight" ? "decimal" : "numeric";
+    input.value = set[field] === "" ? "" : String(set[field]);
+    if (set[field] === "" && exercise.previousSets[setIndex][field] !== "") {
+      input.placeholder = String(exercise.previousSets[setIndex][field]);
+    }
+    input.setAttribute("aria-label", `${exercise.name}, set ${setIndex + 1}, ${field === "weight" ? "pounds" : "reps"}`);
+    input.addEventListener("input", () => {
+      exercise.sets[setIndex][field] = input.value === "" ? "" : Number(input.value);
+      markComplete(header, isComplete(exercise.sets));
+      const key = exercise.id;
+      const previous = writes.get(key) || Promise.resolve();
+      const write = previous.catch(() => {}).then(() => model.saveSet(exercise.id, day, setIndex, field, input.value));
+      writes.set(key, write);
+      write.catch((error) => {
+        if (error instanceof GymValidationError) setStatus(error.message, true);
+        else setStatus("Couldn’t save that set. Try again.", true);
+      });
+    });
+    wrap.append(label, input);
+    return wrap;
+  }
+
+  function exerciseView(exercise) {
+    const section = el("section", "gym-exercise");
+    const header = el("div", "gym-exercise-head");
+    header.append(el("h2", "gym-exercise-name", exercise.name));
+    markComplete(header, isComplete(exercise.sets));
+
+    const sets = el("div", "gym-sets");
+    exercise.sets.forEach((set, index) => {
+      const column = el("div", "gym-set");
+      column.append(el("h3", "gym-set-title", `Set ${index + 1}`));
+      column.append(inputFor(exercise, set, index, "weight", header));
+      column.append(inputFor(exercise, set, index, "reps", header));
+      sets.append(column);
+    });
+    const last = el("p", "gym-last-done", exercise.lastDone ? `Last time done: ${readableDay(exercise.lastDone)}` : "Not done yet");
+    section.append(header, sets, last);
+    return section;
+  }
+
+  async function refresh() {
+    day = gymDay();
+    date.textContent = readableDay(day);
+    setStatus();
+    const exercises = await model.load(day);
+    list.textContent = "";
+    if (!exercises.length) {
+      list.append(el("p", "gym-empty", "Your exercise list is empty. Add exercises in Settings."));
+      return;
+    }
+    for (const exercise of exercises) list.append(exerciseView(exercise));
+  }
+
+  function onKeydown(event) {
+    if (event.key === "Escape") location.hash = "";
+  }
+  document.addEventListener("keydown", onKeydown);
+  // Gym opens from local storage immediately, which is right for an offline
+  // workout but means a newly installed device can paint before its first
+  // sync pull lands. main.js emits this only after rows were actually written;
+  // reloading here gives that first open the same master list the next open
+  // would have had, without waiting for a manual close/reopen.
+  function onSyncApplied() {
+    refresh().catch(() => setStatus("Couldn’t refresh today’s workout. Reload to try again.", true));
+  }
+  window.addEventListener("samuelos-sync-applied", onSyncApplied);
+
+  // A running app can survive midnight. Refresh at the next local midnight
+  // rather than relying on a later reopen, so yesterday's values disappear
+  // exactly when the new day begins while remaining available as grey hints.
+  const now = new Date();
+  const nextMidnight = new Date(now);
+  nextMidnight.setHours(24, 0, 1, 0);
+  const midnightTimer = setTimeout(() => {
+    if (!closed) refresh().catch(() => setStatus("Couldn’t load today’s workout. Reload to try again.", true));
+  }, nextMidnight.getTime() - now.getTime());
+
+  refresh().catch(() => setStatus("Couldn’t load today’s workout. Reload to try again.", true));
+  return () => {
+    closed = true;
+    clearTimeout(midnightTimer);
+    document.removeEventListener("keydown", onKeydown);
+    window.removeEventListener("samuelos-sync-applied", onSyncApplied);
+  };
+}

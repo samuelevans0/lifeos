@@ -106,9 +106,9 @@ function buildRow(habit, model, refresh) {
     info.append(nameRow, streak);
   }
 
-  // Edit form. A quantity habit gets its goal and unit here too -- both were
-  // set-once at creation, so a typo in a unit or a goal you outgrew meant
-  // deleting the habit and losing its history to fix it.
+  // Edit form. The type is editable as well as the name, goal and unit, so a
+  // habit can grow from a simple check into a count (or shrink back) without
+  // throwing away its streak history.
   function renderRenameForm() {
     info.textContent = "";
 
@@ -124,37 +124,50 @@ function buildRow(habit, model, refresh) {
     input.setAttribute("aria-label", `Rename ${habit.name}`);
     form.append(input);
 
-    let targetInput = null;
-    let unitInput = null;
-
-    if (habit.kind === "quantity") {
-      const row = document.createElement("div");
-      row.className = "habits-edit-quantity";
-
-      targetInput = document.createElement("input");
-      targetInput.type = "number";
-      targetInput.className = "habits-rename-input";
-      targetInput.min = "1";
-      targetInput.step = "1";
-      targetInput.value = String(habit.target ?? 1);
-      targetInput.setAttribute("aria-label", `Daily goal for ${habit.name}`);
-
-      unitInput = document.createElement("input");
-      unitInput.type = "text";
-      unitInput.className = "habits-rename-input";
-      unitInput.maxLength = 24;
-      unitInput.placeholder = "unit";
-      unitInput.value = habit.unit || "";
-      unitInput.setAttribute("aria-label", `Unit for ${habit.name}`);
-
-      row.append(targetInput, unitInput);
-      form.append(row);
-
-      const note = document.createElement("p");
-      note.className = "habits-edit-note";
-      note.textContent = "Past days keep the goal they were completed under.";
-      form.append(note);
+    const kindInput = document.createElement("select");
+    kindInput.className = "habits-rename-input";
+    kindInput.setAttribute("aria-label", `Type for ${habit.name}`);
+    for (const [value, label] of [["check", "Checkbox"], ["quantity", "Count"]]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      option.selected = habit.kind === value;
+      kindInput.append(option);
     }
+    form.append(kindInput);
+
+    const quantityRow = document.createElement("div");
+    quantityRow.className = "habits-edit-quantity";
+    const targetInput = document.createElement("input");
+    targetInput.type = "number";
+    targetInput.className = "habits-rename-input";
+    targetInput.min = "1";
+    targetInput.step = "1";
+    targetInput.value = String(habit.target ?? 1);
+    targetInput.setAttribute("aria-label", `Daily goal for ${habit.name}`);
+
+    const unitInput = document.createElement("input");
+    unitInput.type = "text";
+    unitInput.className = "habits-rename-input";
+    unitInput.maxLength = 24;
+    unitInput.placeholder = "unit";
+    unitInput.value = habit.unit || "";
+    unitInput.setAttribute("aria-label", `Unit for ${habit.name}`);
+    quantityRow.append(targetInput, unitInput);
+    form.append(quantityRow);
+
+    const note = document.createElement("p");
+    note.className = "habits-edit-note";
+    note.textContent = "Past days keep the result they already earned.";
+    form.append(note);
+
+    function syncKindFields() {
+      const isQuantity = kindInput.value === "quantity";
+      quantityRow.hidden = !isQuantity;
+      targetInput.required = isQuantity;
+    }
+    kindInput.addEventListener("change", syncKindFields);
+    syncKindFields();
 
     const actions = document.createElement("div");
     actions.className = "habits-rename-actions";
@@ -180,8 +193,11 @@ function buildRow(habit, model, refresh) {
       save.disabled = true;
       try {
         const fields = { name: trimmed };
-        if (targetInput) fields.target = targetInput.value;
-        if (unitInput) fields.unit = unitInput.value;
+        fields.kind = kindInput.value;
+        if (kindInput.value === "quantity") {
+          fields.target = targetInput.value;
+          fields.unit = unitInput.value;
+        }
         // currentToday(), never new Date(): today is re-stamped against the
         // new goal and every other civil date in this card comes from the
         // same one definition.

@@ -169,16 +169,12 @@ describe("reminders", () => {
     expect(out[0].body).toBe("now · 14:00");
   });
 
-  it("fires for an untimed reminder in whole days, at 09:00", () => {
+  it("leaves an untimed reminder to the daily debrief instead of duplicating it at 09:00", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T13:00:00Z"),
       reminders: [{ id: "t2", title: "Sweep the garage", due: "2026-08-21", alerts: [0] }],
     });
-    expect(out.map((r) => r.key)).toEqual(["t2|2026-08-21|0"]);
-    // NOT "today · all day". A reminder with no time is untimed, not all-day
-    // -- "all day" describes something that occupies the whole day, and
-    // sweeping the garage is not that. The owner asked for this specifically.
-    expect(out[0].body).toBe("Due today");
+    expect(out).toEqual([]);
   });
 
   // The other half of the same rule, and the reason it is not just a string

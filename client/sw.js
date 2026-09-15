@@ -44,15 +44,17 @@ const SHELL_ASSETS = [
 // than silently doing nothing.
 const FALLBACK_TITLE = "SamuelOS";
 const FALLBACK_BODY = "You have an update.";
+const DAILY_DEBRIEF_TAG = "daily-debrief";
 
 export async function handlePush(event, deps) {
-  const { showNotification, setBadge } = deps;
+  const { showNotification, setBadge, closeNotifications } = deps;
   let title = FALLBACK_TITLE;
   let body = FALLBACK_BODY;
   // undefined, not 0. A payload that carries no count must leave the badge
   // alone -- writing 0 would clear a genuine count every time any other kind
   // of push arrived.
   let badge;
+  let kind = null;
 
   try {
     if (event && event.data) {
@@ -61,6 +63,7 @@ export async function handlePush(event, deps) {
         title = parsed.title;
         body = parsed.body;
       }
+      if (parsed && typeof parsed.kind === "string") kind = parsed.kind;
       if (parsed && Number.isInteger(parsed.badge) && parsed.badge >= 0) {
         badge = parsed.badge;
       }
@@ -72,8 +75,33 @@ export async function handlePush(event, deps) {
     // notification outright (rule 4 of this task).
   }
 
+  // A close command is still a real push, so it wakes the installed app even
+  // while it is not open. It intentionally produces no new notification:
+  // its only job is removing the tagged daily debrief after its reminders are
+  // cleared or its day ends.
+  if (kind === "clear-daily-debrief") {
+    if (typeof closeNotifications === "function") {
+      try {
+        await closeNotifications(DAILY_DEBRIEF_TAG);
+      } catch {
+        // Browsers may not expose an existing notification after a restart.
+      }
+    }
+    if (typeof setBadge === "function") {
+      try {
+        await setBadge(0);
+      } catch {
+        // Clearing an icon badge is secondary to closing the notification.
+      }
+    }
+    return;
+  }
+
   try {
-    await showNotification(title, { body });
+    const options = kind === "daily-debrief"
+      ? { body, tag: DAILY_DEBRIEF_TAG, requireInteraction: true }
+      : { body };
+    await showNotification(title, options);
   } catch {
     // A showNotification rejection (permission revoked mid-flight, a
     // browser quirk) must not propagate out of handlePush either, for the
@@ -203,6 +231,10 @@ if (typeof self !== "undefined") {
             return typeof nav.setAppBadge === "function" ? nav.setAppBadge(count) : Promise.resolve();
           }
           return typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : Promise.resolve();
+        },
+        closeNotifications: async (tag) => {
+          const notifications = await self.registration.getNotifications({ tag });
+          for (const notification of notifications) notification.close();
         },
       })
     );

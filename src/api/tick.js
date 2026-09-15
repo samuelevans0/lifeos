@@ -5,7 +5,7 @@
 // test that keeps it that way. Auth here is HMAC only (src/lib/hmac.js).
 import { HttpError, json } from "../lib/http.js";
 import { verifyTickSignature } from "../lib/hmac.js";
-import { getDebriefState, recordTick, recordTickResult } from "../db/debrief.js";
+import { getDebriefState, recordDebriefCleared, recordTick, recordTickResult } from "../db/debrief.js";
 import { listPushSubscriptions, removePushSubscription } from "../db/push.js";
 import { composeDebrief } from "../brief/debrief.js";
 import { sendPush } from "../lib/webpush.js";
@@ -143,7 +143,7 @@ async function sendAndRecord(env, debrief, subs, now) {
       let outcome;
       try {
         outcome = await sendPush(env, sub, {
-          title: debrief.title, body: debrief.body, badge: debrief.badge,
+          title: debrief.title, body: debrief.body, badge: debrief.badge, kind: "daily-debrief",
         });
       } catch {
         // sendPush's own fetch call already can't throw (webpush.js catches
@@ -312,6 +312,56 @@ async function runReminders(env, now) {
     console.error("reminder pass failed during tick:", errMsg(err));
   }
 }
+
+// Close the tagged daily debrief once its own reminder list is empty, and no
+// later than the first tick of the next civil day. A close is retried on each
+// minute tick until at least one subscription accepts it; recording the civil
+// day then prevents a second close push for the same debrief.
+async function clearDailyDebriefWhenSettled(env, now) {
+  try {
+    const state = await getDebriefState(env.DB);
+    if (state.lastSentAt == null) return;
+
+    const today = todayCivil(now, state.timezone);
+    const sentDay = todayCivil(new Date(state.lastSentAt), state.timezone);
+    const yesterdayDebrief = sentDay !== today;
+    let remindersCleared = false;
+
+    if (!yesterdayDebrief) {
+      const { reminders } = await loadRemindables(env.DB);
+      remindersCleared = badgeCount(reminders, today) === 0;
+    }
+
+    if ((!yesterdayDebrief && !remindersCleared) || state.lastClearedDay === sentDay) return;
+
+    const subs = await listPushSubscriptions(env.DB);
+    if (subs.length === 0) {
+      await recordDebriefCleared(env.DB, sentDay);
+      return;
+    }
+
+    let delivered = 0;
+    for (const sub of subs) {
+      let outcome;
+      try {
+        outcome = await sendPush(env, sub, { kind: "clear-daily-debrief", badge: 0 });
+      } catch {
+        outcome = { ok: false, gone: false };
+      }
+      if (outcome.gone) {
+        try {
+          await removePushSubscription(env.DB, sub.endpoint);
+        } catch {
+          // Pruning a dead destination cannot block a future close retry.
+        }
+      }
+      if (outcome.ok) delivered++;
+    }
+    if (delivered > 0) await recordDebriefCleared(env.DB, sentDay);
+  } catch (err) {
+    console.error("daily debrief cleanup failed during tick:", errMsg(err));
+  }
+}
 export async function handleTick(request, env, ctx) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-tick-signature");
@@ -342,6 +392,11 @@ export async function handleTick(request, env, ctx) {
   // already went out". An afternoon reminder fires on an afternoon tick --
   // which is a tick that returns 204 within the next thirty lines.
   ctx.waitUntil(runReminders(env, now));
+
+  // Independent of the morning-send branches below: it has to run after the
+  // brief has already gone out, and at midnight when the regular send is not
+  // due at all.
+  ctx.waitUntil(clearDailyDebriefWhenSettled(env, now));
 
   // Same reasoning again: the temp-mail retention sweep is opportunistic
   // housekeeping, not part of the debrief, and must inherit none of its

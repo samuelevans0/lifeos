@@ -17,6 +17,7 @@ import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountNotes } from "./ui/notes.js";
+import { mountGym } from "./ui/gym.js";
 import { mountTempmail } from "./ui/tempmail-menu.js";
 import { prefetchAddresses } from "./ui/tempmail-address-landing.js";
 import { mountMail } from "./ui/mail.js";
@@ -139,6 +140,11 @@ function refreshCards() {
       .then(refresh)
       .catch((err) => console.error(`${id} card failed to refresh after a sync pull:`, err));
   }
+  // The dashboard cards are not the only local-first surfaces. Gym is an
+  // overlay and intentionally has no dashboard card, so it listens for this
+  // one applied-row signal to avoid a fresh device opening to an empty list
+  // until it is closed and reopened.
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos-sync-applied"));
 }
 
 function habitsCard() {
@@ -223,18 +229,19 @@ const CARDS = [
   calendarCard(),
 ];
 
-// Five slots. "mail" replaces the never-built "timer" placeholder --
+// Six slots. "mail" replaces the never-built "timer" placeholder --
 // Phase 5b's scope decision (see the design doc and
 // [[2026-09-03 Phase 5b (My Email absorption) scope decided]]): giving up
 // the unbuilt Phase 6 reservation rather than growing the dock past five
-// tiles or merging Mail into Temp Mail's tile. Whenever Phase 6 (the cubing
-// timer) is eventually specced, it inherits a full dock and needs its own
-// placement decision then.
+// tiles or merging Mail into Temp Mail's tile. Gym is the first later app to
+// intentionally grow the dock: Samuel wants it alongside the daily tools,
+// not hidden behind Settings or folded into another app.
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
   { id: "mail", label: "Mail", icon: "EM", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
+  { id: "gym", label: "Gym", icon: "GY", enabled: true },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
 
@@ -444,6 +451,50 @@ function closeNotes() {
   if (notesMount) notesMount.textContent = "";
 }
 
+// Gym follows the Notes overlay lifecycle: it is local-first and owns one
+// document-level Escape listener, so a synchronous open flag and explicit
+// unmount prevent duplicate panels and listener leaks during fast hash changes.
+let gymMount = null;
+let gymUnmount = null;
+let gymOpen = false;
+
+function ensureGymMount() {
+  if (!gymMount) {
+    gymMount = document.createElement("div");
+    document.body.append(gymMount);
+  }
+  return gymMount;
+}
+
+function openGym() {
+  if (gymOpen) return;
+  gymOpen = true;
+  setOverlayOpen(true);
+  const mountEl = ensureGymMount();
+  getStore()
+    .then((store) => { gymUnmount = mountGym(mountEl, { store }); })
+    .catch((err) => {
+      console.error("gym failed to mount:", err);
+      gymUnmount = null;
+      mountEl.textContent = "";
+      const message = document.createElement("p");
+      message.className = "settings-error";
+      message.textContent = "Couldn't load Gym. Reload to try again.";
+      mountEl.append(message);
+    });
+}
+
+function closeGym() {
+  if (!gymOpen) return;
+  gymOpen = false;
+  setOverlayOpen(false);
+  if (gymUnmount) {
+    gymUnmount();
+    gymUnmount = null;
+  }
+  if (gymMount) gymMount.textContent = "";
+}
+
 // Temp Mail's overlay, same lazily-created mount pattern as Notes above.
 // mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
 // involved, per the design doc -- so this follows the Settings/Calendar
@@ -548,33 +599,39 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeNotes(); closeTempmail(); closeMail(); openSettings();
+    closeCalendar(); closeNotes(); closeGym(); closeTempmail(); closeMail(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); closeNotes(); closeTempmail(); closeMail(); openCalendar();
+    closeSettings(); closeNotes(); closeGym(); closeTempmail(); closeMail(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
     return;
   }
   if (location.hash === "#/notes") {
-    closeSettings(); closeCalendar(); closeTempmail(); closeMail(); openNotes();
+    closeSettings(); closeCalendar(); closeGym(); closeTempmail(); closeMail(); openNotes();
     if (shellHandle) shellHandle.setActiveApp("notes");
     return;
   }
   if (location.hash === "#/tempmail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeMail(); openTempmail();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeMail(); openTempmail();
     if (shellHandle) shellHandle.setActiveApp("tempmail");
     return;
   }
   if (location.hash === "#/mail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeTempmail(); openMail();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeTempmail(); openMail();
     if (shellHandle) shellHandle.setActiveApp("mail");
+    return;
+  }
+  if (location.hash === "#/gym") {
+    closeSettings(); closeCalendar(); closeNotes(); closeTempmail(); closeMail(); openGym();
+    if (shellHandle) shellHandle.setActiveApp("gym");
     return;
   }
   closeSettings();
   closeCalendar();
   closeNotes();
+  closeGym();
   closeTempmail();
   closeMail();
   if (shellHandle) shellHandle.setActiveApp(null);
@@ -594,6 +651,7 @@ function onNavigate(id) {
   if (id === "notes") location.hash = "#/notes";
   if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";
+  if (id === "gym") location.hash = "#/gym";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's

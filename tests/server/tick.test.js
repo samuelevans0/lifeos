@@ -70,7 +70,7 @@ async function setDebriefState(overrides = {}) {
 }
 
 async function debriefStateRow() {
-  return env.DB.prepare("SELECT last_sent_at, last_result, last_tick_at FROM debrief_state WHERE id = 1").first();
+  return env.DB.prepare("SELECT last_sent_at, last_cleared_day, last_result, last_tick_at FROM debrief_state WHERE id = 1").first();
 }
 
 const task = (extra = {}) => ({
@@ -594,6 +594,48 @@ describe("/api/tick", () => {
     // Phase 3: the brief NAMES what is outstanding rather than counting it.
     expect(payload.body).toContain("Overdue: t");
     expect(payload.body).not.toMatch(/\d+ overdue/);
+  });
+
+  it("closes the daily debrief after every reminder is cleared", async () => {
+    vi.setSystemTime(new Date("2026-08-12T14:00:00Z")); // 10:00 EDT
+    await setDebriefState({ last_sent_at: new Date("2026-08-12T13:00:00Z").getTime() });
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+
+    let captured = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      captured = new Uint8Array(init.body);
+      return new Response("", { status: 201 });
+    }));
+
+    await tick();
+
+    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 0 });
+    expect((await debriefStateRow()).last_cleared_day).toBe("2026-08-12");
+  });
+
+  it("closes yesterday's daily debrief on the midnight tick", async () => {
+    vi.setSystemTime(new Date("2026-08-13T04:00:00Z")); // 00:00 EDT
+    await setDebriefState({ last_sent_at: new Date("2026-08-12T13:00:00Z").getTime() });
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+
+    let captured = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      captured = new Uint8Array(init.body);
+      return new Response("", { status: 201 });
+    }));
+
+    await tick();
+
+    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 0 });
+    expect((await debriefStateRow()).last_cleared_day).toBe("2026-08-12");
   });
 
   // --- Phase 5a: the tick also runs the temp-mail expiry sweep. ---

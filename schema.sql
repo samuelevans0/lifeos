@@ -50,6 +50,7 @@ CREATE TABLE debrief_state (
   debrief_enabled INTEGER NOT NULL DEFAULT 1,
   timezone        TEXT    NOT NULL DEFAULT 'America/New_York',
   last_sent_at    INTEGER,
+  last_cleared_day TEXT,
   last_result     TEXT,
   last_tick_at    INTEGER  -- heartbeat: written unconditionally on every
                             -- authenticated tick, separate from last_result

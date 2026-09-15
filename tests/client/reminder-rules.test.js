@@ -30,7 +30,7 @@ describe("what a reminder's alert menu offers", () => {
   });
 
   it("says in words what happens instead, since the control is gone", () => {
-    expect(reminderAlertNote(true)).toBe(`On the day, at ${ALL_DAY_HOUR}.`);
+    expect(reminderAlertNote(true)).toBe("Included in your daily debrief.");
     expect(reminderAlertNote(false)).toBe("");
   });
 
@@ -125,7 +125,7 @@ describe("what the push pass does with all of this", () => {
   // 2026-08-10 09:00 in New York.
   const nineAm = Date.UTC(2026, 7, 10, 13, 0, 0);
 
-  it("fires an untimed reminder on the day and ignores a stored lead time", () => {
+  it("leaves an untimed reminder in the daily debrief and ignores a stored lead time", () => {
     // The record still carries "1 day before" -- written before the rule
     // existed, and living on every device that ever synced it. The decision
     // has to be made HERE, not by a migration that would have to find them
@@ -134,7 +134,7 @@ describe("what the push pass does with all of this", () => {
       now: nineAm, timezone: NY,
       reminders: [rem({ alerts: [1] })],
     });
-    expect(out.map((r) => r.key)).toEqual(["r1|2026-08-10|0"]);
+    expect(out).toEqual([]);
   });
 
   it("would have fired it a day early before that rule", () => {
@@ -157,7 +157,7 @@ describe("what the push pass does with all of this", () => {
       .toEqual(["r1|2026-08-10|0", "r1|2026-08-10|30"]);
   });
 
-  it("does NOT buzz about a repeating reminder's future turns", () => {
+  it("does NOT buzz about a repeating untimed reminder's future turns", () => {
     // The wrong version of "show repeating reminders on future dates" expands
     // everywhere. A daily reminder left unticked would then alert every
     // morning while still being overdue from the first one -- which turns
@@ -167,6 +167,6 @@ describe("what the push pass does with all of this", () => {
       now: nineAm, timezone: NY,
       reminders: [rem({ repeat: { kind: "days", n: 1 } })],
     });
-    expect(out.map((r) => r.key)).toEqual(["r1|2026-08-10|0"]);
+    expect(out).toEqual([]);
   });
 });

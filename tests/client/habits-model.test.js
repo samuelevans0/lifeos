@@ -512,4 +512,32 @@ describe("editing a quantity habit after creation", () => {
     expect(row.body.unit).toBe("litres");
     expect(row.body.target).toBe(1); // streak.js relies on target >= 1
   });
+
+  it("changes a checkbox to a count without rewriting past completed days", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Read", kind: "check" }, "2026-08-01");
+    await model.toggle(id, "2026-08-09");
+    await model.toggle(id, "2026-08-10");
+
+    await model.editHabit(id, { kind: "quantity", target: 3, unit: "pages" }, "2026-08-10");
+
+    expect(await model.isDone(id, "2026-08-09")).toBe(true);
+    expect(await model.isDone(id, "2026-08-10")).toBe(false);
+    const today = (await model.load("2026-08-10")).habits[0];
+    expect(today).toMatchObject({ kind: "quantity", target: 3, unit: "pages", value: 1 });
+  });
+
+  it("changes a count to a checkbox while keeping past misses missed", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ name: "Water", kind: "quantity", target: 5 }, "2026-08-01");
+    await model.setQuantity(id, "2026-08-09", 3);
+    await model.setQuantity(id, "2026-08-10", 3);
+
+    await model.editHabit(id, { kind: "check" }, "2026-08-10");
+
+    expect(await model.isDone(id, "2026-08-09")).toBe(false);
+    expect(await model.isDone(id, "2026-08-10")).toBe(true);
+    const today = (await model.load("2026-08-10")).habits[0];
+    expect(today).toMatchObject({ kind: "check", target: 1, unit: null, value: 3 });
+  });
 });

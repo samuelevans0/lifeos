@@ -29,6 +29,30 @@ describe("handlePush", () => {
     expect(showNotification).toHaveBeenCalledWith("3 overdue · 2 due today", { body: "4 habits left" });
   });
 
+  it("keeps a daily debrief visible until the app clears it", async () => {
+    const showNotification = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ title: "GM, Samuel", body: "Reminders: Read", kind: "daily-debrief" })), { showNotification });
+
+    expect(showNotification).toHaveBeenCalledWith("GM, Samuel", {
+      body: "Reminders: Read", tag: "daily-debrief", requireInteraction: true,
+    });
+  });
+
+  it("closes the daily debrief without creating another notification", async () => {
+    const showNotification = vi.fn();
+    const closeNotifications = vi.fn();
+    const setBadge = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ kind: "clear-daily-debrief", badge: 0 })), {
+      showNotification, closeNotifications, setBadge,
+    });
+
+    expect(closeNotifications).toHaveBeenCalledWith("daily-debrief");
+    expect(setBadge).toHaveBeenCalledWith(0);
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
   it("falls back to a generic notification when the payload is empty", async () => {
     const showNotification = vi.fn();
 

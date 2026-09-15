@@ -1,5 +1,27 @@
 # Build log
 
+## Gym tracker and Obsidian import
+
+- Gym is a sixth dock app with one Settings-managed master exercise list.
+  Each exercise has three pounds/reps set columns; a new civil day starts
+  blank, using the last completed workout as faint field hints. A check only
+  appears after all six fields are filled, and the only history shown in the
+  workout is the last completed date. The browser check caught a fresh-device
+  gap: Gym opened from local storage before its first sync pull could land,
+  so it now refreshes when the pull writes records rather than asking the
+  owner to close and reopen it.
+- Settings now imports phone Obsidian notes from selected `.md` files or a
+  normal `.zip` vault export. Imports become separate flat Notes records,
+  preserve Markdown unchanged, give colliding names a safe suffix, and leave
+  the source files untouched. ZIP import caps file count and size and rejects
+  encrypted or unsupported archives.
+- Verification: full `npm test` 972/972 and `npm run build` passed. An
+  isolated local browser run checked the six-tile mobile dock, empty versus
+  completed exercise state, prior-value hints, date-only last-done line, Gym
+  Settings controls, and a selected Markdown import. Not committed or
+  deployed because the checkout already contains unrelated uncommitted daily
+  debrief and habit changes.
+
 ## Temp Mail
 
 - **A deploy was not reaching the phone at all.** Pages serves static assets

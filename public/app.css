@@ -285,7 +285,7 @@ body.app-open .grid { overflow: hidden; }
      the Calendar's list. */
   .card-body { overflow-y: visible; }
 
-  /* A real tab bar: full width, five equal columns, 44px targets, and the
+  /* A real tab bar: full width, six equal columns, 44px targets, and the
      home-indicator inset respected.
 
      It has been all three positioning schemes now, and the history is the
@@ -307,7 +307,7 @@ body.app-open .grid { overflow: hidden; }
   }
   .dock-tiles {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: 0.25rem;
     width: 100%;
   }
@@ -537,6 +537,7 @@ body.app-open .grid { overflow: hidden; }
 
 .habits-rename-form { display: grid; gap: 0.4rem; }
 .habits-edit-quantity { display: grid; grid-template-columns: 5rem 1fr; gap: 0.4rem; }
+.habits-edit-quantity[hidden] { display: none; }
 .habits-edit-note { font-family: var(--mono); font-size: 0.6rem; color: var(--dim); }
 
 .habits-rename-input {
@@ -1572,6 +1573,17 @@ body.dnd-active {
   flex-shrink: 0;
 }
 .settings-action:hover { border-color: var(--accent); color: var(--ink); }
+.settings-action:disabled { opacity: 0.4; cursor: default; }
+.settings-action-danger { color: var(--bad); }
+.settings-gym-row { flex-wrap: wrap; }
+.settings-gym-name { flex: 1 1 12rem; min-width: 0; }
+.settings-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 
 /* Divides one settings section into two labelled lists (active habits,
    then archived). Quieter than .settings-section-heading on purpose -- it
@@ -1590,6 +1602,116 @@ body.dnd-active {
   font-size: 0.72rem;
   color: var(--dim);
   padding: 0.15rem 0;
+}
+
+/* --- Gym --------------------------------------------------------------- */
+/* Gym is an entry sheet, not another dashboard. The only repeated surface is
+   an exercise because its three sets genuinely form a unit; Settings owns
+   changing that list and history stays quietly behind the current day. */
+.gym-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--scrim);
+}
+.gym-panel {
+  width: min(52rem, 100%);
+  height: 88dvh;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+.gym-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+}
+.gym-kicker, .gym-date, .gym-set-title, .gym-field-label, .gym-last-done {
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--dim);
+}
+.gym-kicker { font-size: 0.65rem; }
+.gym-title { font-size: 1.5rem; line-height: 1.1; letter-spacing: -0.02em; }
+.gym-close {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  padding: 0.5rem 0.7rem;
+  text-transform: uppercase;
+}
+.gym-close:hover, .gym-close:focus-visible { border-color: var(--accent); color: var(--ink); }
+.gym-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 1rem 1.25rem 1.5rem;
+}
+.gym-date { font-size: 0.68rem; margin-bottom: 0.85rem; }
+.gym-list { display: grid; gap: 0.8rem; }
+.gym-exercise {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+}
+.gym-exercise-head { display: flex; align-items: center; gap: 0.45rem; min-height: 1.65rem; }
+.gym-exercise-name { font-size: 1.1rem; letter-spacing: -0.015em; }
+.gym-complete { color: var(--accent); font-size: 1.25rem; font-weight: 700; line-height: 1; }
+.gym-sets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gym-set { display: grid; gap: 0.45rem; min-width: 0; padding: 0 0.7rem; }
+.gym-set + .gym-set { border-left: 1px solid var(--line); }
+.gym-set:first-child { padding-left: 0; }
+.gym-set:last-child { padding-right: 0; }
+.gym-set-title { font-size: 0.62rem; }
+.gym-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.35rem; }
+.gym-field-label { font-size: 0.56rem; }
+.gym-input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0.48rem 0.45rem;
+}
+.gym-input::placeholder { color: var(--dim); opacity: 0.62; }
+.gym-input:focus { border-color: var(--accent); outline: none; }
+.gym-last-done { border-top: 1px solid var(--line); font-size: 0.6rem; padding-top: 0.7rem; }
+.gym-empty, .gym-status { color: var(--dim); font-size: 0.82rem; line-height: 1.45; }
+.gym-status { min-height: 1.2rem; margin-top: 0.7rem; }
+.gym-status-error { color: var(--bad); }
+
+@media (max-width: 640px) {
+  .gym-overlay { padding: 0; }
+  .gym-panel { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
+  .gym-head { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+  .gym-body { padding-inline: 0.8rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .gym-exercise { padding: 0.85rem; }
+  .gym-set { padding-inline: 0.45rem; }
+  .gym-field { grid-template-columns: 1fr; gap: 0.18rem; }
+  .gym-input { padding: 0.45rem 0.35rem; }
 }
 
 
@@ -2275,7 +2397,11 @@ body.dnd-active {
 
 @media (max-width: 520px) {
   /* Stacked, because four controls in a row on a phone is four controls too
-     narrow to hit. */
+     narrow to hit. Needs the row itself to wrap -- without this, the 100%
+     widths below just overflowed the row instead of dropping to their own
+     line, since .settings-row's flex-wrap was scoped to the desktop-only
+     query further down (a Temp Mail leftover, see the comment there). */
+  .settings-row { flex-wrap: wrap; align-items: flex-start; }
   .settings-row-reason, .settings-row-until { flex-basis: 100%; width: 100%; }
 }
 

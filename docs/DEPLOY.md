@@ -568,3 +568,19 @@ Additive only — eight new D1 objects, nothing existing touched.
 8. Only after that's confirmed and a real send round-trips: decommission
    the standalone `mail.374585.xyz` deployment, its D1 database, and its
    R2 bucket. Samuel's call, after live verification.
+
+## 17. Daily debrief notification lifecycle
+
+Apply this additive migration before deploying the daily-debrief update. It
+adds one bookkeeping column only; it does not touch reminders, habits, or any
+existing notification settings.
+
+```bash
+npx wrangler d1 execute <database_id> --remote --file=migrations/2026-09-11-debrief-notification-lifecycle.sql -y
+```
+
+Apply the same file locally before testing a tick with `wrangler dev`:
+
+```bash
+npx wrangler d1 execute samuelos-db --local --file=migrations/2026-09-11-debrief-notification-lifecycle.sql
+```
