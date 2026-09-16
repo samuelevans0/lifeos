@@ -54,11 +54,10 @@ export function mountGym(root, { store }) {
   const bodyweightButton = el("button", "gym-switch-option", "Bodyweight");
   for (const button of [gymButton, bodyweightButton]) button.type = "button";
   switcher.append(gymButton, bodyweightButton);
-  const date = el("p", "gym-date");
   const list = el("div", "gym-list");
   const status = el("p", "gym-status");
   status.setAttribute("role", "status");
-  body.append(switcher, date, list, status);
+  body.append(switcher, list, status);
   panel.append(head, body);
   overlay.append(panel);
   root.append(overlay);
@@ -87,7 +86,7 @@ export function mountGym(root, { store }) {
 
   function inputFor(exercise, set, setIndex, field, header) {
     const wrap = el("label", "gym-field");
-    const labels = { weight: "Pounds", reps: "Reps", difficulty: "Difficulty 1–10" };
+    const labels = { weight: "Pounds", reps: "Reps", difficulty: "Difficulty" };
     const input = document.createElement("input");
     input.className = "gym-input";
     input.type = "number";
@@ -145,7 +144,6 @@ export function mountGym(root, { store }) {
   async function refresh() {
     day = gymDay();
     updateSwitch();
-    date.textContent = readableDay(day);
     setStatus();
     const exercises = await models[mode].load(day);
     list.textContent = "";
