@@ -48,8 +48,14 @@ export function mountNotes(root, { store }) {
   const mobileBack = el("button", "notes-mobile-back", "‹ Notes");
   mobileBack.type = "button";
 
+  const noteFolder = el("label", "notes-note-folder");
+  noteFolder.append(el("span", "notes-note-folder-label", "Folder"));
+  const noteFolderSelect = document.createElement("select");
+  noteFolderSelect.className = "notes-note-folder-select";
+  noteFolder.append(noteFolderSelect);
+
   const toolbar = el("div", "notes-toolbar");
-  toolbar.append(mobileBack, deleteBtn, closeBtn);
+  toolbar.append(mobileBack, noteFolder, deleteBtn, closeBtn);
 
   const gridMount = el("div", "notes-grid-mount");
   const sidebarMount = el("div", "notes-sidebar-mount");
@@ -57,6 +63,8 @@ export function mountNotes(root, { store }) {
   panel.append(toolbar, gridMount, sidebarMount, editorMount);
 
   let notes = [];
+  let folders = [];
+  let activeFolderId = null;
   let activeId = null;
   let editorHandle = null;
   let gridHandle = null;
@@ -64,7 +72,23 @@ export function mountNotes(root, { store }) {
   let saveTail = Promise.resolve();
 
   async function loadNotes() {
-    notes = await model.list();
+    [notes, folders] = await Promise.all([model.list(), model.listFolders()]);
+    if (activeFolderId && !folders.some((folder) => folder.id === activeFolderId)) activeFolderId = null;
+  }
+
+  function refreshFolderPicker(folderId = null) {
+    noteFolderSelect.textContent = "";
+    const rootFolder = document.createElement("option");
+    rootFolder.value = "";
+    rootFolder.textContent = "No folder";
+    noteFolderSelect.append(rootFolder);
+    for (const folder of folders) {
+      const option = document.createElement("option");
+      option.value = folder.id;
+      option.textContent = folder.name;
+      noteFolderSelect.append(option);
+    }
+    noteFolderSelect.value = folderId || "";
   }
 
   function setLayout() {
@@ -73,8 +97,14 @@ export function mountNotes(root, { store }) {
   }
 
   function refreshLists() {
-    if (gridHandle) gridHandle.refresh(notes);
-    else gridHandle = mountNotesGrid(gridMount, { notes, onOpen: openNote, onCreate: createNote });
+    if (gridHandle) gridHandle.refresh(notes, folders, activeFolderId);
+    else {
+      gridHandle = mountNotesGrid(gridMount, {
+        notes, folders, activeFolderId, onOpen: openNote, onCreate: createNote,
+        onFolderSelect: selectFolder, onFolderCreate: createFolder,
+        onFolderRename: renameFolder, onFolderRemove: removeFolder,
+      });
+    }
 
     if (sidebarHandle) sidebarHandle.refresh(notes, activeId);
     else {
@@ -117,6 +147,7 @@ export function mountNotes(root, { store }) {
     activeId = id;
     setLayout();
     const note = notes.find((n) => n.id === id) || { id, title: "", text: "" };
+    refreshFolderPicker(note.folderId);
     editorHandle = mountNoteEditor(editorMount, {
       title: note.title,
       text: note.text,
@@ -127,7 +158,7 @@ export function mountNotes(root, { store }) {
   }
 
   async function createNote() {
-    const id = await model.add({ title: "", text: "" });
+    const id = await model.add({ title: "", text: "", folderId: activeFolderId });
     await loadNotes();
     await openNote(id);
   }
@@ -139,7 +170,51 @@ export function mountNotes(root, { store }) {
     refreshLists();
   }
 
+  async function selectFolder(folderId) {
+    activeFolderId = folderId;
+    refreshLists();
+  }
+
+  async function createFolder() {
+    const name = window.prompt("New folder");
+    if (!name?.trim()) return;
+    try {
+      activeFolderId = await model.addFolder({ name: name.trim(), parentId: activeFolderId });
+      await loadNotes();
+      refreshLists();
+    } catch (error) {
+      window.alert(error.message || "Couldn’t create that folder.");
+    }
+  }
+
+  async function renameFolder(id) {
+    const folder = folders.find((item) => item.id === id);
+    if (!folder) return;
+    const name = window.prompt("Rename folder", folder.name);
+    if (!name?.trim()) return;
+    try {
+      await model.updateFolder(id, { name: name.trim() });
+      await loadNotes();
+      refreshLists();
+    } catch (error) {
+      window.alert(error.message || "Couldn’t rename that folder.");
+    }
+  }
+
+  async function removeFolder(id) {
+    const folder = folders.find((item) => item.id === id);
+    if (!folder || !window.confirm(`Delete “${folder.name}”? Its notes will stay and move up one level.`)) return;
+    await model.removeFolder(id);
+    activeFolderId = folder.parentId || null;
+    await loadNotes();
+    refreshLists();
+  }
+
   mobileBack.addEventListener("click", () => { void backToGrid(); });
+  noteFolderSelect.addEventListener("change", () => {
+    if (activeId === null) return;
+    void saveNote(activeId, { folderId: noteFolderSelect.value || null });
+  });
 
   overlay.addEventListener("click", async (event) => {
     if (event.target !== overlay) return;
@@ -155,10 +230,19 @@ export function mountNotes(root, { store }) {
   }
   document.addEventListener("keydown", onKeydown);
 
+  function onSyncApplied() {
+    loadNotes().then(() => {
+      if (activeId !== null) refreshFolderPicker(notes.find((note) => note.id === activeId)?.folderId);
+      refreshLists();
+    }).catch(() => {});
+  }
+  window.addEventListener("samuelos-sync-applied", onSyncApplied);
+
   loadNotes().then(() => { setLayout(); refreshLists(); });
 
   return function unmount() {
     document.removeEventListener("keydown", onKeydown);
+    window.removeEventListener("samuelos-sync-applied", onSyncApplied);
     if (editorHandle) {
       const editor = editorHandle;
       editorHandle = null;

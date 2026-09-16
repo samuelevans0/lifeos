@@ -88,4 +88,32 @@ describe("createNotesModel", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0].title).toBe("a note");
   });
+
+  it("keeps folders separate and moves notes without changing their Markdown", async () => {
+    const training = await model.addFolder({ name: "Training" });
+    const lifting = await model.addFolder({ name: "Lifting", parentId: training });
+    const id = await model.add({ title: "Bench", text: "# Bench", folderId: lifting });
+    await model.update(id, { folderId: training });
+    expect(await model.listFolders()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: training, name: "Training", parentId: null }),
+      expect.objectContaining({ id: lifting, name: "Lifting", parentId: training }),
+    ]));
+    expect(await model.get(id)).toMatchObject({ text: "# Bench", folderId: training });
+  });
+
+  it("builds an Obsidian-style nested folder path only once", async () => {
+    const first = await model.ensureFolderPath(["School", "Biology"]);
+    const second = await model.ensureFolderPath(["School", "Biology"]);
+    expect(second).toBe(first);
+    expect(await model.listFolders()).toHaveLength(2);
+  });
+
+  it("removes a folder without removing its notes or child folders", async () => {
+    const training = await model.addFolder({ name: "Training" });
+    const upper = await model.addFolder({ name: "Upper", parentId: training });
+    const id = await model.add({ title: "Rows", text: "8 reps", folderId: training });
+    await model.removeFolder(training);
+    expect((await model.get(id)).folderId).toBeNull();
+    expect(await model.listFolders()).toEqual([expect.objectContaining({ id: upper, parentId: null })]);
+  });
 });

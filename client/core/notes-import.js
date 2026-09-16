@@ -18,6 +18,13 @@ function titleFromName(name) {
   return part.replace(/\.md$/i, "").trim() || "Untitled";
 }
 
+function folderPartsFromName(name) {
+  const parts = String(name || "").replace(/\\/g, "/").split("/").filter(Boolean);
+  parts.pop();
+  // Zip exports sometimes carry a harmless leading current-directory marker.
+  return parts.filter((part) => part !== "." && part !== "..");
+}
+
 function decode(bytes) {
   return new TextDecoder().decode(bytes).replace(/^\uFEFF/, "");
 }
@@ -118,7 +125,10 @@ export async function importNoteSources(model, sources) {
     let suffix = 2;
     while (used.has(title)) title = `${base} (${suffix++})`;
     used.add(title);
-    await model.add({ title, text: source.text });
+    const folderId = typeof model.ensureFolderPath === "function"
+      ? await model.ensureFolderPath(folderPartsFromName(source.name))
+      : null;
+    await model.add(folderId ? { title, text: source.text, folderId } : { title, text: source.text });
     imported += 1;
   }
   return imported;

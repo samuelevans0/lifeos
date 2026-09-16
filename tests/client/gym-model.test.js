@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import "fake-indexeddb/auto";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
-import { createGymModel, GymValidationError, isComplete } from "../../client/core/gym-model.js";
+import { createBodyweightModel, createGymModel, GymValidationError, isComplete } from "../../client/core/gym-model.js";
 
 let count = 0;
-async function fresh() {
+async function fresh(kind = "gym") {
   const db = await openDb(`gym-${count++}`);
-  return createGymModel(createStore({ db, deviceId: "test" }));
+  const store = createStore({ db, deviceId: "test" });
+  return kind === "gym" ? createGymModel(store) : createBodyweightModel(store);
 }
 
 describe("Gym model", () => {
@@ -29,8 +30,12 @@ describe("Gym model", () => {
       await gym.saveSet(bench, "2026-09-14", index, "reps", reps);
     }
     const [today] = await gym.load("2026-09-15");
-    expect(today.sets).toEqual([{ weight: "", reps: "" }, { weight: "", reps: "" }, { weight: "", reps: "" }]);
-    expect(today.previousSets).toEqual([{ weight: 135, reps: 8 }, { weight: 145, reps: 8 }, { weight: 155, reps: 6 }]);
+    expect(today.sets).toEqual([
+      { weight: "", reps: "", difficulty: "" }, { weight: "", reps: "", difficulty: "" }, { weight: "", reps: "", difficulty: "" },
+    ]);
+    expect(today.previousSets).toEqual([
+      { weight: 135, reps: 8, difficulty: "" }, { weight: 145, reps: 8, difficulty: "" }, { weight: 155, reps: 6, difficulty: "" },
+    ]);
     expect(today.lastDone).toBe("2026-09-14");
   });
 
@@ -51,5 +56,31 @@ describe("Gym model", () => {
     await expect(gym.add("   ")).rejects.toBeInstanceOf(GymValidationError);
     const bench = await gym.add("Bench press");
     await expect(gym.saveSet(bench, "2026-09-15", 0, "reps", 2.5)).rejects.toBeInstanceOf(GymValidationError);
+  });
+
+  it("uses each Gym exercise's chosen set count and requires difficulty when the view asks for it", async () => {
+    const gym = await fresh();
+    const press = await gym.add("Press", { setCount: 2 });
+    await gym.saveSet(press, "2026-09-15", 0, "weight", 95);
+    await gym.saveSet(press, "2026-09-15", 0, "reps", 10);
+    await gym.saveSet(press, "2026-09-15", 1, "weight", 95);
+    await gym.saveSet(press, "2026-09-15", 1, "reps", 9);
+    const [today] = await gym.load("2026-09-15");
+    expect(today.sets).toHaveLength(2);
+    expect(isComplete(today.sets, { requireDifficulty: true })).toBe(false);
+    await gym.saveSet(press, "2026-09-15", 0, "difficulty", 7);
+    await gym.saveSet(press, "2026-09-15", 1, "difficulty", 8);
+    expect(isComplete((await gym.load("2026-09-15"))[0].sets, { requireDifficulty: true })).toBe(true);
+  });
+
+  it("keeps Bodyweight separate, without pounds, and leaves difficulty off by default", async () => {
+    const bodyweight = await fresh("bodyweight");
+    const pullup = await bodyweight.add("Pull-ups", { setCount: 4 });
+    await bodyweight.saveSet(pullup, "2026-09-15", 0, "reps", 6);
+    const [today] = await bodyweight.load("2026-09-15");
+    expect(today.sets).toHaveLength(4);
+    expect(today.sets[0]).toEqual({ reps: 6, difficulty: "" });
+    expect(today.difficultyEnabled).toBe(false);
+    expect(isComplete(today.sets, { needsWeight: false })).toBe(false);
   });
 });

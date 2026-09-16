@@ -56,4 +56,17 @@ describe("Notes import", () => {
     ])).resolves.toBe(2);
     expect(added).toEqual([{ title: "Daily (2)", text: "one" }, { title: "Daily (3)", text: "two" }]);
   });
+
+  it("preserves a note's folder path when the notes model supports folders", async () => {
+    const added = [];
+    const paths = [];
+    const model = {
+      list: async () => [],
+      ensureFolderPath: async (parts) => { paths.push(parts); return "folder-1"; },
+      add: async (note) => added.push(note),
+    };
+    await importNoteSources(model, [{ name: "Training/Upper/Rows.md", text: "8 reps" }]);
+    expect(paths).toEqual([["Training", "Upper"]]);
+    expect(added).toEqual([{ title: "Rows", text: "8 reps", folderId: "folder-1" }]);
+  });
 });

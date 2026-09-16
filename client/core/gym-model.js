@@ -1,9 +1,13 @@
-// The Gym app keeps the exercise list and each day's sets as normal synced
-// records.  A day's log is keyed by exercise and civil date, so midnight does
-// not erase history: it simply points the screen at a new, empty record.
+// Training is two deliberately small, local-first logs. Gym keeps pounds;
+// Bodyweight keeps only reps. Both share the same daily rollover and last-time
+// hints, while each exercise chooses its own number of sets.
 
-const EXERCISE_TYPE = "gym_exercise";
-const LOG_TYPE = "gym_log";
+const TRAINING = {
+  gym: { exerciseType: "gym_exercise", logType: "gym_log", needsWeight: true },
+  bodyweight: { exerciseType: "bodyweight_exercise", logType: "bodyweight_log", needsWeight: false },
+};
+const DEFAULT_SET_COUNT = 3;
+const MAX_SET_COUNT = 12;
 
 export class GymValidationError extends Error {}
 
@@ -11,35 +15,59 @@ function exerciseFrom(row) {
   return { id: row.id, ...row.body };
 }
 
-function blankSets() {
-  return Array.from({ length: 3 }, () => ({ weight: "", reps: "" }));
+function cleanSetCount(value) {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_SET_COUNT) {
+    throw new GymValidationError(`Choose between 1 and ${MAX_SET_COUNT} sets.`);
+  }
+  return count;
 }
 
-function normaliseSet(value = {}) {
-  const weight = value.weight === "" || value.weight === undefined ? "" : Number(value.weight);
+function setCountFor(exercise) {
+  const count = Number(exercise?.setCount);
+  return Number.isInteger(count) && count >= 1 && count <= MAX_SET_COUNT ? count : DEFAULT_SET_COUNT;
+}
+
+function blankSets(count, needsWeight) {
+  return Array.from({ length: count }, () => (needsWeight
+    ? { weight: "", reps: "", difficulty: "" }
+    : { reps: "", difficulty: "" }));
+}
+
+function normaliseSet(value = {}, needsWeight) {
   const reps = value.reps === "" || value.reps === undefined ? "" : Number(value.reps);
-  if (weight !== "" && (!Number.isFinite(weight) || weight < 0)) {
-    throw new GymValidationError("Weight needs to be zero or more pounds.");
-  }
+  const difficulty = value.difficulty === "" || value.difficulty === undefined ? "" : Number(value.difficulty);
   if (reps !== "" && (!Number.isFinite(reps) || reps <= 0 || !Number.isInteger(reps))) {
     throw new GymValidationError("Reps need to be a whole number above zero.");
   }
-  return { weight, reps };
+  if (difficulty !== "" && (!Number.isFinite(difficulty) || difficulty < 1 || difficulty > 10 || !Number.isInteger(difficulty))) {
+    throw new GymValidationError("Difficulty needs to be a whole number from 1 to 10.");
+  }
+  if (!needsWeight) return { reps, difficulty };
+  const weight = value.weight === "" || value.weight === undefined ? "" : Number(value.weight);
+  if (weight !== "" && (!Number.isFinite(weight) || weight < 0)) {
+    throw new GymValidationError("Weight needs to be zero or more pounds.");
+  }
+  return { weight, reps, difficulty };
 }
 
-function normaliseSets(sets) {
+function normaliseSets(sets, count, needsWeight) {
   const source = Array.isArray(sets) ? sets : [];
-  return Array.from({ length: 3 }, (_, index) => normaliseSet(source[index]));
+  return Array.from({ length: count }, (_, index) => normaliseSet(source[index], needsWeight));
 }
 
-export function isComplete(sets) {
-  return Array.isArray(sets) && sets.length === 3 && sets.every(
-    (set) => set && set.weight !== "" && set.reps !== "",
-  );
+// The default retains the original Gym meaning so existing callers that only
+// care about pounds and reps stay valid. Training views opt into difficulty
+// when deciding whether to show the completion mark.
+export function isComplete(sets, { needsWeight = true, requireDifficulty = false } = {}) {
+  return Array.isArray(sets) && sets.length > 0 && sets.every((set) => set
+    && set.reps !== ""
+    && (!needsWeight || set.weight !== "")
+    && (!requireDifficulty || set.difficulty !== ""));
 }
 
-function logId(exerciseId, day) {
-  return `gym-log:${exerciseId}:${day}`;
+function logId(kind, exerciseId, day) {
+  return `${kind}-log:${exerciseId}:${day}`;
 }
 
 function cleanName(name) {
@@ -49,18 +77,25 @@ function cleanName(name) {
   return value;
 }
 
-export function createGymModel(store) {
+function difficultyFor(exercise, kind) {
+  return kind === "gym" || !!exercise.difficultyEnabled;
+}
+
+export function createTrainingModel(store, kind = "gym") {
+  const config = TRAINING[kind];
+  if (!config) throw new Error(`Unknown training kind: ${kind}`);
+
   async function activeExercises() {
-    return (await store.list(EXERCISE_TYPE))
+    return (await store.list(config.exerciseType))
       .map(exerciseFrom)
       .filter((exercise) => !exercise.archived)
       .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
   }
 
-  async function logsFor(exerciseId) {
-    return (await store.list(LOG_TYPE))
+  async function logsFor(exerciseId, count) {
+    return (await store.list(config.logType))
       .filter((row) => row.body.exerciseId === exerciseId)
-      .map((row) => ({ id: row.id, ...row.body, sets: normaliseSets(row.body.sets) }));
+      .map((row) => ({ id: row.id, ...row.body, sets: normaliseSets(row.body.sets, count, config.needsWeight) }));
   }
 
   return {
@@ -68,29 +103,36 @@ export function createGymModel(store) {
 
     async load(day) {
       const exercises = await activeExercises();
-      const gym = [];
+      const training = [];
       for (const exercise of exercises) {
-        const logs = await logsFor(exercise.id);
+        const count = setCountFor(exercise);
+        const logs = await logsFor(exercise.id, count);
         const today = logs.find((log) => log.day === day);
+        // Older Gym logs predate difficulty. They still count as a previous
+        // completed workout and remain useful as the next workout's hints.
         const last = logs
-          .filter((log) => log.day < day && isComplete(log.sets))
+          .filter((log) => log.day < day && isComplete(log.sets, { needsWeight: config.needsWeight }))
           .sort((a, b) => b.day.localeCompare(a.day))[0];
-        gym.push({
+        training.push({
           ...exercise,
-          sets: today ? today.sets : blankSets(),
+          setCount: count,
+          difficultyEnabled: difficultyFor(exercise, kind),
+          sets: today ? today.sets : blankSets(count, config.needsWeight),
           lastDone: last ? last.day : null,
-          previousSets: last ? last.sets : blankSets(),
+          previousSets: last ? last.sets : blankSets(count, config.needsWeight),
         });
       }
-      return gym;
+      return training;
     },
 
-    async add(name) {
+    async add(name, { setCount = DEFAULT_SET_COUNT, difficultyEnabled = false } = {}) {
       const exercises = await activeExercises();
       const id = crypto.randomUUID();
-      await store.put(EXERCISE_TYPE, id, {
+      await store.put(config.exerciseType, id, {
         name: cleanName(name),
         order: exercises.length ? exercises[exercises.length - 1].order + 1 : 0,
+        setCount: cleanSetCount(setCount),
+        difficultyEnabled: kind === "bodyweight" ? !!difficultyEnabled : true,
         archived: false,
       });
       return id;
@@ -98,17 +140,25 @@ export function createGymModel(store) {
 
     async rename(id, name) {
       const row = await store.get(id);
-      if (!row || row.type !== EXERCISE_TYPE) return undefined;
-      await store.put(EXERCISE_TYPE, id, { ...row.body, name: cleanName(name) });
+      if (!row || row.type !== config.exerciseType) return undefined;
+      await store.put(config.exerciseType, id, { ...row.body, name: cleanName(name) });
+      return id;
+    },
+
+    async configure(id, { setCount, difficultyEnabled } = {}) {
+      const row = await store.get(id);
+      if (!row || row.type !== config.exerciseType) return undefined;
+      const next = { ...row.body };
+      if (setCount !== undefined) next.setCount = cleanSetCount(setCount);
+      if (kind === "bodyweight" && difficultyEnabled !== undefined) next.difficultyEnabled = !!difficultyEnabled;
+      await store.put(config.exerciseType, id, next);
       return id;
     },
 
     async remove(id) {
       const row = await store.get(id);
-      if (!row || row.type !== EXERCISE_TYPE) return undefined;
-      // Hide the exercise without deleting logs. Re-adding it later can never
-      // make old workouts disappear from another device's sync history.
-      await store.put(EXERCISE_TYPE, id, { ...row.body, archived: true });
+      if (!row || row.type !== config.exerciseType) return undefined;
+      await store.put(config.exerciseType, id, { ...row.body, archived: true });
       return id;
     },
 
@@ -119,21 +169,33 @@ export function createGymModel(store) {
       if (index < 0 || target < 0 || target >= exercises.length) return undefined;
       const current = exercises[index];
       const other = exercises[target];
-      await store.put(EXERCISE_TYPE, current.id, { ...current, order: other.order });
-      await store.put(EXERCISE_TYPE, other.id, { ...other, order: current.order });
+      await store.put(config.exerciseType, current.id, { ...current, order: other.order });
+      await store.put(config.exerciseType, other.id, { ...other, order: current.order });
       return id;
     },
 
     async saveSet(exerciseId, day, setIndex, field, value) {
-      if (!Number.isInteger(setIndex) || setIndex < 0 || setIndex > 2) {
-        throw new GymValidationError("That set does not exist.");
-      }
-      if (field !== "weight" && field !== "reps") throw new GymValidationError("That field does not exist.");
-      const row = await store.get(logId(exerciseId, day));
-      const sets = normaliseSets(row?.body?.sets);
-      sets[setIndex] = normaliseSet({ ...sets[setIndex], [field]: value });
-      await store.put(LOG_TYPE, logId(exerciseId, day), { exerciseId, day, sets });
+      const exerciseRow = await store.get(exerciseId);
+      if (!exerciseRow || exerciseRow.type !== config.exerciseType) throw new GymValidationError("That exercise does not exist.");
+      const exercise = exerciseFrom(exerciseRow);
+      const count = setCountFor(exercise);
+      const validFields = config.needsWeight ? ["weight", "reps", "difficulty"] : ["reps", "difficulty"];
+      if (!Number.isInteger(setIndex) || setIndex < 0 || setIndex >= count) throw new GymValidationError("That set does not exist.");
+      if (!validFields.includes(field)) throw new GymValidationError("That field does not exist.");
+      if (field === "difficulty" && !difficultyFor(exercise, kind)) throw new GymValidationError("Turn on difficulty for this exercise first.");
+      const row = await store.get(logId(kind, exerciseId, day));
+      const sets = normaliseSets(row?.body?.sets, count, config.needsWeight);
+      sets[setIndex] = normaliseSet({ ...sets[setIndex], [field]: value }, config.needsWeight);
+      await store.put(config.logType, logId(kind, exerciseId, day), { exerciseId, day, sets });
       return sets;
     },
   };
+}
+
+export function createGymModel(store) {
+  return createTrainingModel(store, "gym");
+}
+
+export function createBodyweightModel(store) {
+  return createTrainingModel(store, "bodyweight");
 }

@@ -1577,6 +1577,8 @@ body.dnd-active {
 .settings-action-danger { color: var(--bad); }
 .settings-gym-row { flex-wrap: wrap; }
 .settings-gym-name { flex: 1 1 12rem; min-width: 0; }
+.settings-set-count { flex: 0 0 5rem; width: 5rem; }
+.settings-exercise-toggle { min-height: 2.4rem; white-space: nowrap; }
 .settings-file-input {
   position: absolute;
   width: 1px;
@@ -1618,7 +1620,7 @@ body.dnd-active {
   background: var(--scrim);
 }
 .gym-panel {
-  width: min(52rem, 100%);
+  width: min(74rem, 100%);
   height: 88dvh;
   min-height: 0;
   display: grid;
@@ -1663,6 +1665,30 @@ body.dnd-active {
   -webkit-overflow-scrolling: touch;
   padding: 1rem 1.25rem 1.5rem;
 }
+.gym-switch {
+  display: inline-flex;
+  margin-bottom: 0.9rem;
+  padding: 0.2rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.38rem;
+}
+.gym-switch-option {
+  min-height: 2.1rem;
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  border-radius: 0.22rem;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.gym-switch-option:hover { color: var(--ink); }
+.gym-switch-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gym-switch-option-active { background: var(--panel); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
 .gym-date { font-size: 0.68rem; margin-bottom: 0.85rem; }
 .gym-list { display: grid; gap: 0.8rem; }
 .gym-exercise {
@@ -1676,7 +1702,7 @@ body.dnd-active {
 .gym-exercise-head { display: flex; align-items: center; gap: 0.45rem; min-height: 1.65rem; }
 .gym-exercise-name { font-size: 1.1rem; letter-spacing: -0.015em; }
 .gym-complete { color: var(--accent); font-size: 1.25rem; font-weight: 700; line-height: 1; }
-.gym-sets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gym-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
 .gym-set { display: grid; gap: 0.45rem; min-width: 0; padding: 0 0.7rem; }
 .gym-set + .gym-set { border-left: 1px solid var(--line); }
 .gym-set:first-child { padding-left: 0; }
@@ -1703,12 +1729,17 @@ body.dnd-active {
 .gym-status { min-height: 1.2rem; margin-top: 0.7rem; }
 .gym-status-error { color: var(--bad); }
 
+@media (min-width: 800px) {
+  .gym-list { grid-template-columns: repeat(auto-fit, minmax(31rem, 1fr)); align-items: start; }
+}
+
 @media (max-width: 640px) {
   .gym-overlay { padding: 0; }
   .gym-panel { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .gym-head { padding-top: max(0.75rem, env(safe-area-inset-top)); }
   .gym-body { padding-inline: 0.8rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
   .gym-exercise { padding: 0.85rem; }
+  .gym-sets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .gym-set { padding-inline: 0.45rem; }
   .gym-field { grid-template-columns: 1fr; gap: 0.18rem; }
   .gym-input { padding: 0.45rem 0.35rem; }
@@ -2781,7 +2812,8 @@ body.dnd-active {
 
 .notes-layout-grid .notes-sidebar-mount,
 .notes-layout-grid .notes-editor-mount,
-.notes-layout-grid .notes-delete { display: none; }
+.notes-layout-grid .notes-delete,
+.notes-layout-grid .notes-note-folder { display: none; }
 .notes-layout-grid { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
 .notes-layout-grid .notes-grid-mount { grid-column: 1; overflow-y: auto; padding: 1rem; }
 
@@ -2795,6 +2827,47 @@ body.dnd-active {
 .notes-card-new { align-items: center; justify-content: center; color: var(--dim); font-family: var(--mono); }
 .notes-card-title { font-family: var(--sans); font-weight: 700; font-size: 0.95rem; }
 .notes-card-snippet { color: var(--dim); font-size: 0.8rem; line-height: 1.35; }
+.notes-card-folder {
+  margin: 0;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+}
+.notes-grid-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.45rem; margin-bottom: 0.75rem; }
+.notes-folder-filter, .notes-note-folder { display: grid; gap: 0.2rem; min-width: 11rem; }
+.notes-folder-label, .notes-note-folder-label {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.notes-folder-select, .notes-note-folder-select {
+  min-height: 2.1rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  padding: 0.3rem 0.45rem;
+}
+.notes-folder-action {
+  min-height: 2.1rem;
+  padding: 0.3rem 0.55rem;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.notes-folder-action:hover, .notes-folder-action:focus-visible { border-color: var(--accent); color: var(--ink); }
+.notes-folder-action-danger:hover, .notes-folder-action-danger:focus-visible { border-color: var(--bad); color: var(--bad); }
 .notes-search {
   width: 100%; margin-bottom: 0.75rem; background: var(--bg); border: 1px solid var(--line);
   border-radius: 0.3rem; padding: 0.5rem 0.7rem; color: inherit; font-size: 0.85rem;
@@ -2809,6 +2882,7 @@ body.dnd-active {
 }
 
 .notes-sidebar { display: flex; flex-direction: column; }
+.notes-toolbar .notes-note-folder { margin-right: auto; }
 .notes-sidebar-back, .notes-sidebar-new {
   text-align: left; background: transparent; border: none; border-bottom: 1px solid var(--line);
   padding: 0.6rem 0.9rem; font-family: var(--mono); font-size: 0.75rem;

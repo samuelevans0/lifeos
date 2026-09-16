@@ -45,7 +45,7 @@
 // via textContent), no inline style="..." (CSSOM/classes only, and this
 // file uses classes exclusively), every handler wired with addEventListener.
 import { createHabitsModel, HabitValidationError } from "../core/habits-model.js";
-import { createGymModel, GymValidationError } from "../core/gym-model.js";
+import { createBodyweightModel, createGymModel, GymValidationError } from "../core/gym-model.js";
 import { createNotesModel } from "../core/notes-model.js";
 import { importNoteSources, NotesImportError, readNoteSources } from "../core/notes-import.js";
 import { buildBackupSection } from "./backup.js";
@@ -715,13 +715,16 @@ function buildHabitsSection(store) {
 // master list or importing a phone vault is occasional setup work.
 // ---------------------------------------------------------------------------
 
-function buildGymExercisesSection(store) {
-  const wrap = section("Gym exercises");
+function buildExercisesSection(store, kind) {
+  const isGym = kind === "gym";
+  const wrap = section(isGym ? "Gym exercises" : "Bodyweight exercises");
   const hint = document.createElement("p");
   hint.className = "settings-hint";
-  hint.textContent = "This is your one master exercise list. The Gym screen always uses it in this order.";
+  hint.textContent = isGym
+    ? "This is your one master Gym list. Every set includes pounds, reps, and difficulty."
+    : "This is your Bodyweight list. Difficulty starts off for new exercises and can be turned on for any exercise.";
 
-  const model = createGymModel(store);
+  const model = isGym ? createGymModel(store) : createBodyweightModel(store);
   const form = document.createElement("form");
   form.className = "settings-form";
   const nameField = field("Add an exercise");
@@ -731,12 +734,30 @@ function buildGymExercisesSection(store) {
   nameInput.maxLength = 80;
   nameInput.placeholder = "Lat pulldowns";
   nameField.append(nameInput);
+  const setsField = field("Sets");
+  const setsInput = document.createElement("input");
+  setsInput.type = "number";
+  setsInput.className = "settings-input settings-set-count";
+  setsInput.min = "1";
+  setsInput.max = "12";
+  setsInput.step = "1";
+  setsInput.value = "3";
+  setsField.append(setsInput);
+  const difficultyField = document.createElement("label");
+  difficultyField.className = "settings-toggle-row";
+  const difficultyInput = document.createElement("input");
+  difficultyInput.type = "checkbox";
+  difficultyInput.className = "settings-checkbox check";
+  const difficultyText = document.createElement("span");
+  difficultyText.textContent = "Track difficulty for every set";
+  difficultyField.append(difficultyInput, difficultyText);
+  difficultyField.hidden = isGym;
   const add = document.createElement("button");
   add.type = "submit";
   add.className = "settings-submit";
   add.textContent = "Add exercise";
   const status = statusLine("settings-hint");
-  form.append(nameField, add, status);
+  form.append(nameField, setsField, difficultyField, add, status);
 
   const list = document.createElement("div");
   list.className = "settings-list";
@@ -761,6 +782,25 @@ function buildGymExercisesSection(store) {
       edit.maxLength = 80;
       edit.value = exercise.name;
       edit.setAttribute("aria-label", `Exercise name: ${exercise.name}`);
+      const setCount = document.createElement("input");
+      setCount.type = "number";
+      setCount.className = "settings-input settings-set-count";
+      setCount.min = "1";
+      setCount.max = "12";
+      setCount.step = "1";
+      setCount.value = String(exercise.setCount || 3);
+      setCount.setAttribute("aria-label", `Sets for ${exercise.name}`);
+      const trackDifficulty = document.createElement("label");
+      trackDifficulty.className = "settings-toggle-row settings-exercise-toggle";
+      const trackDifficultyInput = document.createElement("input");
+      trackDifficultyInput.type = "checkbox";
+      trackDifficultyInput.className = "settings-checkbox check";
+      trackDifficultyInput.checked = !!exercise.difficultyEnabled;
+      trackDifficultyInput.disabled = isGym;
+      const trackDifficultyText = document.createElement("span");
+      trackDifficultyText.textContent = "Difficulty";
+      trackDifficulty.append(trackDifficultyInput, trackDifficultyText);
+      trackDifficulty.hidden = isGym;
       const save = document.createElement("button");
       save.type = "button";
       save.className = "settings-action";
@@ -769,6 +809,10 @@ function buildGymExercisesSection(store) {
         try {
           save.disabled = true;
           await model.rename(exercise.id, edit.value);
+          await model.configure(exercise.id, {
+            setCount: setCount.value,
+            difficultyEnabled: trackDifficultyInput.checked,
+          });
           status.className = "settings-success";
           status.textContent = "Saved.";
           await refresh();
@@ -805,7 +849,7 @@ function buildGymExercisesSection(store) {
         await model.remove(exercise.id);
         await refresh();
       });
-      row.append(edit, save, up, down, remove);
+      row.append(edit, setCount, trackDifficulty, save, up, down, remove);
       list.append(row);
     });
   }
@@ -814,8 +858,10 @@ function buildGymExercisesSection(store) {
     event.preventDefault();
     try {
       add.disabled = true;
-      await model.add(nameInput.value);
+      await model.add(nameInput.value, { setCount: setsInput.value, difficultyEnabled: difficultyInput.checked });
       nameInput.value = "";
+      setsInput.value = "3";
+      difficultyInput.checked = false;
       status.className = "settings-success";
       status.textContent = "Exercise added.";
       await refresh();
@@ -834,11 +880,19 @@ function buildGymExercisesSection(store) {
   return wrap;
 }
 
+function buildGymExercisesSection(store) {
+  return buildExercisesSection(store, "gym");
+}
+
+function buildBodyweightExercisesSection(store) {
+  return buildExercisesSection(store, "bodyweight");
+}
+
 function buildNotesImportSection(store) {
   const wrap = section("Import Obsidian notes");
   const hint = document.createElement("p");
   hint.className = "settings-hint";
-  hint.textContent = "Choose Markdown files or a ZIP export from Files. Every imported file becomes a SamuelOS note; the originals stay unchanged.";
+  hint.textContent = "Choose Markdown files or a ZIP export from Files. Folder paths come with the notes, and you can move notes between folders afterward. The originals stay unchanged.";
   const chooser = document.createElement("input");
   chooser.type = "file";
   chooser.accept = ".md,.zip,text/markdown,application/zip";
@@ -1454,6 +1508,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
     buildMailSection(fetchImpl),
     buildHabitsSection(store),
     buildGymExercisesSection(store),
+    buildBodyweightExercisesSection(store),
     buildNotesImportSection(store),
     buildBackupSection(store),
     buildSessionsSection(fetchImpl),
