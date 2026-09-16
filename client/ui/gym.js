@@ -27,6 +27,10 @@ export function setsPerRow(setCount) {
   return setCount <= 5 ? setCount : Math.ceil(setCount / 2);
 }
 
+export function showsLastDone(kind) {
+  return kind === "gym";
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -150,8 +154,10 @@ export function mountGym(root, { store }) {
       });
       sets.append(row);
     }
-    const last = el("p", "gym-last-done", exercise.lastDone ? `Last time done: ${readableDay(exercise.lastDone)}` : "Not done yet");
-    section.append(header, sets, last);
+    section.append(header, sets);
+    if (showsLastDone(mode)) {
+      section.append(el("p", "gym-last-done", exercise.lastDone ? `Last time done: ${readableDay(exercise.lastDone)}` : "Not done yet"));
+    }
     return section;
   }
 
