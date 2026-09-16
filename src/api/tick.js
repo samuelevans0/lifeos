@@ -14,7 +14,7 @@ import { sendPush } from "../lib/webpush.js";
 import { todayCivil } from "../../shared/civil.js";
 import { getFeed } from "../db/calendar.js";
 import { dueReminders } from "../brief/reminders.js";
-import { badgeCount } from "../../client/core/reminders-model.js";
+import { badgeCount, sectionReminders } from "../../client/core/reminders-model.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 import { sweepTempmail } from "../db/tempmail.js";
@@ -253,7 +253,7 @@ async function runReminders(env, now) {
     // the badge answers "how much is outstanding", not "how many notifications
     // did I just get", and those are different numbers whenever something is
     // overdue.
-    const badge = badgeCount(reminders, todayCivil(now, state.timezone));
+    const badge = badgeCount(reminders);
 
     const candidates = dueReminders({
       now: now.getTime(),
@@ -326,10 +326,16 @@ async function clearDailyDebriefWhenSettled(env, now) {
     const sentDay = todayCivil(new Date(state.lastSentAt), state.timezone);
     const yesterdayDebrief = sentDay !== today;
     let remindersCleared = false;
+    let badge = 0;
 
+    const { reminders } = await loadRemindables(env.DB);
+    badge = badgeCount(reminders);
     if (!yesterdayDebrief) {
-      const { reminders } = await loadRemindables(env.DB);
-      remindersCleared = badgeCount(reminders, today) === 0;
+      const sections = sectionReminders(reminders, today);
+      // The daily debrief closes when the reminders it listed are done. A
+      // future reminder belongs on the persistent icon count, not in a
+      // morning summary that should already be gone.
+      remindersCleared = sections.overdue.length + sections.today.length === 0;
     }
 
     if ((!yesterdayDebrief && !remindersCleared) || state.lastClearedDay === sentDay) return;
@@ -344,7 +350,7 @@ async function clearDailyDebriefWhenSettled(env, now) {
     for (const sub of subs) {
       let outcome;
       try {
-        outcome = await sendPush(env, sub, { kind: "clear-daily-debrief", badge: 0 });
+        outcome = await sendPush(env, sub, { kind: "clear-daily-debrief", badge });
       } catch {
         outcome = { ok: false, gone: false };
       }

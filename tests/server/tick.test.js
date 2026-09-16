@@ -77,15 +77,19 @@ const task = (extra = {}) => ({
   title: "t", due: null, scheduled: null, project: null, completedAt: null, ...extra,
 });
 
-async function seedOverdueReminder(id = "t1") {
+async function seedReminder({ id = "t1", due, completedAt = null } = {}) {
   await env.DB.prepare(
     "INSERT INTO records (id, type, updated_at, device_id, deleted, body) VALUES (?,?,?,?,?,?)",
   )
     .bind(id, "reminder", 1000, "dev-a", 0, JSON.stringify({
-      title: "t", notes: "", due: "2000-01-01", at: null,
-      repeat: null, alerts: [], completedAt: null, createdAt: 1000,
+      title: "t", notes: "", due, at: null,
+      repeat: null, alerts: [], completedAt, createdAt: 1000,
     }))
     .run();
+}
+
+async function seedOverdueReminder(id = "t1") {
+  await seedReminder({ id, due: "2000-01-01" });
 }
 
 // --- RFC 8291 receiver side, independent of src/lib/webpush.js, so this test
@@ -614,6 +618,28 @@ describe("/api/tick", () => {
     await tick();
 
     expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 0 });
+    expect((await debriefStateRow()).last_cleared_day).toBe("2026-08-12");
+  });
+
+  it("closes the daily debrief but keeps a later reminder in the icon count", async () => {
+    vi.setSystemTime(new Date("2026-08-12T14:00:00Z")); // 10:00 EDT
+    await setDebriefState({ last_sent_at: new Date("2026-08-12T13:00:00Z").getTime() });
+    await seedReminder({ id: "later", due: "2026-08-13" });
+    const sub = await makeTestSubscription();
+    await env.DB
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
+      .bind("s1", sub.endpoint, sub.p256dh, sub.auth, 1000)
+      .run();
+
+    let captured = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      captured = new Uint8Array(init.body);
+      return new Response("", { status: 201 });
+    }));
+
+    await tick();
+
+    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 1 });
     expect((await debriefStateRow()).last_cleared_day).toBe("2026-08-12");
   });
 

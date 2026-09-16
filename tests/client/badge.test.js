@@ -2,8 +2,7 @@
 //
 // Two rules carry the whole feature, and both are easy to get quietly wrong:
 //
-//   - it counts OVERDUE + DUE TODAY and nothing else, so the badge can never
-//     resolve to a screen with nothing on it;
+//   - it counts every unfinished reminder, including ones planned later;
 //   - zero CLEARS the badge rather than drawing a "0".
 //
 // The support checks matter as much as the arithmetic: setAppBadge is iOS
@@ -20,20 +19,14 @@ const rem = (over = {}) => ({
 });
 
 describe("badgeCount", () => {
-  it("counts what is overdue and what is due today", () => {
+  it("counts every unfinished reminder", () => {
     expect(badgeCount([
       rem({ id: "a", due: "2026-08-20" }),
       rem({ id: "b", due: "2026-08-21" }),
       rem({ id: "c", due: TODAY }),
-    ], TODAY)).toBe(3);
-  });
-
-  it("does not count anything due later", () => {
-    expect(badgeCount([
-      rem({ id: "a", due: TODAY }),
-      rem({ id: "b", due: "2026-08-23" }),
-      rem({ id: "c", due: "2026-09-01" }),
-    ], TODAY)).toBe(1);
+      rem({ id: "d", due: "2026-08-23" }),
+      rem({ id: "e", due: "2026-09-01" }),
+    ], TODAY)).toBe(5);
   });
 
   it("does not count a ticked reminder", () => {
@@ -46,7 +39,7 @@ describe("badgeCount", () => {
 
   it("is zero with nothing outstanding", () => {
     expect(badgeCount([], TODAY)).toBe(0);
-    expect(badgeCount([rem({ due: "2026-12-25" })], TODAY)).toBe(0);
+    expect(badgeCount([rem({ due: "2026-12-25", completedAt: 1 })], TODAY)).toBe(0);
   });
 });
 

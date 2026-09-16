@@ -89,9 +89,9 @@ export async function handlePush(event, deps) {
     }
     if (typeof setBadge === "function") {
       try {
-        await setBadge(0);
+        await setBadge(badge ?? 0);
       } catch {
-        // Clearing an icon badge is secondary to closing the notification.
+        // Updating an icon badge is secondary to closing the notification.
       }
     }
     return;

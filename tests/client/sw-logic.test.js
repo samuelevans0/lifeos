@@ -53,6 +53,20 @@ describe("handlePush", () => {
     expect(showNotification).not.toHaveBeenCalled();
   });
 
+  it("keeps the outstanding count when it closes the daily debrief", async () => {
+    const showNotification = vi.fn();
+    const closeNotifications = vi.fn();
+    const setBadge = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ kind: "clear-daily-debrief", badge: 3 })), {
+      showNotification, closeNotifications, setBadge,
+    });
+
+    expect(closeNotifications).toHaveBeenCalledWith("daily-debrief");
+    expect(setBadge).toHaveBeenCalledWith(3);
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
   it("falls back to a generic notification when the payload is empty", async () => {
     const showNotification = vi.fn();
 

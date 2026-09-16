@@ -165,19 +165,16 @@ export function sectionReminders(reminders, today) {
   return out;
 }
 
-// The number on the app icon: what is overdue plus what is due today, and
-// nothing else. Deliberately the same two sections the dashboard card shows
-// and the debrief lists, so the badge can never disagree with what opening
-// the app reveals -- a "3" that resolves to an empty screen teaches you to
-// ignore the badge, which is worse than having none.
+// The number on the home-screen icon: every unfinished reminder, including
+// ones planned for later. The badge answers "what still needs doing", rather
+// than only showing work that is due at this exact moment. This is deliberately
+// independent of sectionReminders: the daily debrief remains tied to its own
+// overdue-and-today list, while the icon remains useful all day and night.
 //
-// Lives next to sectionReminders and is derived from it rather than counting
-// independently, because two implementations of "overdue" WILL drift, and the
-// server (which sends the count with each push) and the client (which sets it
-// while the app is open) both call this one.
-export function badgeCount(reminders, today) {
-  const sections = sectionReminders(reminders, today);
-  return sections.overdue.length + sections.today.length;
+// The server (which sends the count with each push) and the client (which sets
+// it while the app is open) both call this one so those two paths cannot drift.
+export function badgeCount(reminders) {
+  return reminders.filter((reminder) => !reminder.completedAt).length;
 }
 
 export function createRemindersModel(store) {
