@@ -1702,7 +1702,8 @@ body.dnd-active {
 .gym-exercise-head { display: flex; align-items: center; gap: 0.45rem; min-height: 1.65rem; }
 .gym-exercise-name { font-size: 1.1rem; letter-spacing: -0.015em; }
 .gym-complete { color: var(--accent); font-size: 1.25rem; font-weight: 700; line-height: 1; }
-.gym-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
+.gym-sets { display: grid; gap: 0.7rem; }
+.gym-set-row { display: grid; grid-template-columns: repeat(var(--gym-set-columns), minmax(0, 1fr)); }
 .gym-set { display: grid; gap: 0.45rem; min-width: 0; padding: 0 0.7rem; }
 .gym-set + .gym-set { border-left: 1px solid var(--line); }
 .gym-set:first-child { padding-left: 0; }
@@ -1739,7 +1740,6 @@ body.dnd-active {
   .gym-head { padding-top: max(0.75rem, env(safe-area-inset-top)); }
   .gym-body { padding-inline: 0.8rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
   .gym-exercise { padding: 0.85rem; }
-  .gym-sets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .gym-set { padding-inline: 0.45rem; }
   .gym-field { grid-template-columns: 1fr; gap: 0.18rem; }
   .gym-input { padding: 0.45rem 0.35rem; }

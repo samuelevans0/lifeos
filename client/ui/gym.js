@@ -20,6 +20,13 @@ function readableDay(day) {
   });
 }
 
+// A daily entry should read as one quick scan, not a surprise stack. Five
+// sets still fit across the phone card; beyond that, split them as evenly as
+// possible into exactly two matching-width rows.
+export function setsPerRow(setCount) {
+  return setCount <= 5 ? setCount : Math.ceil(setCount / 2);
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -128,14 +135,21 @@ export function mountGym(root, { store }) {
     }));
 
     const sets = el("div", "gym-sets");
-    exercise.sets.forEach((set, index) => {
-      const column = el("div", "gym-set");
-      column.append(el("h3", "gym-set-title", `Set ${index + 1}`));
-      if (mode === "gym") column.append(inputFor(exercise, set, index, "weight", header));
-      column.append(inputFor(exercise, set, index, "reps", header));
-      if (exercise.difficultyEnabled) column.append(inputFor(exercise, set, index, "difficulty", header));
-      sets.append(column);
-    });
+    const columns = setsPerRow(exercise.sets.length);
+    sets.style.setProperty("--gym-set-columns", String(columns));
+    for (let rowStart = 0; rowStart < exercise.sets.length; rowStart += columns) {
+      const row = el("div", "gym-set-row");
+      exercise.sets.slice(rowStart, rowStart + columns).forEach((set, rowIndex) => {
+        const index = rowStart + rowIndex;
+        const column = el("div", "gym-set");
+        column.append(el("h3", "gym-set-title", `Set ${index + 1}`));
+        if (mode === "gym") column.append(inputFor(exercise, set, index, "weight", header));
+        column.append(inputFor(exercise, set, index, "reps", header));
+        if (exercise.difficultyEnabled) column.append(inputFor(exercise, set, index, "difficulty", header));
+        row.append(column);
+      });
+      sets.append(row);
+    }
     const last = el("p", "gym-last-done", exercise.lastDone ? `Last time done: ${readableDay(exercise.lastDone)}` : "Not done yet");
     section.append(header, sets, last);
     return section;
