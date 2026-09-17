@@ -2,7 +2,7 @@
 //
 // Two rules carry the whole feature, and both are easy to get quietly wrong:
 //
-//   - it counts every unfinished reminder, including ones planned later;
+//   - it counts overdue and today reminders, not future reminders;
 //   - zero CLEARS the badge rather than drawing a "0".
 //
 // The support checks matter as much as the arithmetic: setAppBadge is iOS
@@ -10,7 +10,7 @@
 // and in Firefox the function is simply absent and must be a silent no-op.
 import { describe, it, expect } from "vitest";
 import { badgeCount } from "../../client/core/reminders-model.js";
-import { applyBadge } from "../../client/core/badge.js";
+import { applyBadge, combinedBadgeCount } from "../../client/core/badge.js";
 
 const TODAY = "2026-08-22";
 const rem = (over = {}) => ({
@@ -19,14 +19,14 @@ const rem = (over = {}) => ({
 });
 
 describe("badgeCount", () => {
-  it("counts every unfinished reminder", () => {
+  it("counts only reminders that need attention now", () => {
     expect(badgeCount([
       rem({ id: "a", due: "2026-08-20" }),
       rem({ id: "b", due: "2026-08-21" }),
       rem({ id: "c", due: TODAY }),
       rem({ id: "d", due: "2026-08-23" }),
       rem({ id: "e", due: "2026-09-01" }),
-    ], TODAY)).toBe(5);
+    ], TODAY)).toBe(3);
   });
 
   it("does not count a ticked reminder", () => {
@@ -40,6 +40,7 @@ describe("badgeCount", () => {
   it("is zero with nothing outstanding", () => {
     expect(badgeCount([], TODAY)).toBe(0);
     expect(badgeCount([rem({ due: "2026-12-25", completedAt: 1 })], TODAY)).toBe(0);
+    expect(badgeCount([rem({ due: "2026-12-25" })], TODAY)).toBe(0);
   });
 });
 
@@ -69,5 +70,16 @@ describe("applyBadge", () => {
   it("swallows a rejection rather than surfacing it", async () => {
     const nav = { setAppBadge: () => Promise.reject(new Error("not allowed")) };
     await expect(applyBadge(2, nav)).resolves.toBe(false);
+  });
+});
+
+describe("combinedBadgeCount", () => {
+  it("adds actionable reminders and unread Inbox mail", () => {
+    expect(combinedBadgeCount(3, 2)).toBe(5);
+  });
+
+  it("does not allow bad inputs to create a negative or fractional badge", () => {
+    expect(combinedBadgeCount(-1, 2.9)).toBe(2);
+    expect(combinedBadgeCount(Number.NaN, -5)).toBe(0);
   });
 });

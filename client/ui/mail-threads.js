@@ -647,9 +647,11 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       empty.className = "ml-note";
       empty.textContent = "Nothing here.";
       list.append(empty);
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
       return;
     }
     for (const thread of threads) list.append(renderRow(thread));
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
   }
 
   refresh().catch((err) => {

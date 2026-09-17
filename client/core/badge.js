@@ -4,13 +4,20 @@
 // count the server puts in each push payload (so it is right while the app is
 // closed), and the dashboard card, from local data on every paint (so ticking
 // a reminder off updates the icon immediately rather than at the next push).
-// Both go through badgeCount() in reminders-model.js, which is the single
-// definition of what gets counted.
+// The client and server both combine that actionable-reminder count with the
+// number of unread Inbox messages. Keeping the addition here prevents either
+// path from quietly overwriting the other half of the badge.
 //
 // Every hop is feature-checked because this API is narrowly supported:
 // iOS 16.4+, and only once the app is installed to the home screen. In Safari
 // as an ordinary tab, and in Firefox, navigator.setAppBadge simply is not
 // there -- which must be a silent no-op, not a thrown error during boot.
+export function combinedBadgeCount(reminderCount, unreadMailCount) {
+  const reminders = Number.isFinite(reminderCount) ? Math.max(0, Math.floor(reminderCount)) : 0;
+  const unreadMail = Number.isFinite(unreadMailCount) ? Math.max(0, Math.floor(unreadMailCount)) : 0;
+  return reminders + unreadMail;
+}
+
 export function applyBadge(count, nav = typeof navigator === "undefined" ? null : navigator) {
   if (!nav) return Promise.resolve(false);
 

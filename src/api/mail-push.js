@@ -2,6 +2,23 @@ import { json, readJson, HttpError } from "../lib/http.js";
 import {
   addMailPushSubscription, listMailPushSubscriptions, removeMailPushSubscription, isMailPushEnabled,
 } from "../db/mail-push.js";
+import { unreadInboxCount } from "../db/mail.js";
+import { getDebriefState } from "../db/debrief.js";
+import { todayCivil } from "../../shared/civil.js";
+import { badgeCount } from "../../client/core/reminders-model.js";
+import { combinedBadgeCount } from "../../client/core/badge.js";
+
+async function currentReminderBadge(db) {
+  const [{ results }, state] = await Promise.all([
+    db.prepare("SELECT id, body FROM records WHERE type = ? AND deleted = 0").bind("reminder").all(),
+    getDebriefState(db),
+  ]);
+  const reminders = [];
+  for (const row of results) {
+    try { reminders.push({ id: row.id, ...JSON.parse(row.body) }); } catch { /* a malformed row must not stop mail */ }
+  }
+  return badgeCount(reminders, todayCivil(new Date(), state.timezone));
+}
 
 // Business logic (who to send to, pruning) -- src/db/mail-push.js stays
 // pure storage. Independent of the debrief's own push entirely: its own
@@ -9,9 +26,14 @@ import {
 // mail_settings.push_enabled).
 export async function notifyNewMail(env, { id, threadId, fromAddr, fromName, subject }) {
   if (!(await isMailPushEnabled(env.DB))) return;
-  const subs = await listMailPushSubscriptions(env.DB);
+  const [subs, unreadMail, reminders] = await Promise.all([
+    listMailPushSubscriptions(env.DB), unreadInboxCount(env.DB), currentReminderBadge(env.DB),
+  ]);
   if (!subs.length) return;
-  const payload = { title: fromName || fromAddr || "New mail", body: subject || "(no subject)", url: `/#/mail/${threadId}` };
+  const payload = {
+    title: fromName || fromAddr || "New mail", body: subject || "(no subject)", url: `/#/mail/${threadId}`,
+    badge: combinedBadgeCount(reminders, unreadMail),
+  };
   const { sendPush: dispatchPush } = await import("../lib/webpush.js");
   for (const sub of subs) {
     let outcome;

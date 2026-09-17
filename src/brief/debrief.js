@@ -126,9 +126,9 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
   // Nothing outstanding is not worth a notification.
   if (lines.length === 0) return null;
 
-  // The number for the home-screen icon, carried on the push so the badge is
-  // correct even though the app has not been opened. Exactly the two sections
-  // listed above, so the icon and the notification body agree.
+  // The reminder portion of the home-screen icon. sendAndRecord() adds unread
+  // Inbox mail before delivering the push, so the notification body and this
+  // piece still agree while the final badge reflects both apps.
   const badge = sections.overdue.length + sections.today.length;
 
   return { title: "GM, Samuel", body: lines.join("\n").slice(0, MAX_BODY), badge };

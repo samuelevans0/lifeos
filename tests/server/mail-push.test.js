@@ -13,6 +13,8 @@ import { sendPush } from "../../src/lib/webpush.js";
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_push_subscriptions").run();
   await env.DB.prepare("DELETE FROM mail_settings").run();
+  await env.DB.prepare("DELETE FROM mail_threads").run();
+  await env.DB.prepare("DELETE FROM records").run();
   sendPush.mockReset();
 });
 
@@ -57,4 +59,16 @@ it("notifyNewMail sends to every subscription and prunes a gone one, and does no
   await setMailPushEnabled(env.DB, false);
   await notifyNewMail({ DB: env.DB }, { id: "m2", threadId: "t1", fromAddr: "a@b.test", fromName: "A", subject: "s" });
   expect(sendPush).not.toHaveBeenCalled();
+});
+
+it("puts unread Inbox messages on a new-mail push badge", async () => {
+  await addMailPushSubscription(env.DB, { endpoint: "https://push.test/a", p256dh: "p1", auth: "a1" });
+  await env.DB.prepare(
+    "INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES (?,?,?,?,?,?,?,?)"
+  ).bind("t1", "Unread", "inbox", "k1", 1, 2, 2, 1).run();
+  sendPush.mockResolvedValue({ ok: true, gone: false });
+
+  await notifyNewMail({ DB: env.DB }, { id: "m1", threadId: "t1", fromAddr: "a@b.test", fromName: "A", subject: "s" });
+
+  expect(sendPush).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ badge: 2 }));
 });

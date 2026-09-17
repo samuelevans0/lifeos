@@ -2,7 +2,7 @@
 import { it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
 import {
-  listFolders, createFolder, renameFolder, deleteFolder,
+  listFolders, unreadInboxCount, createFolder, renameFolder, deleteFolder,
   listAddresses, findAddressByLocalPart, getAddressById,
   resolveThread, insertInboundMessage, insertOutboundMessage, updateOutboundStatus,
   attachAttachment, listAttachments,
@@ -35,6 +35,7 @@ it("lists folders with summed unread counts and creates/renames/deletes custom o
   });
   let folders = await listFolders(env.DB);
   expect(folders.find((f) => f.id === "inbox").unreadCount).toBe(1);
+  expect(await unreadInboxCount(env.DB)).toBe(1);
   expect(folders.find((f) => f.id === "inbox").isSystem).toBe(true);
 
   await createFolder(env.DB, { id: "f1", name: "Receipts", sortOrder: 100, createdAt: 1 });

@@ -165,6 +165,10 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
           ? [last.fromAddr].filter(Boolean)
           : JSON.parse(last.toAddrs || "[]");
       }
+      // GET /threads/:id marks inbound messages read server-side. Tell the
+      // dashboard card so its installed-app badge loses those messages now,
+      // rather than waiting for another push or a full-page reload.
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
     })
     .catch((err) => {
       console.error("thread view failed to load:", err);

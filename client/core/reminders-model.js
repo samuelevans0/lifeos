@@ -165,16 +165,16 @@ export function sectionReminders(reminders, today) {
   return out;
 }
 
-// The number on the home-screen icon: every unfinished reminder, including
-// ones planned for later. The badge answers "what still needs doing", rather
-// than only showing work that is due at this exact moment. This is deliberately
-// independent of sectionReminders: the daily debrief remains tied to its own
-// overdue-and-today list, while the icon remains useful all day and night.
+// The number on the home-screen icon: what needs attention now -- overdue
+// reminders plus today's reminders. Future reminders stay out of the count so
+// the icon always agrees with the visible reminder list and a completed
+// repeating reminder can actually reduce the number.
 //
 // The server (which sends the count with each push) and the client (which sets
 // it while the app is open) both call this one so those two paths cannot drift.
-export function badgeCount(reminders) {
-  return reminders.filter((reminder) => !reminder.completedAt).length;
+export function badgeCount(reminders, today) {
+  const sections = sectionReminders(reminders, today);
+  return sections.overdue.length + sections.today.length;
 }
 
 export function createRemindersModel(store) {

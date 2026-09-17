@@ -10,7 +10,7 @@ import { buildAgendaIndex } from "../core/expand.js";
 import { createEventsModel } from "../core/events-model.js";
 import { createRemindersModel, sectionReminders, badgeCount } from "../core/reminders-model.js";
 import { createFeedClient } from "../core/feed.js";
-import { applyBadge } from "../core/badge.js";
+import { applyBadge, combinedBadgeCount } from "../core/badge.js";
 import { currentToday } from "./task-form.js";
 
 // EVENTS run today and tomorrow. REMINDERS run overdue and today, and stop --
@@ -121,7 +121,7 @@ export function mountCalendarCard(root, { store }) {
   let feed = null;
   let offline = false;
 
-  function paint({ events, reminders, today }) {
+  function paint({ events, reminders, today, unreadMail }) {
     root.textContent = "";
 
     // Overdue then today, and nothing further out: a reminder due tomorrow is
@@ -135,8 +135,10 @@ export function mountCalendarCard(root, { store }) {
     // that already reloads reminders on every trigger that matters: mount, a
     // sync pull that wrote rows, and the Calendar app closing after an edit.
     // Ticking a reminder off updates the icon before the phone is back in a
-    // pocket, instead of waiting for the next push to correct it.
-    applyBadge(badgeCount(reminders, today));
+    // pocket, instead of waiting for the next push to correct it. Unread
+    // Inbox messages belong in the same total; archived and trashed mail do
+    // not, because the folder endpoint reports Inbox's count specifically.
+    applyBadge(combinedBadgeCount(badgeCount(reminders, today), unreadMail));
 
     // Events only. Reminders are their own group above, built straight from
     // the records -- a reminder's stored `due` IS its current occurrence
@@ -220,9 +222,29 @@ export function mountCalendarCard(root, { store }) {
 
   async function readLocal() {
     const today = currentToday();
-    const events = await eventsModel.list();
-    const reminders = await remindersModel.list();
-    return { events, reminders, today };
+    const [events, reminders, unreadMail] = await Promise.all([
+      eventsModel.list(),
+      remindersModel.list(),
+      readUnreadMailCount(),
+    ]);
+    return { events, reminders, today, unreadMail };
+  }
+
+  // Mail is server-backed while reminders are local-first. A failed mail
+  // request should never make the calendar card fail to paint, so retain the
+  // most recently known Inbox count until the next successful refresh.
+  let unreadMailCount = 0;
+  async function readUnreadMailCount() {
+    try {
+      const res = await fetch("/api/mail/folders");
+      if (!res.ok) return unreadMailCount;
+      const { folders } = await res.json();
+      const inbox = Array.isArray(folders) && folders.find((folder) => folder.id === "inbox");
+      unreadMailCount = Number.isFinite(inbox?.unreadCount) ? Math.max(0, inbox.unreadCount) : 0;
+    } catch {
+      // Offline preserves the last badge rather than erasing unread mail.
+    }
+    return unreadMailCount;
   }
 
   // Two triggers, not one. A card that mounts once from local storage shows an
@@ -247,5 +269,15 @@ export function mountCalendarCard(root, { store }) {
     root.append(el("p", "calendar-card-empty", "Couldn't load the calendar."));
   });
 
-  return { refresh };
+  const onMailChange = () => {
+    refresh().catch((err) => console.error("calendar card mail refresh failed:", err));
+  };
+  if (typeof window !== "undefined") window.addEventListener("samuelos:mail-change", onMailChange);
+
+  return {
+    refresh,
+    destroy() {
+      if (typeof window !== "undefined") window.removeEventListener("samuelos:mail-change", onMailChange);
+    },
+  };
 }

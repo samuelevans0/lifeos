@@ -15,6 +15,16 @@ export async function listFolders(db) {
   return results.map(rowToFolder);
 }
 
+// The app icon is deliberately Inbox-only: an archived or trashed unread
+// message is not asking for attention. This is the same sum listFolders()
+// exposes to the Mail sidebar, kept as a small direct query for push paths.
+export async function unreadInboxCount(db) {
+  const row = await db.prepare(
+    "SELECT COALESCE(SUM(unread_count), 0) AS unread_total FROM mail_threads WHERE folder_id = 'inbox'"
+  ).first();
+  return Number(row?.unread_total) || 0;
+}
+
 export async function createFolder(db, { id, name, sortOrder, createdAt }) {
   await db.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES (?, ?, 0, ?, ?)")
     .bind(id, name, sortOrder, createdAt).run();

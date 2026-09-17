@@ -92,6 +92,12 @@ async function seedOverdueReminder(id = "t1") {
   await seedReminder({ id, due: "2000-01-01" });
 }
 
+async function seedUnreadInboxMail(count = 1) {
+  await env.DB.prepare(
+    "INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, message_count, unread_count, updated_at) VALUES (?,?,?,?,?,?,?,?)"
+  ).bind("mail-1", "Unread", "inbox", "mail-key-1", 1, count, count, 1).run();
+}
+
 // --- RFC 8291 receiver side, independent of src/lib/webpush.js, so this test
 // proves the wire payload really decrypts to the rendered debrief rather than
 // re-using the vendored encryptor to "verify" itself. ---
@@ -184,6 +190,7 @@ describe("/api/tick", () => {
     await env.DB.prepare("DELETE FROM tm_messages").run();
     await env.DB.prepare("DELETE FROM tm_addresses").run();
     await env.DB.prepare("DELETE FROM tm_settings").run();
+    await env.DB.prepare("DELETE FROM mail_threads").run();
     vi.useFakeTimers();
   });
 
@@ -603,6 +610,7 @@ describe("/api/tick", () => {
   it("closes the daily debrief after every reminder is cleared", async () => {
     vi.setSystemTime(new Date("2026-08-12T14:00:00Z")); // 10:00 EDT
     await setDebriefState({ last_sent_at: new Date("2026-08-12T13:00:00Z").getTime() });
+    await seedUnreadInboxMail(2);
     const sub = await makeTestSubscription();
     await env.DB
       .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)")
@@ -617,11 +625,11 @@ describe("/api/tick", () => {
 
     await tick();
 
-    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 0 });
+    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 2 });
     expect((await debriefStateRow()).last_cleared_day).toBe("2026-08-12");
   });
 
-  it("closes the daily debrief but keeps a later reminder in the icon count", async () => {
+  it("closes the daily debrief and clears the icon when only a later reminder remains", async () => {
     vi.setSystemTime(new Date("2026-08-12T14:00:00Z")); // 10:00 EDT
     await setDebriefState({ last_sent_at: new Date("2026-08-12T13:00:00Z").getTime() });
     await seedReminder({ id: "later", due: "2026-08-13" });
@@ -639,7 +647,7 @@ describe("/api/tick", () => {
 
     await tick();
 
-    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 1 });
+    expect(await decryptPushBody(captured, sub)).toEqual({ kind: "clear-daily-debrief", badge: 0 });
     expect((await debriefStateRow()).last_cleared_day).toBe("2026-08-12");
   });
 

@@ -15,10 +15,11 @@ import { todayCivil } from "../../shared/civil.js";
 import { getFeed } from "../db/calendar.js";
 import { dueReminders } from "../brief/reminders.js";
 import { badgeCount, sectionReminders } from "../../client/core/reminders-model.js";
+import { combinedBadgeCount } from "../../client/core/badge.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 import { sweepTempmail } from "../db/tempmail.js";
-import { listDueScheduledMessages, sweepMailTrash } from "../db/mail.js";
+import { listDueScheduledMessages, sweepMailTrash, unreadInboxCount } from "../db/mail.js";
 import { dispatch as dispatchOutboundMail } from "./mail-compose.js";
 
 function errMsg(err) {
@@ -139,11 +140,12 @@ async function sendAndRecord(env, debrief, subs, now) {
   let result;
   let sent = 0;
   try {
+    const badge = combinedBadgeCount(debrief.badge, await unreadInboxCount(env.DB));
     for (const sub of subs) {
       let outcome;
       try {
         outcome = await sendPush(env, sub, {
-          title: debrief.title, body: debrief.body, badge: debrief.badge, kind: "daily-debrief",
+          title: debrief.title, body: debrief.body, badge, kind: "daily-debrief",
         });
       } catch {
         // sendPush's own fetch call already can't throw (webpush.js catches
@@ -243,17 +245,18 @@ async function runReminders(env, now) {
     // brief must not silently turn off every reminder he has set -- they are
     // separate features that happen to share a timer. The timezone is read
     // from this row only because that is where the column lives.
-    const [{ events, reminders, feedReminders }, feed] = await Promise.all([
+    const [{ events, reminders, feedReminders }, feed, unreadMail] = await Promise.all([
       loadRemindables(env.DB),
       getFeed(env.DB).catch(() => null),
+      unreadInboxCount(env.DB),
     ]);
 
-    // The home-screen icon count, sent with every reminder push. Computed
-    // from the FULL reminder set rather than from the ones firing right now:
-    // the badge answers "how much is outstanding", not "how many notifications
-    // did I just get", and those are different numbers whenever something is
-    // overdue.
-    const badge = badgeCount(reminders);
+    // The home-screen icon count, sent with every reminder push. It matches
+    // the reminder rows that are actionable today, not future reminders.
+    const badge = combinedBadgeCount(
+      badgeCount(reminders, todayCivil(now, state.timezone)),
+      unreadMail,
+    );
 
     const candidates = dueReminders({
       now: now.getTime(),
@@ -326,15 +329,15 @@ async function clearDailyDebriefWhenSettled(env, now) {
     const sentDay = todayCivil(new Date(state.lastSentAt), state.timezone);
     const yesterdayDebrief = sentDay !== today;
     let remindersCleared = false;
-    let badge = 0;
-
-    const { reminders } = await loadRemindables(env.DB);
-    badge = badgeCount(reminders);
+    const [{ reminders }, unreadMail] = await Promise.all([
+      loadRemindables(env.DB), unreadInboxCount(env.DB),
+    ]);
+    const badge = combinedBadgeCount(badgeCount(reminders, today), unreadMail);
     if (!yesterdayDebrief) {
       const sections = sectionReminders(reminders, today);
       // The daily debrief closes when the reminders it listed are done. A
-      // future reminder belongs on the persistent icon count, not in a
-      // morning summary that should already be gone.
+      // Future reminders belong to another day, not to the current icon count
+      // or a morning summary that should already be gone.
       remindersCleared = sections.overdue.length + sections.today.length === 0;
     }
 
