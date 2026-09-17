@@ -892,10 +892,10 @@ function buildNotesImportSection(store) {
   const wrap = section("Import Obsidian notes");
   const hint = document.createElement("p");
   hint.className = "settings-hint";
-  hint.textContent = "Choose Markdown files or a ZIP export from Files. Folder paths come with the notes, and you can move notes between folders afterward. The originals stay unchanged.";
+  hint.textContent = "Choose Markdown files or a full vault ZIP from Files. Folder paths come with the notes, and you can move notes between folders afterward. Attachments and Obsidian settings are skipped; up to 2,500 notes import at once. The originals stay unchanged.";
   const chooser = document.createElement("input");
   chooser.type = "file";
-  chooser.accept = ".md,.zip,text/markdown,application/zip";
+  chooser.accept = ".md,.markdown,.zip,text/markdown,application/zip";
   chooser.multiple = true;
   chooser.className = "settings-file-input";
   const button = document.createElement("button");

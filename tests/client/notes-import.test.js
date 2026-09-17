@@ -37,6 +37,11 @@ describe("Notes import", () => {
     ]);
   });
 
+  it("accepts Obsidian's alternate Markdown extension", async () => {
+    const file = { name: "Ideas.markdown", arrayBuffer: async () => new TextEncoder().encode("# Idea").buffer };
+    await expect(readNoteSources([file])).resolves.toEqual([{ name: "Ideas.markdown", text: "# Idea" }]);
+  });
+
   it("reads selected Markdown files", async () => {
     const file = { name: "Ideas.md", arrayBuffer: async () => new TextEncoder().encode("# Idea").buffer };
     await expect(readNoteSources([file])).resolves.toEqual([{ name: "Ideas.md", text: "# Idea" }]);

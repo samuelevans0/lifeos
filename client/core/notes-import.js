@@ -3,19 +3,24 @@
 // hands each one to the existing Notes model. It never reads a phone folder
 // directly and never changes the original files.
 
-const MAX_FILES = 500;
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
+// A phone vault includes attachments, plug-in data and .obsidian settings as
+// well as notes. Count only the actual note files against the import limit;
+// otherwise a perfectly ordinary vault with a photo library can look as if it
+// is missing notes before import even begins.
+const MAX_NOTES = 2500;
+const MAX_ZIP_ENTRIES = 10000;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 
 export class NotesImportError extends Error {}
 
 function isMarkdown(name) {
-  return /\.md$/i.test(name || "");
+  return /\.(?:md|markdown)$/i.test(name || "");
 }
 
 function titleFromName(name) {
   const part = String(name).replace(/\\/g, "/").split("/").pop() || "Untitled";
-  return part.replace(/\.md$/i, "").trim() || "Untitled";
+  return part.replace(/\.(?:md|markdown)$/i, "").trim() || "Untitled";
 }
 
 function folderPartsFromName(name) {
@@ -55,7 +60,7 @@ export async function markdownFromZip(input) {
   if (end < 0) throw new NotesImportError("That file is not a readable ZIP archive.");
   const count = readU16(bytes, end + 10);
   const centralOffset = readU32(bytes, end + 16);
-  if (count > MAX_FILES) throw new NotesImportError("That ZIP has too many files. Import up to 500 notes at once.");
+  if (count > MAX_ZIP_ENTRIES) throw new NotesImportError("That ZIP has too many entries. Export a smaller vault or remove attachments, then try again.");
 
   const sources = [];
   let offset = centralOffset;
@@ -73,6 +78,7 @@ export async function markdownFromZip(input) {
     const name = decode(bytes.slice(offset + 46, offset + 46 + nameLength));
     offset += 46 + nameLength + extraLength + commentLength;
     if (!isMarkdown(name)) continue;
+    if (sources.length >= MAX_NOTES) throw new NotesImportError("Import up to 2,500 notes at once.");
     if (flags & 1) throw new NotesImportError("Password-protected ZIP files cannot be imported.");
     if (method !== 0 && method !== 8) throw new NotesImportError("This ZIP uses a compression type SamuelOS cannot read. Choose the Markdown files instead.");
     if (uncompressedSize > MAX_FILE_BYTES || total + uncompressedSize > MAX_TOTAL_BYTES) {
@@ -94,7 +100,7 @@ export async function markdownFromZip(input) {
 export async function readNoteSources(files) {
   const selected = Array.from(files || []);
   if (!selected.length) throw new NotesImportError("Choose at least one Markdown file or ZIP archive.");
-  if (selected.length > MAX_FILES) throw new NotesImportError("Import up to 500 files at once.");
+  if (selected.length > MAX_NOTES) throw new NotesImportError("Import up to 2,500 notes at once.");
   const sources = [];
   let total = 0;
   for (const file of selected) {
@@ -111,7 +117,7 @@ export async function readNoteSources(files) {
     sources.push({ name: file.name, text: decode(bytes) });
   }
   if (!sources.length) throw new NotesImportError("No Markdown notes were found in those files.");
-  if (sources.length > MAX_FILES) throw new NotesImportError("Import up to 500 notes at once.");
+  if (sources.length > MAX_NOTES) throw new NotesImportError("Import up to 2,500 notes at once.");
   return sources;
 }
 
