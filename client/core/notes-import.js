@@ -125,17 +125,33 @@ export async function importNoteSources(model, sources) {
   const existing = await model.list();
   const used = new Set(existing.map((note) => note.title));
   let imported = 0;
+  let alreadyThere = 0;
   for (const source of sources) {
     const base = titleFromName(source.name);
+    const folderId = typeof model.ensureFolderPath === "function"
+      ? await model.ensureFolderPath(folderPartsFromName(source.name))
+      : null;
+
+    // A phone import may need a second pass after an older version hit its
+    // archive limit. Match the original title/body/folder before naming a new
+    // note so that retrying the same vault fills the gap without cloning the
+    // notes that already made it in.
+    const matching = existing.find((note) => note.text === source.text
+      && (note.folderId || null) === folderId
+      && (note.title === base || note.title.startsWith(`${base} (`)));
+    if (matching) {
+      alreadyThere += 1;
+      continue;
+    }
+
     let title = base;
     let suffix = 2;
     while (used.has(title)) title = `${base} (${suffix++})`;
     used.add(title);
-    const folderId = typeof model.ensureFolderPath === "function"
-      ? await model.ensureFolderPath(folderPartsFromName(source.name))
-      : null;
-    await model.add(folderId ? { title, text: source.text, folderId } : { title, text: source.text });
+    const note = folderId ? { title, text: source.text, folderId } : { title, text: source.text };
+    await model.add(note);
+    existing.push(note);
     imported += 1;
   }
-  return imported;
+  return { imported, alreadyThere };
 }

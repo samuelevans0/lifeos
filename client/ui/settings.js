@@ -912,9 +912,11 @@ function buildNotesImportSection(store) {
     status.textContent = "Importing notes…";
     try {
       const sources = await readNoteSources(chooser.files);
-      const count = await importNoteSources(model, sources);
+      const { imported, alreadyThere } = await importNoteSources(model, sources);
       status.className = "settings-success";
-      status.textContent = `${count} note${count === 1 ? "" : "s"} imported.`;
+      status.textContent = alreadyThere
+        ? `${imported} new note${imported === 1 ? "" : "s"} imported; ${alreadyThere} already there.`
+        : `${imported} note${imported === 1 ? "" : "s"} imported.`;
     } catch (error) {
       status.className = "settings-error";
       status.textContent = error instanceof NotesImportError ? error.message : "Couldn’t import those notes. Try again.";

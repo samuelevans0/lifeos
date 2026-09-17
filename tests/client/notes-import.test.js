@@ -58,7 +58,7 @@ describe("Notes import", () => {
     await expect(importNoteSources(model, [
       { name: "Daily.md", text: "one" },
       { name: "Folder/Daily.md", text: "two" },
-    ])).resolves.toBe(2);
+    ])).resolves.toEqual({ imported: 2, alreadyThere: 0 });
     expect(added).toEqual([{ title: "Daily (2)", text: "one" }, { title: "Daily (3)", text: "two" }]);
   });
 
@@ -70,8 +70,24 @@ describe("Notes import", () => {
       ensureFolderPath: async (parts) => { paths.push(parts); return "folder-1"; },
       add: async (note) => added.push(note),
     };
-    await importNoteSources(model, [{ name: "Training/Upper/Rows.md", text: "8 reps" }]);
+    await expect(importNoteSources(model, [{ name: "Training/Upper/Rows.md", text: "8 reps" }]))
+      .resolves.toEqual({ imported: 1, alreadyThere: 0 });
     expect(paths).toEqual([["Training", "Upper"]]);
     expect(added).toEqual([{ title: "Rows", text: "8 reps", folderId: "folder-1" }]);
+  });
+
+  it("lets a larger retry add only notes that did not arrive in the first import", async () => {
+    const added = [];
+    const model = {
+      list: async () => [{ title: "Daily", text: "already here", folderId: "folder-1" }],
+      listFolders: async () => [{ id: "folder-1", name: "Journal", parentId: null }],
+      ensureFolderPath: async () => "folder-1",
+      add: async (note) => added.push(note),
+    };
+    await expect(importNoteSources(model, [
+      { name: "Journal/Daily.md", text: "already here" },
+      { name: "Journal/New.md", text: "new note" },
+    ])).resolves.toEqual({ imported: 1, alreadyThere: 1 });
+    expect(added).toEqual([{ title: "New", text: "new note", folderId: "folder-1" }]);
   });
 });
