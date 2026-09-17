@@ -6,6 +6,7 @@ import {
 } from "../db/mail.js";
 import { isMailPushEnabled, setMailPushEnabled } from "../db/mail-push.js";
 import { revealImages } from "../lib/reveal-images.js";
+import { frameEmailHtml } from "../lib/email-frame.js";
 
 const PAGE_SIZE = 50;
 
@@ -99,7 +100,7 @@ export async function handleMessageBody(request, env, url) {
   if (!row || !row.htmlBody) return new Response("", { status: 404 });
   const showImages = url.searchParams.get("images") === "1";
   const html = showImages ? revealImages(row.htmlBody) : row.htmlBody;
-  return new Response(html, {
+  return new Response(frameEmailHtml(html), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src * data:; script-src 'none';",
