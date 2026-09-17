@@ -4056,7 +4056,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   display: block;
   width: 100%;
   min-height: 22rem;
-  background: var(--bg);
+  /* Email HTML ordinarily expects black type on a white canvas. Keeping the
+     frame dark makes unstyled, legitimate email text disappear on iPhone. */
+  background: #fff;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
 }

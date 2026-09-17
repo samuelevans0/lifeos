@@ -4,6 +4,8 @@
 // sandboxed iframe pointed at the CSP-scoped body endpoint (src, never
 // srcdoc -- see src/api/mail.js's handleMessageBody and the design doc §7.4).
 
+import { EMAIL_FRAME_SANDBOX } from "./email-frame.js";
+
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
   const body = await res.json().catch(() => ({}));
@@ -45,7 +47,7 @@ function renderMessage(m, expanded) {
     const iframe = document.createElement("iframe");
     iframe.className = "ml-message-iframe";
     iframe.title = "Message contents";
-    iframe.sandbox = "";
+    iframe.sandbox = EMAIL_FRAME_SANDBOX;
     iframe.src = `/api/mail/messages/${m.id}/body`;
     bodyWrap.append(iframe);
 

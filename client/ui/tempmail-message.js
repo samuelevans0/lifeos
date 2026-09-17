@@ -4,6 +4,8 @@
 // half, matching My Email's message view), monospace plain-text toggle,
 // attachment metadata list (no download link -- nothing is stored).
 
+import { EMAIL_FRAME_SANDBOX } from "./email-frame.js";
+
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
   const body = await res.json().catch(() => ({}));
@@ -75,7 +77,7 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
       const iframe = document.createElement("iframe");
       iframe.className = "tm-message-iframe";
       iframe.title = "Message contents";
-      iframe.sandbox = ""; // no allow-scripts, no allow-same-origin -- fully locked down
+      iframe.sandbox = EMAIL_FRAME_SANDBOX;
       iframe.src = `/api/tempmail/messages/${messageId}/body`;
       bodyWrap.append(iframe);
 
