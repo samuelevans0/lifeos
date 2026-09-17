@@ -48,14 +48,8 @@ export function mountNotes(root, { store }) {
   const mobileBack = el("button", "notes-mobile-back", "‹ Notes");
   mobileBack.type = "button";
 
-  const noteFolder = el("label", "notes-note-folder");
-  noteFolder.append(el("span", "notes-note-folder-label", "Folder"));
-  const noteFolderSelect = document.createElement("select");
-  noteFolderSelect.className = "notes-note-folder-select";
-  noteFolder.append(noteFolderSelect);
-
   const toolbar = el("div", "notes-toolbar");
-  toolbar.append(mobileBack, noteFolder, deleteBtn, closeBtn);
+  toolbar.append(mobileBack, deleteBtn, closeBtn);
 
   const gridMount = el("div", "notes-grid-mount");
   const sidebarMount = el("div", "notes-sidebar-mount");
@@ -76,21 +70,6 @@ export function mountNotes(root, { store }) {
     if (activeFolderId && !folders.some((folder) => folder.id === activeFolderId)) activeFolderId = null;
   }
 
-  function refreshFolderPicker(folderId = null) {
-    noteFolderSelect.textContent = "";
-    const rootFolder = document.createElement("option");
-    rootFolder.value = "";
-    rootFolder.textContent = "No folder";
-    noteFolderSelect.append(rootFolder);
-    for (const folder of folders) {
-      const option = document.createElement("option");
-      option.value = folder.id;
-      option.textContent = folder.name;
-      noteFolderSelect.append(option);
-    }
-    noteFolderSelect.value = folderId || "";
-  }
-
   function setLayout() {
     panel.classList.toggle("notes-layout-grid", activeId === null);
     panel.classList.toggle("notes-layout-editor", activeId !== null);
@@ -103,6 +82,7 @@ export function mountNotes(root, { store }) {
         notes, folders, activeFolderId, onOpen: openNote, onCreate: createNote,
         onFolderSelect: selectFolder, onFolderCreate: createFolder,
         onFolderRename: renameFolder, onFolderRemove: removeFolder,
+        onMoveNote: moveNote,
       });
     }
 
@@ -147,7 +127,6 @@ export function mountNotes(root, { store }) {
     activeId = id;
     setLayout();
     const note = notes.find((n) => n.id === id) || { id, title: "", text: "" };
-    refreshFolderPicker(note.folderId);
     editorHandle = mountNoteEditor(editorMount, {
       title: note.title,
       text: note.text,
@@ -173,6 +152,12 @@ export function mountNotes(root, { store }) {
   async function selectFolder(folderId) {
     activeFolderId = folderId;
     refreshLists();
+  }
+
+  async function moveNote(id, folderId) {
+    const note = notes.find((item) => item.id === id);
+    if (!note || note.folderId === folderId) return;
+    await saveNote(id, { folderId });
   }
 
   async function createFolder() {
@@ -211,10 +196,6 @@ export function mountNotes(root, { store }) {
   }
 
   mobileBack.addEventListener("click", () => { void backToGrid(); });
-  noteFolderSelect.addEventListener("change", () => {
-    if (activeId === null) return;
-    void saveNote(activeId, { folderId: noteFolderSelect.value || null });
-  });
 
   overlay.addEventListener("click", async (event) => {
     if (event.target !== overlay) return;
@@ -232,7 +213,6 @@ export function mountNotes(root, { store }) {
 
   function onSyncApplied() {
     loadNotes().then(() => {
-      if (activeId !== null) refreshFolderPicker(notes.find((note) => note.id === activeId)?.folderId);
       refreshLists();
     }).catch(() => {});
   }

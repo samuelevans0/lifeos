@@ -219,6 +219,10 @@ function stopDrag(commit) {
 
   active = null;
   if (!started) return;
+  // A dragged note card is also a keyboard-accessible clickable surface. The
+  // click synthesized after pointerup must not immediately open the note.
+  row.dataset.dndSuppressClick = "true";
+  setTimeout(() => { delete row.dataset.dndSuppressClick; }, 0);
 
   // Settle into the slot rather than teleporting into it. Clearing the
   // transform outright is the one snap the drag would still have, and it
@@ -326,6 +330,10 @@ function updateDrag(x, y) {
   const handlers = registry.get(target);
   if (!handlers) return;
   if (target !== row.parentElement && !handlers.onDropInto) return;
+  // Notes uses drag solely to file a note, not to create a misleading manual
+  // sort order. Leave its cards in place unless the pointer reaches a real
+  // destination folder.
+  if (target === row.parentElement && !handlers.onReorder) return;
 
   let reference = null;
   for (const candidate of rowsOf(target)) {

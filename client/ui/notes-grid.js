@@ -2,6 +2,7 @@
 // navigation aid, not a second application inside Notes.
 
 import { stripMarkdown } from "../core/markdown.js";
+import { makeSortable } from "./dnd.js";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -10,35 +11,34 @@ function el(tag, className, text) {
   return node;
 }
 
-function folderLabel(folder, folders) {
-  const names = [];
-  let current = folder;
-  while (current) {
-    names.unshift(current.name);
-    current = folders.find((candidate) => candidate.id === current.parentId);
-  }
-  return names.join(" / ");
+export function childFolders(folders, parentId) {
+  return folders
+    .filter((folder) => (folder.parentId || null) === parentId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function notesInFolder(notes, folderId) {
+  return [...notes]
+    .filter((note) => (note.folderId || null) === folderId)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
 export function mountNotesGrid(container, {
-  notes, folders, activeFolderId, onOpen, onCreate, onFolderSelect, onFolderCreate, onFolderRename, onFolderRemove,
+  notes, folders, activeFolderId, onOpen, onCreate, onFolderSelect, onFolderCreate, onFolderRename, onFolderRemove, onMoveNote,
 }) {
   container.textContent = "";
   container.classList.add("notes-grid-view");
 
   const controls = el("div", "notes-grid-controls");
-  const folderLabelEl = el("label", "notes-folder-filter");
-  folderLabelEl.append(el("span", "notes-folder-label", "Folder"));
-  const folderSelect = document.createElement("select");
-  folderSelect.className = "notes-folder-select";
-  folderLabelEl.append(folderSelect);
   const newFolder = el("button", "notes-folder-action", "+ Folder");
   newFolder.type = "button";
+  const back = el("button", "notes-folder-action notes-folder-back", "← Notes");
+  back.type = "button";
   const renameFolder = el("button", "notes-folder-action", "Rename");
   renameFolder.type = "button";
   const removeFolder = el("button", "notes-folder-action notes-folder-action-danger", "Delete");
   removeFolder.type = "button";
-  controls.append(folderLabelEl, newFolder, renameFolder, removeFolder);
+  controls.append(back, newFolder, renameFolder, removeFolder);
 
   const search = document.createElement("input");
   search.type = "search";
@@ -47,69 +47,101 @@ export function mountNotesGrid(container, {
   const grid = el("div", "notes-grid");
   container.append(controls, search, grid);
 
-  function descendants(id) {
-    const ids = new Set([id]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const folder of folders) {
-        if (ids.has(folder.parentId) && !ids.has(folder.id)) { ids.add(folder.id); changed = true; }
-      }
-    }
-    return ids;
+  function currentFolder() {
+    return folders.find((folder) => folder.id === activeFolderId) || null;
   }
 
-  function renderFolders() {
-    folderSelect.textContent = "";
-    const all = document.createElement("option");
-    all.value = "";
-    all.textContent = "All notes";
-    folderSelect.append(all);
-    const sorted = [...folders].sort((a, b) => folderLabel(a, folders).localeCompare(folderLabel(b, folders)));
-    for (const folder of sorted) {
-      const option = document.createElement("option");
-      option.value = folder.id;
-      option.textContent = folderLabel(folder, folders);
-      folderSelect.append(option);
-    }
-    folderSelect.value = activeFolderId || "";
-    const hasFolder = !!activeFolderId && folders.some((folder) => folder.id === activeFolderId);
-    renameFolder.hidden = !hasFolder;
-    removeFolder.hidden = !hasFolder;
+  function renderControls() {
+    const folder = currentFolder();
+    back.hidden = !folder;
+    renameFolder.hidden = !folder;
+    removeFolder.hidden = !folder;
+    newFolder.textContent = folder ? "+ Folder here" : "+ Folder";
+  }
+
+  function folderTile(folder) {
+    const dropZone = el("div", "notes-folder-tile");
+    const open = el("button", "notes-folder-tile-open");
+    open.type = "button";
+    open.append(el("span", "notes-folder-tile-name", folder.name));
+    const count = notesInFolder(notes, folder.id).length;
+    const children = childFolders(folders, folder.id).length;
+    const detail = [count ? `${count} ${count === 1 ? "note" : "notes"}` : "", children ? `${children} folder${children === 1 ? "" : "s"}` : ""]
+      .filter(Boolean).join(" · ");
+    if (detail) open.append(el("span", "notes-folder-tile-detail", detail));
+    open.addEventListener("click", () => onFolderSelect(folder.id));
+    const placeholder = el("span", "notes-folder-drop-hint", "Drop note here");
+    placeholder.dataset.dndPlaceholder = "";
+    dropZone.append(open, placeholder);
+    makeSortable(dropZone, { group: "notes", onDropInto: (id) => onMoveNote(id, folder.id) });
+    return dropZone;
+  }
+
+  function noteTile(note) {
+    const card = el("article", "notes-card");
+    card.dataset.id = note.id;
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Open ${note.title || "untitled note"}`);
+    card.append(el("h3", "notes-card-title", note.title || "Untitled"));
+    const snippet = stripMarkdown(note.text || "");
+    if (snippet) card.append(el("p", "notes-card-snippet", snippet));
+    card.addEventListener("click", () => {
+      if (!card.dataset.dndSuppressClick) onOpen(note.id);
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen(note.id);
+      }
+    });
+    return card;
+  }
+
+  function rootDropTile() {
+    const dropZone = el("div", "notes-folder-tile notes-folder-root-drop");
+    dropZone.append(el("span", "notes-folder-tile-name", "Notes"));
+    dropZone.append(el("span", "notes-folder-tile-detail", "Drop here to remove from folder"));
+    const placeholder = el("span", "notes-folder-drop-hint", "Drop note here");
+    placeholder.dataset.dndPlaceholder = "";
+    dropZone.append(placeholder);
+    makeSortable(dropZone, { group: "notes", onDropInto: (id) => onMoveNote(id, null) });
+    return dropZone;
+  }
+
+  function matchingNotes(filterText) {
+    const q = filterText.trim().toLowerCase();
+    if (q) return [...notes]
+      .filter((note) => (note.title || "").toLowerCase().includes(q) || (note.text || "").toLowerCase().includes(q))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return notesInFolder(notes, activeFolderId);
   }
 
   function render(filterText = "") {
-    renderFolders();
+    renderControls();
     grid.textContent = "";
+    const folder = currentFolder();
+    const q = filterText.trim();
+    if (!q) {
+      if (folder) grid.append(rootDropTile());
+      for (const child of childFolders(folders, activeFolderId)) grid.append(folderTile(child));
+    }
     const newTile = el("button", "notes-card notes-card-new", "+ New note");
     newTile.type = "button";
     newTile.addEventListener("click", onCreate);
     grid.append(newTile);
 
-    const q = filterText.trim().toLowerCase();
-    const visibleFolders = activeFolderId ? descendants(activeFolderId) : null;
-    const sorted = [...notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    const filtered = sorted.filter((note) => {
-      if (visibleFolders && !visibleFolders.has(note.folderId)) return false;
-      return !q || (note.title || "").toLowerCase().includes(q) || (note.text || "").toLowerCase().includes(q);
-    });
-
-    for (const note of filtered) {
-      const card = el("button", "notes-card");
-      card.type = "button";
-      card.append(el("h3", "notes-card-title", note.title || "Untitled"));
-      if (note.folderId) {
-        const folder = folders.find((candidate) => candidate.id === note.folderId);
-        if (folder) card.append(el("p", "notes-card-folder", folderLabel(folder, folders)));
-      }
-      card.append(el("p", "notes-card-snippet", stripMarkdown(note.text || "") || "No content yet."));
-      card.addEventListener("click", () => onOpen(note.id));
-      grid.append(card);
-    }
+    for (const note of matchingNotes(filterText)) grid.append(noteTile(note));
+    makeSortable(grid, { group: "notes", onDropInto: (id) => onMoveNote(id, activeFolderId) });
   }
 
-  folderSelect.addEventListener("change", () => onFolderSelect(folderSelect.value || null));
+  function goBack() {
+    const folder = currentFolder();
+    onFolderSelect(folder?.parentId || null);
+  }
+
   newFolder.addEventListener("click", onFolderCreate);
+  back.addEventListener("click", goBack);
   renameFolder.addEventListener("click", () => activeFolderId && onFolderRename(activeFolderId));
   removeFolder.addEventListener("click", () => activeFolderId && onFolderRemove(activeFolderId));
   search.addEventListener("input", () => render(search.value));
