@@ -6,7 +6,7 @@
 // full mechanics and the documented click-lands-at-end-of-line
 // simplification.
 
-import { parseLine } from "../core/markdown.js";
+import { nextListItemPrefix, parseLine, toggleTaskLine } from "../core/markdown.js";
 
 function el(tag, className) {
   const node = document.createElement(tag);
@@ -95,7 +95,7 @@ export function renderLineInto(container, rawText) {
 // node IS the offset into the raw string).
 function markupPrefix(rawText, block) {
   if (block === "h1" || block === "h2" || block === "h3") return rawText.match(/^#{1,3} /)?.[0] || "";
-  if (block === "task") return rawText.match(/^[-*] \[[ xX]\] /)?.[0] || "";
+  if (block === "task") return parseLine(rawText).taskPrefix || "";
   if (block === "ul") return rawText.match(/^[-*] /)?.[0] || "";
   if (block === "ol") return rawText.match(/^\d+\. /)?.[0] || "";
   if (block === "quote") return rawText.match(/^> /)?.[0] || "";
@@ -109,7 +109,7 @@ function renderRaw(container, rawText) {
   // Keep the line's visual role while its Markdown source is editable. The
   // syntax stays present for deliberate edits to `#`, `-`, or `[ ]`, but a
   // heading does not suddenly become ordinary paragraph text mid-sentence.
-  const { block } = parseLine(rawText);
+  const { block, checked } = parseLine(rawText);
   if (block === "h1" || block === "h2" || block === "h3") {
     container.classList.add(`note-${block}`);
   } else if (block === "ul") {
@@ -118,7 +118,7 @@ function renderRaw(container, rawText) {
     container.classList.add("note-li", "note-li-number");
   } else if (block === "task") {
     container.classList.add("note-li", "note-li-task");
-    if (/^[-*] \[[xX]\] /.test(rawText)) container.classList.add("note-task-done");
+    if (checked) container.classList.add("note-task-done");
   } else if (block === "quote") {
     container.classList.add("note-quote");
   }
@@ -137,7 +137,7 @@ function renderRaw(container, rawText) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "note-task-checkbox";
-    checkbox.checked = /\[[xX]\]/.test(prefix);
+    checkbox.checked = checked;
     checkbox.tabIndex = -1;
     checkbox.setAttribute("aria-label", "Toggle task");
     container.append(checkbox);
@@ -364,10 +364,7 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
     if (taskCheckbox) {
       const div = lineDivAt(taskCheckbox);
       if (div) {
-        const raw = lineText(div);
-        const toggled = raw.replace(/^([-*] \[)([ xX])(\] )/, (_, start, mark, end) =>
-          `${start}${mark.toLowerCase() === "x" ? " " : "x"}${end}`
-        );
+        const toggled = toggleTaskLine(lineText(div));
         renderLineInto(div, toggled);
         scheduleChange();
       }
@@ -448,17 +445,18 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
       const offset = caretOffsetIn(activeDiv);
       const before = raw.slice(0, offset);
       const after = raw.slice(offset);
+      const continuation = nextListItemPrefix(raw);
       const leavingDiv = activeDiv;
       const newDiv = document.createElement("div");
       leavingDiv.after(newDiv);
       activeDiv = newDiv;
-      renderRaw(newDiv, after);
+      renderRaw(newDiv, continuation + after);
       // The line being left is no longer the caret's line -- render it, the
       // same as activate() does for any other line the caret moves off of.
       // A prior version left it in raw form here, so a line never actually
       // rendered until some LATER click happened to land on it directly.
       renderLineInto(leavingDiv, before);
-      setCaret(newDiv, 0);
+      setCaret(newDiv, continuation.length);
       scheduleChange();
       return;
     }

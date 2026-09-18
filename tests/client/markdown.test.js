@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseInline, parseLine, stripMarkdown } from "../../client/core/markdown.js";
+import { nextListItemPrefix, parseInline, parseLine, stripMarkdown, toggleTaskLine } from "../../client/core/markdown.js";
 
 describe("parseInline", () => {
   it("returns plain text as a single text token", () => {
@@ -61,13 +61,34 @@ describe("parseLine", () => {
   it("classifies * as a bullet too", () => {
     expect(parseLine("* buy milk").block).toBe("ul");
   });
-  it("classifies Obsidian task-list markers", () => {
+  it("classifies Obsidian task-list markers and phone shorthand", () => {
     expect(parseLine("- [ ] call the dentist")).toMatchObject({
       block: "task", checked: false, content: "call the dentist",
     });
     expect(parseLine("* [x] done")).toMatchObject({
       block: "task", checked: true, content: "done",
     });
+    for (const marker of ["[]", "[ ]", "-[]", "- []", "-[ ]"]) {
+      expect(parseLine(marker)).toMatchObject({ block: "task", checked: false, content: "" });
+    }
+  });
+
+  it("toggles every supported task spelling", () => {
+    for (const marker of ["[]", "[ ]", "-[]", "- []", "-[ ]"]) {
+      const checked = toggleTaskLine(marker);
+      expect(parseLine(checked)).toMatchObject({ block: "task", checked: true });
+      expect(parseLine(toggleTaskLine(checked))).toMatchObject({ block: "task", checked: false });
+    }
+  });
+
+  it("continues task, bulleted, and numbered lines on Enter", () => {
+    expect(nextListItemPrefix("- [ ] first")).toBe("- [ ] ");
+    expect(nextListItemPrefix("-[ ] first")).toBe("-[ ] ");
+    expect(nextListItemPrefix("[]")).toBe("[ ] ");
+    expect(nextListItemPrefix("- first")).toBe("- ");
+    expect(nextListItemPrefix("* first")).toBe("* ");
+    expect(nextListItemPrefix("2. second")).toBe("3. ");
+    expect(nextListItemPrefix("plain text")).toBe("");
   });
   it("classifies a numbered list line and keeps its literal number", () => {
     const r = parseLine("2. second");
