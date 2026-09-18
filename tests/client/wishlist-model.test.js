@@ -28,6 +28,14 @@ describe("Wishlist model", () => {
     expect(normaliseWishlistLink("https://store.example.com/item")).toBe("https://store.example.com/item");
   });
 
+  it("keeps distinct, trimmed tags and ignores case-only duplicates", async () => {
+    const wishlist = await fresh();
+    const id = await wishlist.add({ name: "Cube", tags: "Amazon, Sample Eligible, cubing, amazon" });
+    expect(await wishlist.list()).toMatchObject([{
+      id, tags: ["Amazon", "Sample Eligible", "cubing"],
+    }]);
+  });
+
   it("rejects invalid names, prices, and non-web links", async () => {
     const wishlist = await fresh();
     await expect(wishlist.add({ name: " " })).rejects.toBeInstanceOf(WishlistValidationError);
@@ -39,9 +47,21 @@ describe("Wishlist model", () => {
     const wishlist = await fresh();
     const id = await wishlist.add({ name: "Headphones" });
     await wishlist.togglePurchased(id);
-    await wishlist.update(id, { name: "Headphones", price: "199", link: "shop.example.com" });
+    await wishlist.update(id, { name: "Headphones", price: "199", link: "shop.example.com", tags: "Amazon, Audio" });
     expect(await wishlist.list()).toMatchObject([{
-      id, name: "Headphones", price: 199, link: "https://shop.example.com/", purchased: true,
+      id, name: "Headphones", price: 199, link: "https://shop.example.com/", tags: ["Amazon", "Audio"], purchased: true,
     }]);
+  });
+
+  it("keeps a dragged order within wanted and bought items", async () => {
+    const wishlist = await fresh();
+    const first = await wishlist.add({ name: "First" });
+    const second = await wishlist.add({ name: "Second" });
+    const third = await wishlist.add({ name: "Third" });
+    await wishlist.reorder([first, third, second]);
+    expect((await wishlist.list()).map((item) => item.id)).toEqual([first, third, second]);
+    await wishlist.togglePurchased(third);
+    await wishlist.reorder([third], true);
+    expect((await wishlist.list()).map((item) => item.id)).toEqual([first, second, third]);
   });
 });

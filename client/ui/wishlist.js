@@ -2,6 +2,7 @@
 // quick to capture a purchase idea as it is to check a task off.
 
 import { createWishlistModel, WishlistValidationError } from "../core/wishlist-model.js";
+import { makeSortable } from "./dnd.js";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -14,6 +15,32 @@ export function formatWishlistPrice(price) {
   return price === null || price === undefined
     ? ""
     : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(price);
+}
+
+function calculatorTags(value) {
+  return [...new Set(String(value || "").split(",").map((tag) => tag.trim().toLocaleLowerCase()).filter(Boolean))];
+}
+
+// The calculator deliberately considers only the active wishlist. Bought
+// things are history, not money still needed for the list.
+export function calculateWishlistTotal(items, { includeTags = "", excludeTags = "", adjustment = "" } = {}) {
+  const included = calculatorTags(includeTags);
+  const excluded = calculatorTags(excludeTags);
+  const extra = adjustment === "" ? 0 : Number(adjustment);
+  if (!Number.isFinite(extra)) throw new Error("Use a valid adjustment.");
+  const matched = items.filter((item) => {
+    if (item.purchased) return false;
+    const tags = new Set((item.tags || []).map((tag) => String(tag).toLocaleLowerCase()));
+    return (!included.length || included.some((tag) => tags.has(tag)))
+      && !excluded.some((tag) => tags.has(tag));
+  });
+  const priced = matched.filter((item) => Number.isFinite(item.price));
+  const cents = priced.reduce((total, item) => total + Math.round(item.price * 100), 0) + Math.round(extra * 100);
+  return {
+    total: cents / 100,
+    matchedCount: matched.length,
+    unpricedCount: matched.length - priced.length,
+  };
 }
 
 function linkLabel(link) {
@@ -68,21 +95,50 @@ export function mountWishlist(root, { store }) {
   link.autocomplete = "url";
   link.inputMode = "url";
   link.setAttribute("aria-label", "Website link");
+  const tags = document.createElement("input");
+  tags.className = "wishlist-input wishlist-tags-input";
+  tags.name = "tags";
+  tags.type = "text";
+  tags.placeholder = "Tags (comma-separated)";
+  tags.autocomplete = "off";
+  tags.setAttribute("aria-label", "Tags, separated by commas");
   const submit = el("button", "wishlist-submit", "Add");
   submit.type = "submit";
   const cancel = el("button", "wishlist-cancel", "Cancel");
   cancel.type = "button";
   cancel.hidden = true;
-  composer.append(name, price, link, submit, cancel);
+  composer.append(name, price, link, tags, submit, cancel);
 
   const status = el("p", "wishlist-status");
   status.setAttribute("role", "status");
+  const calculator = el("section", "wishlist-calculator");
+  calculator.append(el("p", "wishlist-calculator-kicker", "Wanted total"));
+  const calculatorTotal = el("output", "wishlist-calculator-total", "$0.00");
+  calculatorTotal.setAttribute("aria-live", "polite");
+  const calculatorDetail = el("p", "wishlist-calculator-detail");
+  const calculatorInputs = el("div", "wishlist-calculator-inputs");
+  const includeTags = document.createElement("input");
+  includeTags.className = "wishlist-input";
+  includeTags.placeholder = "Only tags (optional)";
+  includeTags.setAttribute("aria-label", "Only include items with these tags");
+  const excludeTags = document.createElement("input");
+  excludeTags.className = "wishlist-input";
+  excludeTags.placeholder = "Skip tags (optional)";
+  excludeTags.setAttribute("aria-label", "Exclude items with these tags");
+  const adjustment = document.createElement("input");
+  adjustment.className = "wishlist-input wishlist-adjustment-input";
+  adjustment.type = "number";
+  adjustment.step = "0.01";
+  adjustment.placeholder = "Add / subtract";
+  adjustment.setAttribute("aria-label", "Amount to add or subtract from the total");
+  calculatorInputs.append(includeTags, excludeTags, adjustment);
+  calculator.append(calculatorTotal, calculatorDetail, calculatorInputs);
   const active = el("div", "wishlist-list");
   const boughtSection = el("section", "wishlist-bought");
   const boughtHeading = el("h2", "wishlist-bought-heading", "Bought");
   const bought = el("div", "wishlist-list wishlist-bought-list");
   boughtSection.append(boughtHeading, bought);
-  body.append(composer, status, active, boughtSection);
+  body.append(composer, status, calculator, active, boughtSection);
   panel.append(head, body);
   overlay.append(panel);
   root.append(overlay);
@@ -104,6 +160,7 @@ export function mountWishlist(root, { store }) {
     name.value = item.name;
     price.value = item.price ?? "";
     link.value = item.link || "";
+    tags.value = (item.tags || []).join(", ");
     submit.textContent = "Save";
     cancel.hidden = false;
     name.focus();
@@ -111,6 +168,10 @@ export function mountWishlist(root, { store }) {
 
   function itemView(item) {
     const row = el("article", item.purchased ? "wishlist-item wishlist-item-bought" : "wishlist-item");
+    row.dataset.id = item.id;
+    const drag = el("span", "wishlist-drag-handle", "↕");
+    drag.setAttribute("aria-hidden", "true");
+    drag.title = "Drag to reorder";
     const check = document.createElement("input");
     check.type = "checkbox";
     check.className = "check wishlist-check";
@@ -134,6 +195,7 @@ export function mountWishlist(root, { store }) {
       anchor.textContent = linkLabel(item.link);
       details.append(anchor);
     }
+    for (const tag of item.tags || []) details.append(el("span", "wishlist-tag", tag));
     if (details.childElementCount) info.append(details);
 
     const actions = el("div", "wishlist-item-actions");
@@ -152,8 +214,41 @@ export function mountWishlist(root, { store }) {
       } catch { setStatus("Couldn’t remove that item. Try again.", true); }
     });
     actions.append(edit, remove);
-    row.append(check, info, actions);
+    row.append(drag, check, info, actions);
     return row;
+  }
+
+  function updateCalculator(items) {
+    try {
+      const result = calculateWishlistTotal(items, {
+        includeTags: includeTags.value,
+        excludeTags: excludeTags.value,
+        adjustment: adjustment.value,
+      });
+      calculatorTotal.textContent = formatWishlistPrice(result.total);
+      const labels = [`${result.matchedCount} ${result.matchedCount === 1 ? "item" : "items"}`];
+      if (result.unpricedCount) labels.push(`${result.unpricedCount} without a price`);
+      calculatorDetail.textContent = labels.join(" · ");
+      calculator.classList.remove("wishlist-calculator-error");
+    } catch (error) {
+      calculatorTotal.textContent = "—";
+      calculatorDetail.textContent = error.message;
+      calculator.classList.add("wishlist-calculator-error");
+    }
+  }
+
+  function wireSortableList(list, purchased) {
+    makeSortable(list, {
+      group: purchased ? "wishlist-bought" : "wishlist-wanted",
+      onReorder: async () => {
+        try {
+          await model.reorder([...list.children]
+            .filter((row) => row.dataset.id)
+            .map((row) => row.dataset.id), purchased);
+          await refresh();
+        } catch { setStatus("Couldn’t reorder that item. Try again.", true); }
+      },
+    });
   }
 
   async function refresh() {
@@ -166,6 +261,9 @@ export function mountWishlist(root, { store }) {
     for (const item of wanted) active.append(itemView(item));
     for (const item of boughtItems) bought.append(itemView(item));
     boughtSection.hidden = !boughtItems.length;
+    updateCalculator(items);
+    wireSortableList(active, false);
+    wireSortableList(bought, true);
   }
 
   composer.addEventListener("submit", async (event) => {
@@ -173,7 +271,7 @@ export function mountWishlist(root, { store }) {
     submit.disabled = true;
     setStatus();
     try {
-      const fields = { name: name.value, price: price.value, link: link.value };
+      const fields = { name: name.value, price: price.value, link: link.value, tags: tags.value };
       if (editingId) await model.update(editingId, fields);
       else await model.add(fields);
       resetComposer();
@@ -185,6 +283,10 @@ export function mountWishlist(root, { store }) {
     }
   });
   cancel.addEventListener("click", resetComposer);
+  [includeTags, excludeTags, adjustment].forEach((input) => input.addEventListener("input", async () => {
+    try { updateCalculator(await model.list()); }
+    catch { setStatus("Couldn’t calculate Wishlist. Reload to try again.", true); }
+  }));
 
   function onKeydown(event) {
     if (event.key === "Escape") location.hash = "";

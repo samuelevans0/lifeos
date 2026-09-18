@@ -3,8 +3,8 @@
 // shows raw markdown text, and every other line shows it rendered --
 // Obsidian's live-preview trick, hand-rolled. See this project's plan
 // (docs/superpowers/plans/2026-08-29-samuelos-notes-app.md, Task 3) for the
-// full mechanics and the documented click-lands-at-end-of-line
-// simplification.
+// full mechanics. Pointer selection is handled deliberately below so the
+// controlled line structure still feels like a normal desktop editor.
 
 import { nextListItemPrefix, parseLine, toggleTaskLine } from "../core/markdown.js";
 
@@ -183,6 +183,16 @@ function setCaret(div, offset) {
   sel.addRange(range);
 }
 
+function rangeAtPoint(x, y) {
+  if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (!position) return null;
+  const range = document.createRange();
+  range.setStart(position.offsetNode, position.offset);
+  range.collapse(true);
+  return range;
+}
+
 export function mountNoteEditor(container, { title = "", text = "", foldedHeadings = [], onChange }) {
   container.textContent = "";
   // Keep notes.js's structural mount class: the editor layout's height and
@@ -204,6 +214,7 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
 
   let activeDiv = null;
   let debounceTimer = null;
+  let selectionAnchor = null;
   const foldedHeadingKeys = new Set(foldedHeadings.filter((key) => typeof key === "string"));
 
   function currentText() {
@@ -253,14 +264,51 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
     return null;
   }
 
+  function selectToPoint(anchor, x, y) {
+    const end = rangeAtPoint(x, y);
+    if (!end || !body.contains(end.startContainer)) return false;
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(anchor.cloneRange());
+    if (typeof selection.extend === "function") {
+      selection.extend(end.startContainer, end.startOffset);
+    } else {
+      const range = document.createRange();
+      range.setStart(anchor.startContainer, anchor.startOffset);
+      range.setEnd(end.startContainer, end.startOffset);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return true;
+  }
+
+  function selectedOffsetsIn(div) {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    if (!div.contains(range.startContainer) || !div.contains(range.endContainer)) return null;
+    const offsetBefore = (node, offset) => {
+      const before = document.createRange();
+      before.selectNodeContents(div);
+      before.setEnd(node, offset);
+      return before.toString().length;
+    };
+    return {
+      start: offsetBefore(range.startContainer, range.startOffset),
+      end: offsetBefore(range.endContainer, range.endOffset),
+    };
+  }
+
   function insertPlainText(text) {
     if (!activeDiv) activate(body.lastElementChild);
-    if (!activeDiv || text === "") return;
+    if (!activeDiv) return;
 
     const raw = lineText(activeDiv);
-    const offset = caretOffsetIn(activeDiv);
-    const before = raw.slice(0, offset);
-    const after = raw.slice(offset);
+    const selected = selectedOffsetsIn(activeDiv);
+    const start = selected ? Math.min(selected.start, selected.end) : caretOffsetIn(activeDiv);
+    const end = selected ? Math.max(selected.start, selected.end) : start;
+    const before = raw.slice(0, start);
+    const after = raw.slice(end);
     const lines = text.replace(/\r\n?/g, "\n").split("\n");
 
     if (lines.length === 1) {
@@ -394,8 +442,27 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
     const wantsMarkup = e.clientX - div.getBoundingClientRect().left < 40;
     activate(div);
     if (wantsMarkup && editMarkup()) return;
-    setCaret(div, lineText(div).length);
+    // Activating a line replaces its rendered DOM, so the browser cannot
+    // reliably place the caret itself. Put a range at the exact pointer
+    // location, then extend it while dragging to retain normal desktop text
+    // selection without allowing uncontrolled editor nodes.
+    const point = rangeAtPoint(e.clientX, e.clientY);
+    if (point && div.contains(point.startContainer)) {
+      selectionAnchor = point.cloneRange();
+      selectToPoint(selectionAnchor, e.clientX, e.clientY);
+    } else {
+      setCaret(div, lineText(div).length);
+      selectionAnchor = window.getSelection()?.getRangeAt(0).cloneRange() || null;
+    }
   });
+
+  function onPointerMove(e) {
+    if (!selectionAnchor || !(e.buttons & 1)) return;
+    selectToPoint(selectionAnchor, e.clientX, e.clientY);
+  }
+  function onPointerUp() { selectionAnchor = null; }
+  document.addEventListener("mousemove", onPointerMove);
+  document.addEventListener("mouseup", onPointerUp);
 
   body.addEventListener("input", scheduleChange);
 
@@ -406,6 +473,24 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
   body.addEventListener("paste", (e) => {
     e.preventDefault();
     insertPlainText(e.clipboardData?.getData("text/plain") || "");
+  });
+
+  body.addEventListener("cut", (e) => {
+    const selected = activeDiv && selectedOffsetsIn(activeDiv);
+    if (!selected) {
+      // A cross-line selection may include rendered preview nodes. Do not let
+      // contenteditable delete those into an uncontrolled DOM shape; copy it
+      // safely instead. Same-line cuts below retain ordinary edit behavior.
+      e.preventDefault();
+      e.clipboardData?.setData("text/plain", window.getSelection()?.toString() || "");
+      return;
+    }
+    if (selected.start === selected.end) return;
+    e.preventDefault();
+    const start = Math.min(selected.start, selected.end);
+    const end = Math.max(selected.start, selected.end);
+    e.clipboardData?.setData("text/plain", lineText(activeDiv).slice(start, end));
+    insertPlainText("");
   });
 
   // The other half of activate()'s render-on-leave: activate() only fires
@@ -485,6 +570,8 @@ export function mountNoteEditor(container, { title = "", text = "", foldedHeadin
     destroy() {
       clearTimeout(debounceTimer);
       document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("mousemove", onPointerMove);
+      document.removeEventListener("mouseup", onPointerUp);
     },
   };
 }

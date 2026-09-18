@@ -1,7 +1,8 @@
 //
 // Desktop-only: the compact list of every note, shown once a note is open
 // (client/ui/notes.js switches the layout to this instead of the landing
-// grid). Same data as notes-grid.js's cards, different shape.
+// grid). Folder sections make an imported vault navigable without making the
+// focused editor compete with the mobile folder-tile view.
 
 import { stripMarkdown } from "../core/markdown.js";
 
@@ -12,7 +13,7 @@ function el(tag, className, text) {
   return node;
 }
 
-export function mountNotesSidebar(container, { notes, activeId, onSelect, onCreate, onBack }) {
+export function mountNotesSidebar(container, { notes, folders, activeId, onSelect, onCreate, onBack }) {
   container.textContent = "";
   // classList.add, not className= -- container already carries the
   // structural "notes-sidebar-mount" class from notes.js, and app.css's
@@ -32,10 +33,16 @@ export function mountNotesSidebar(container, { notes, activeId, onSelect, onCrea
   const list = el("div", "notes-sidebar-list");
   container.append(back, newRow, list);
 
-  function render(nextNotes, nextActiveId) {
+  function render(nextNotes, nextFolders, nextActiveId) {
     list.textContent = "";
-    const sorted = [...nextNotes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    for (const note of sorted) {
+    const notesFor = (folderId) => nextNotes
+      .filter((note) => (note.folderId || null) === folderId)
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const foldersFor = (parentId) => nextFolders
+      .filter((folder) => (folder.parentId || null) === parentId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    function appendNote(note) {
       const row = el("button", "notes-sidebar-item");
       row.type = "button";
       if (note.id === nextActiveId) row.classList.add("notes-sidebar-item-active");
@@ -44,9 +51,24 @@ export function mountNotesSidebar(container, { notes, activeId, onSelect, onCrea
       row.addEventListener("click", () => onSelect(note.id));
       list.append(row);
     }
+
+    function appendFolder(folder, depth = 0) {
+      const heading = el("p", "notes-sidebar-folder", folder.name);
+      heading.style.setProperty("--notes-folder-indent", `${depth * 0.5}rem`);
+      list.append(heading);
+      for (const note of notesFor(folder.id)) appendNote(note);
+      for (const child of foldersFor(folder.id)) appendFolder(child, depth + 1);
+    }
+
+    const unfiled = notesFor(null);
+    if (unfiled.length || !nextFolders.length) {
+      list.append(el("p", "notes-sidebar-folder", nextFolders.length ? "Unfiled" : "Notes"));
+      for (const note of unfiled) appendNote(note);
+    }
+    for (const folder of foldersFor(null)) appendFolder(folder);
   }
 
-  render(notes, activeId);
+  render(notes, folders, activeId);
 
   return { refresh: render };
 }

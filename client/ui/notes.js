@@ -86,10 +86,10 @@ export function mountNotes(root, { store }) {
       });
     }
 
-    if (sidebarHandle) sidebarHandle.refresh(notes, activeId);
+    if (sidebarHandle) sidebarHandle.refresh(notes, folders, activeId);
     else {
       sidebarHandle = mountNotesSidebar(sidebarMount, {
-        notes, activeId, onSelect: openNote, onCreate: createNote, onBack: backToGrid,
+        notes, folders, activeId, onSelect: openNote, onCreate: createNote, onBack: backToGrid,
       });
     }
   }

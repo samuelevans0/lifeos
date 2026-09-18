@@ -15,6 +15,14 @@
   passed; `npm run build` passed. A real 390×844 browser pass added a named
   $249.99 item using a bare pasted website, confirmed the rendered link, and
   checked it into Bought.
+- Products can now carry up to twelve compact, comma-separated tags. They sit
+  beside the optional product link below the name, remain available through
+  edits and sync, and power the wanted-total calculator: optionally include
+  any listed tags, skip any listed tags, then add or subtract one adjustment.
+  Unknown prices are counted but never guessed into the total.
+- Drag a product by its `↕` handle to place it above or below another item;
+  wanted and Bought stay separate, and the resulting order is local-first and
+  synced like every other Wishlist edit.
 
 ## Gym tracker and Obsidian import
 
@@ -201,6 +209,11 @@
 - Added the dock-only Notes overlay: a recency-sorted landing grid with
   search and a new-note tile, a desktop sidebar for switching notes, and a
   phone layout that replaces the sidebar with a back button.
+- Desktop Notes now groups that sidebar into unfiled and nested folder
+  sections. Its controlled Markdown editor also places the caret at the real
+  pointer location and supports desktop click-drag text selection, copying,
+  same-line cutting, and pasting over a same-line selection without losing its
+  managed line structure.
 - `client/ui/notes.js` owns the overlay state, model-backed create/update/
   delete flow, Escape and scrim behavior. `client/main.js` enables the Notes
   dock tile and adds `#/notes` hash routing while retaining the existing
