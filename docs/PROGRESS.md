@@ -1,5 +1,21 @@
 # Build log
 
+## Wishlist
+
+- Wishlist is a seventh direct dock app: add the item name, an optional dollar
+  price, and an optional link. A pasted bare website such as
+  `store.example.com/item` becomes a safe `https` link; non-web links are
+  rejected. Checked items move to a quiet Bought section, while Edit and a
+  two-step Remove action keep the list easy to correct.
+- It is a local-first `wishlist_item` record type, so it works offline and
+  joins the existing sync/outbox path automatically. The mobile view is
+  full-screen and uses a compact two-field-plus-Add row, with the optional
+  link underneath.
+- Verification: focused model/routing tests and full `npm test` 1000/1000
+  passed; `npm run build` passed. A real 390×844 browser pass added a named
+  $249.99 item using a bare pasted website, confirmed the rendered link, and
+  checked it into Bought.
+
 ## Gym tracker and Obsidian import
 
 - Gym is a sixth dock app with one Settings-managed master exercise list.

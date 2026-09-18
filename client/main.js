@@ -18,6 +18,7 @@ import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountNotes } from "./ui/notes.js";
 import { mountGym } from "./ui/gym.js";
+import { mountWishlist } from "./ui/wishlist.js";
 import { mountTempmail } from "./ui/tempmail-menu.js";
 import { prefetchAddresses } from "./ui/tempmail-address-landing.js";
 import { mountMail } from "./ui/mail.js";
@@ -229,7 +230,7 @@ const CARDS = [
   calendarCard(),
 ];
 
-// Six slots. "mail" replaces the never-built "timer" placeholder --
+// Seven slots. "mail" replaces the never-built "timer" placeholder --
 // Phase 5b's scope decision (see the design doc and
 // [[2026-09-03 Phase 5b (My Email absorption) scope decided]]): giving up
 // the unbuilt Phase 6 reservation rather than growing the dock past five
@@ -242,6 +243,7 @@ const DOCK = [
   { id: "mail", label: "Mail", icon: "EM", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
   { id: "gym", label: "Gym", icon: "GY", enabled: true },
+  { id: "wishlist", label: "Wishlist", icon: "WL", enabled: true },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
 
@@ -495,6 +497,50 @@ function closeGym() {
   if (gymMount) gymMount.textContent = "";
 }
 
+// Wishlist shares Gym's local-first overlay lifecycle. The synchronous flag
+// protects the Escape listener during fast hash changes, and the explicit
+// unmount keeps no listener alive once the panel closes.
+let wishlistMount = null;
+let wishlistUnmount = null;
+let wishlistOpen = false;
+
+function ensureWishlistMount() {
+  if (!wishlistMount) {
+    wishlistMount = document.createElement("div");
+    document.body.append(wishlistMount);
+  }
+  return wishlistMount;
+}
+
+function openWishlist() {
+  if (wishlistOpen) return;
+  wishlistOpen = true;
+  setOverlayOpen(true);
+  const mountEl = ensureWishlistMount();
+  getStore()
+    .then((store) => { wishlistUnmount = mountWishlist(mountEl, { store }); })
+    .catch((err) => {
+      console.error("wishlist failed to mount:", err);
+      wishlistUnmount = null;
+      mountEl.textContent = "";
+      const message = document.createElement("p");
+      message.className = "settings-error";
+      message.textContent = "Couldn't load Wishlist. Reload to try again.";
+      mountEl.append(message);
+    });
+}
+
+function closeWishlist() {
+  if (!wishlistOpen) return;
+  wishlistOpen = false;
+  setOverlayOpen(false);
+  if (wishlistUnmount) {
+    wishlistUnmount();
+    wishlistUnmount = null;
+  }
+  if (wishlistMount) wishlistMount.textContent = "";
+}
+
 // Temp Mail's overlay, same lazily-created mount pattern as Notes above.
 // mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
 // involved, per the design doc -- so this follows the Settings/Calendar
@@ -599,39 +645,45 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeNotes(); closeGym(); closeTempmail(); closeMail(); openSettings();
+    closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); closeNotes(); closeGym(); closeTempmail(); closeMail(); openCalendar();
+    closeSettings(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
     return;
   }
   if (location.hash === "#/notes") {
-    closeSettings(); closeCalendar(); closeGym(); closeTempmail(); closeMail(); openNotes();
+    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openNotes();
     if (shellHandle) shellHandle.setActiveApp("notes");
     return;
   }
   if (location.hash === "#/tempmail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeMail(); openTempmail();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeMail(); openTempmail();
     if (shellHandle) shellHandle.setActiveApp("tempmail");
     return;
   }
   if (location.hash === "#/mail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeTempmail(); openMail();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); openMail();
     if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   if (location.hash === "#/gym") {
-    closeSettings(); closeCalendar(); closeNotes(); closeTempmail(); closeMail(); openGym();
+    closeSettings(); closeCalendar(); closeNotes(); closeWishlist(); closeTempmail(); closeMail(); openGym();
     if (shellHandle) shellHandle.setActiveApp("gym");
+    return;
+  }
+  if (location.hash === "#/wishlist") {
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeTempmail(); closeMail(); openWishlist();
+    if (shellHandle) shellHandle.setActiveApp("wishlist");
     return;
   }
   closeSettings();
   closeCalendar();
   closeNotes();
   closeGym();
+  closeWishlist();
   closeTempmail();
   closeMail();
   if (shellHandle) shellHandle.setActiveApp(null);
@@ -652,6 +704,7 @@ function onNavigate(id) {
   if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";
   if (id === "gym") location.hash = "#/gym";
+  if (id === "wishlist") location.hash = "#/wishlist";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's
