@@ -369,13 +369,20 @@ async function getVapidPublicKey(fetchImpl) {
   return (await res.json()).vapidPublicKey;
 }
 
-async function postSubscription(fetchImpl, subscription) {
-  const res = await fetchImpl("/api/push/subscribe", {
+export async function postSubscription(fetchImpl, path, subscription) {
+  const res = await fetchImpl(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(subscription.toJSON ? subscription.toJSON() : subscription),
   });
-  if (!res.ok) throw new Error(`push/subscribe failed: ${res.status}`);
+  if (!res.ok) throw new Error(`${path} failed: ${res.status}`);
+}
+
+export async function saveSubscriptionForAllAlerts(fetchImpl, subscription) {
+  await Promise.all([
+    postSubscription(fetchImpl, "/api/push/subscribe", subscription),
+    postSubscription(fetchImpl, "/api/mail/push/subscribe", subscription),
+  ]);
 }
 
 // Reuses an existing subscription if the browser already has one (e.g. the
@@ -431,7 +438,12 @@ async function enableNotifications(fetchImpl) {
       applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
     });
   }
-  await postSubscription(fetchImpl, subscription);
+  // There is one browser permission and one PushSubscription for this
+  // installed app. The two server tables exist because the morning brief and
+  // mail have separate delivery rules, not because the phone needs to opt in
+  // twice. Register the same subscription with both: otherwise Mail's own
+  // switch can say it is on while its table has no destinations at all.
+  await saveSubscriptionForAllAlerts(fetchImpl, subscription);
 }
 
 function buildNotificationsSection(fetchImpl) {

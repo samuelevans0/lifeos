@@ -7,7 +7,7 @@
 // never resolves at all when registration failed, so the "Enable
 // notifications" button hung disabled forever with no message).
 import { describe, it, expect } from "vitest";
-import { withTimeout, IOS_NOTIFICATIONS_HINT } from "../../client/ui/settings.js";
+import { withTimeout, IOS_NOTIFICATIONS_HINT, postSubscription, saveSubscriptionForAllAlerts } from "../../client/ui/settings.js";
 
 describe("IOS_NOTIFICATIONS_HINT", () => {
   it("names installing to the Home Screen as the iOS requirement", () => {
@@ -35,5 +35,38 @@ describe("withTimeout", () => {
     await expect(withTimeout(neverResolves, 20, "service-worker-timeout")).rejects.toThrow(
       "service-worker-timeout",
     );
+  });
+});
+
+describe("postSubscription", () => {
+  it("sends the browser subscription to the requested delivery channel", async () => {
+    const fetchImpl = async (path, init) => {
+      expect(path).toBe("/api/mail/push/subscribe");
+      expect(init).toMatchObject({ method: "POST", headers: { "content-type": "application/json" } });
+      expect(JSON.parse(init.body)).toEqual({ endpoint: "https://push.example/sub", keys: { p256dh: "p", auth: "a" } });
+      return { ok: true };
+    };
+
+    await expect(postSubscription(fetchImpl, "/api/mail/push/subscribe", {
+      toJSON: () => ({ endpoint: "https://push.example/sub", keys: { p256dh: "p", auth: "a" } }),
+    })).resolves.toBeUndefined();
+  });
+
+  it("names the failed delivery channel", async () => {
+    await expect(postSubscription(async () => ({ ok: false, status: 500 }), "/api/mail/push/subscribe", {}))
+      .rejects.toThrow("/api/mail/push/subscribe failed: 500");
+  });
+});
+
+describe("saveSubscriptionForAllAlerts", () => {
+  it("registers the one installed app with both daily and mail delivery", async () => {
+    const paths = [];
+    const fetchImpl = async (path) => {
+      paths.push(path);
+      return { ok: true };
+    };
+
+    await saveSubscriptionForAllAlerts(fetchImpl, { endpoint: "https://push.example/sub" });
+    expect(paths).toEqual(["/api/push/subscribe", "/api/mail/push/subscribe"]);
   });
 });
