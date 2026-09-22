@@ -147,9 +147,9 @@ it("searches and returns thread-grouped results", async () => {
 
 it("gets and sets mail push settings", async () => {
   const got = await authed("/api/mail/settings");
-  expect(await got.json()).toEqual({ pushEnabled: true });
+  expect(await got.json()).toEqual({ pushEnabled: true, aiSendEnabled: false });
   const set = await authed("/api/mail/settings", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pushEnabled: false }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pushEnabled: false, aiSendEnabled: true }),
   });
-  expect(await set.json()).toEqual({ pushEnabled: false });
+  expect(await set.json()).toEqual({ pushEnabled: false, aiSendEnabled: true });
 });

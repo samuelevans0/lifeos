@@ -1320,7 +1320,7 @@ function buildMailSection(fetchImpl) {
 
   const hint = document.createElement("p");
   hint.className = "settings-hint";
-  hint.textContent = "Push notifications for your regular inbox, separate from the morning debrief and Temp Mail.";
+  hint.textContent = "Push notifications for your regular inbox, separate from the morning debrief and Temp Mail. AI connectors may always search, read, and save drafts; sending stays off until you enable it below.";
   wrap.append(hint);
 
   const toggleRow = document.createElement("label");
@@ -1332,25 +1332,49 @@ function buildMailSection(fetchImpl) {
   toggleText.textContent = "Notify me about new mail";
   toggleRow.append(toggleInput, toggleText);
 
+  const aiSendRow = document.createElement("label");
+  aiSendRow.className = "settings-toggle-row settings-toggle-row-guard";
+  const aiSendInput = document.createElement("input");
+  aiSendInput.type = "checkbox";
+  aiSendInput.className = "settings-checkbox check";
+  const aiSendText = document.createElement("span");
+  aiSendText.textContent = "Allow AI to send email";
+  aiSendRow.append(aiSendInput, aiSendText);
+
+  const aiSendHint = document.createElement("p");
+  aiSendHint.className = "settings-hint settings-guard-hint";
+  aiSendHint.textContent = "Off by default. With this off, Claude and ChatGPT can draft mail but cannot send, reply, or forward it. Every send still needs a separate approval in the conversation.";
+
   const status = statusLine("settings-hint");
 
-  toggleInput.addEventListener("change", async () => {
+  async function saveMailSettings(changedInput, payload) {
     status.className = "settings-hint";
     status.textContent = "Saving...";
     try {
       const res = await fetchImpl("/api/mail/settings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pushEnabled: toggleInput.checked }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error("save failed");
+      const body = await res.json();
+      toggleInput.checked = !!body.pushEnabled;
+      aiSendInput.checked = !!body.aiSendEnabled;
       status.className = "settings-success";
       status.textContent = "Saved.";
     } catch {
       status.className = "settings-error";
       status.textContent = "Could not save. Try again.";
-      toggleInput.checked = !toggleInput.checked;
+      changedInput.checked = !changedInput.checked;
     }
+  }
+
+  toggleInput.addEventListener("change", async () => {
+    await saveMailSettings(toggleInput, { pushEnabled: toggleInput.checked });
+  });
+
+  aiSendInput.addEventListener("change", async () => {
+    await saveMailSettings(aiSendInput, { aiSendEnabled: aiSendInput.checked });
   });
 
   const folderHeading = document.createElement("p");
@@ -1366,10 +1390,13 @@ function buildMailSection(fetchImpl) {
     for (const folder of folders) folderList.append(buildMailFolderRow(folder, fetchImpl, refreshFolders));
   }
 
-  wrap.append(toggleRow, status, folderHeading, folderList);
+  wrap.append(toggleRow, aiSendRow, aiSendHint, status, folderHeading, folderList);
 
   getMailSettings(fetchImpl)
-    .then((body) => { toggleInput.checked = !!body.pushEnabled; })
+    .then((body) => {
+      toggleInput.checked = !!body.pushEnabled;
+      aiSendInput.checked = !!body.aiSendEnabled;
+    })
     .catch(() => {
       status.className = "settings-hint";
       status.textContent = "Can't reach the server to check the current setting.";

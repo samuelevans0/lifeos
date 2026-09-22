@@ -4,7 +4,7 @@ import {
   listThreads, getThread, markThreadRead, markThreadUnread, moveThread,
   getMessageBody, searchMail, getThreadFolder, deleteThread,
 } from "../db/mail.js";
-import { isMailPushEnabled, setMailPushEnabled } from "../db/mail-push.js";
+import { getMailSettings, setMailSettings } from "../db/mail-push.js";
 import { revealImages } from "../lib/reveal-images.js";
 import { frameEmailHtml } from "../lib/email-frame.js";
 
@@ -133,11 +133,12 @@ export async function handleSearchMail(request, env, url) {
 }
 
 export async function handleGetMailSettings(request, env) {
-  return json({ pushEnabled: await isMailPushEnabled(env.DB) });
+  return json(await getMailSettings(env.DB));
 }
 
 export async function handleSetMailSettings(request, env) {
   const body = await readJson(request);
-  await setMailPushEnabled(env.DB, !!body.pushEnabled);
-  return json({ pushEnabled: !!body.pushEnabled });
+  if (body.pushEnabled !== undefined && typeof body.pushEnabled !== "boolean") return json({ error: "pushEnabled must be boolean" }, 400);
+  if (body.aiSendEnabled !== undefined && typeof body.aiSendEnabled !== "boolean") return json({ error: "aiSendEnabled must be boolean" }, 400);
+  return json(await setMailSettings(env.DB, body));
 }

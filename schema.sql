@@ -247,7 +247,8 @@ CREATE INDEX idx_mail_attachments_message ON mail_attachments(message_id);
 
 CREATE TABLE mail_settings (
   id            INTEGER PRIMARY KEY CHECK (id = 1),
-  push_enabled  INTEGER NOT NULL DEFAULT 1
+  push_enabled  INTEGER NOT NULL DEFAULT 1,
+  ai_send_enabled INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE mail_push_subscriptions (

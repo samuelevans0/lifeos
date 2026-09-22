@@ -49,7 +49,7 @@ async function main() {
   authorize.searchParams.set("client_id", client.client_id);
   authorize.searchParams.set("redirect_uri", redirectUri);
   authorize.searchParams.set("response_type", "code");
-  authorize.searchParams.set("scope", "mail.read");
+  authorize.searchParams.set("scope", "mail.read mail.write");
   authorize.searchParams.set("state", "verification-state");
   authorize.searchParams.set("code_challenge", base64Url(await sha256(verifier)));
   authorize.searchParams.set("code_challenge_method", "S256");
@@ -101,8 +101,12 @@ async function main() {
   assert.match(body, /mail_list_threads/, "mail_list_threads was not advertised");
   assert.match(body, /mail_search/, "mail_search was not advertised");
   assert.match(body, /mail_read_thread/, "mail_read_thread was not advertised");
-  assert.doesNotMatch(body, /mail_send|mail_draft|mail_delete/, "a write tool was advertised");
-  console.log("OAuth authorization and the three read-only MCP tools verified.");
+  assert.match(body, /mail_list_folders/, "mail_list_folders was not advertised");
+  assert.match(body, /mail_save_draft/, "mail_save_draft was not advertised");
+  assert.match(body, /mail_prepare_send/, "mail_prepare_send was not advertised");
+  assert.match(body, /mail_confirm_send/, "mail_confirm_send was not advertised");
+  assert.doesNotMatch(body, /attachment.*download|raw-message/, "attachment content access was advertised");
+  console.log("OAuth authorization and Gmail-style Mail MCP tools verified.");
 }
 
 main().catch((error) => {

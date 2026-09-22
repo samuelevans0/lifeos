@@ -1,4 +1,7 @@
-// Pure storage for mail_push_subscriptions and mail_settings.push_enabled.
+// Pure storage for mail_push_subscriptions and mail_settings. Deciding WHO to
+// send to and pruning dead subscriptions is business logic that lives in
+// src/api/mail-push.js. The AI send switch is also a server-owned safety gate:
+// an MCP OAuth grant alone must never permit delivery.
 // Deciding WHO to send to and pruning dead subscriptions is business logic
 // that lives in src/api/mail-push.js -- same layering src/db/push.js's own
 // header comment documents for the debrief's push.
@@ -21,12 +24,28 @@ export async function removeMailPushSubscription(db, endpoint) {
 }
 
 export async function isMailPushEnabled(db) {
-  const row = await db.prepare("SELECT push_enabled FROM mail_settings WHERE id = 1").first();
-  return row ? !!row.push_enabled : true;
+  return (await getMailSettings(db)).pushEnabled;
 }
 
 export async function setMailPushEnabled(db, enabled) {
+  return setMailSettings(db, { pushEnabled: enabled });
+}
+
+export async function getMailSettings(db) {
+  const row = await db.prepare("SELECT push_enabled, ai_send_enabled FROM mail_settings WHERE id = 1").first();
+  return { pushEnabled: row ? !!row.push_enabled : true, aiSendEnabled: row ? !!row.ai_send_enabled : false };
+}
+
+export async function isAiMailSendEnabled(db) {
+  return (await getMailSettings(db)).aiSendEnabled;
+}
+
+export async function setMailSettings(db, { pushEnabled, aiSendEnabled }) {
+  const current = await getMailSettings(db);
+  const nextPush = typeof pushEnabled === "boolean" ? pushEnabled : current.pushEnabled;
+  const nextAi = typeof aiSendEnabled === "boolean" ? aiSendEnabled : current.aiSendEnabled;
   await db.prepare(
-    "INSERT INTO mail_settings (id, push_enabled) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET push_enabled = excluded.push_enabled"
-  ).bind(enabled ? 1 : 0).run();
+    "INSERT INTO mail_settings (id, push_enabled, ai_send_enabled) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET push_enabled = excluded.push_enabled, ai_send_enabled = excluded.ai_send_enabled"
+  ).bind(nextPush ? 1 : 0, nextAi ? 1 : 0).run();
+  return { pushEnabled: nextPush, aiSendEnabled: nextAi };
 }

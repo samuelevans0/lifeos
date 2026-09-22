@@ -64,6 +64,12 @@ export async function readMailThread(db, { threadId, maxChars = 12_000 }) {
       subject: message.subject || "(no subject)",
       text: clip(message.textBody, capped),
       hasAttachments: message.hasAttachments,
+      attachmentMetadata: (message.attachments || []).map((attachment) => ({
+        id: attachment.id,
+        filename: attachment.filename,
+        mime: attachment.mime,
+        size: attachment.size,
+      })),
       status: message.status || null,
       createdAt: message.createdAt,
       sentAt: message.sentAt || null,

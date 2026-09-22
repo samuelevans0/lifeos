@@ -8,13 +8,17 @@
 - OAuth authorization is protected by a separate, high-entropy connector code.
   Clients receive rotating, revocable OAuth tokens; they never receive that
   code or the SamuelOS password.
-- Its only production data binding is the SamuelOS D1 database. It has no R2
-  attachment binding and no Resend secret, so it cannot fetch attachments,
-  obtain raw source, or send mail. The only tools are `mail_list_threads`,
-  `mail_search`, and `mail_read_thread`.
+- Gmail-style tools now cover thread/folder search and reading, attachment
+  metadata, labels, recoverable Trash, and saved drafts. It intentionally has
+  no R2 binding, so no client can download, upload, or inspect attachment
+  content, raw source, or HTML email.
+- Sending is default-denied at the SamuelOS level. The Mail Settings switch
+  **Allow AI to send email** is persisted server-side and starts off; while it
+  is off, the connector can only draft. When it is on, sending still requires
+  an exact preview followed by a separate, single-use explicit confirmation.
 - Local and live checks complete dynamic registration, PKCE authorization,
-  token exchange, and authenticated tool discovery. The existing Mail DB and
-  search tests also passed (15/15).
+  token exchange, and authenticated tool discovery. Full SamuelOS tests passed
+  1010/1010; the live D1 migration added the send gate with the safe default.
 
 ## Wishlist
 
