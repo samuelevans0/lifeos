@@ -1,0 +1,3 @@
+# Generate a separate high-entropy code for local testing. Never reuse the
+# SamuelOS password or commit a real value to this file.
+MCP_ACCESS_CODE=replace-with-a-long-random-local-code

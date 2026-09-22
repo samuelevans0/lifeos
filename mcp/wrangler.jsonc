@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "samuelos-mail-mcp",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-22",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "samuelos-db",
+      "database_id": "879bc299-5265-4b6c-bcef-8e1a273f4256"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "89c047074f5c4d11be22385773ff4b2c"
+    }
+  ]
+}

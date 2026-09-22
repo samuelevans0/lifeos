@@ -1,5 +1,21 @@
 # Build log
 
+## Mail MCP connector
+
+- A separate Cloudflare Worker in `mcp/` exposes SamuelOS Mail to remote MCP
+  clients. It is deliberately not a SamuelOS app feature and adds no native AI
+  surface.
+- OAuth authorization is protected by a separate, high-entropy connector code.
+  Clients receive rotating, revocable OAuth tokens; they never receive that
+  code or the SamuelOS password.
+- Its only production data binding is the SamuelOS D1 database. It has no R2
+  attachment binding and no Resend secret, so it cannot fetch attachments,
+  obtain raw source, or send mail. The only tools are `mail_list_threads`,
+  `mail_search`, and `mail_read_thread`.
+- Local and live checks complete dynamic registration, PKCE authorization,
+  token exchange, and authenticated tool discovery. The existing Mail DB and
+  search tests also passed (15/15).
+
 ## Wishlist
 
 - Wishlist is a seventh direct dock app: add the item name, an optional dollar

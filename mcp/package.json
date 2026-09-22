@@ -1,0 +1,19 @@
+{
+  "name": "samuelos-mail-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "check": "wrangler check",
+    "deploy": "wrangler deploy",
+    "verify": "node scripts/verify-oauth.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^0.10.3",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "agents": "^0.24.0",
+    "wrangler": "^4.136.3",
+    "zod": "^4.6.5"
+  }
+}
