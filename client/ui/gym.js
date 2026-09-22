@@ -103,8 +103,8 @@ export function mountGym(root, { store }) {
     input.type = "number";
     input.min = field === "weight" ? "0" : "1";
     input.max = field === "difficulty" ? "10" : "";
-    input.step = field === "weight" ? "any" : "1";
-    input.inputMode = field === "weight" ? "decimal" : "numeric";
+    input.step = field === "weight" ? "any" : field === "difficulty" ? "0.5" : "1";
+    input.inputMode = field === "weight" || field === "difficulty" ? "decimal" : "numeric";
     input.value = set[field] === "" ? "" : String(set[field]);
     if (set[field] === "" && exercise.previousSets[setIndex]?.[field] !== "") {
       input.placeholder = String(exercise.previousSets[setIndex][field]);

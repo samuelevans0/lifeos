@@ -100,7 +100,9 @@ export async function handlePush(event, deps) {
   try {
     const options = kind === "daily-debrief"
       ? { body, tag: DAILY_DEBRIEF_TAG, requireInteraction: true }
-      : { body };
+      // Mail should remain in Notification Center and update the app badge,
+      // without requesting sound or vibration from the operating system.
+      : kind === "mail" ? { body, silent: true } : { body };
     await showNotification(title, options);
   } catch {
     // A showNotification rejection (permission revoked mid-flight, a

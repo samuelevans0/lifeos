@@ -39,6 +39,14 @@ describe("handlePush", () => {
     });
   });
 
+  it("keeps mail in Notification Center without requesting sound or vibration", async () => {
+    const showNotification = vi.fn();
+
+    await handlePush(fakeEvent(JSON.stringify({ title: "Alex", body: "A subject", kind: "mail", badge: 4 })), { showNotification });
+
+    expect(showNotification).toHaveBeenCalledWith("Alex", { body: "A subject", silent: true });
+  });
+
   it("closes the daily debrief without creating another notification", async () => {
     const showNotification = vi.fn();
     const closeNotifications = vi.fn();

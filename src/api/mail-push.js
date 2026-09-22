@@ -32,7 +32,7 @@ export async function notifyNewMail(env, { id, threadId, fromAddr, fromName, sub
   if (!subs.length) return;
   const payload = {
     title: fromName || fromAddr || "New mail", body: subject || "(no subject)", url: `/#/mail/${threadId}`,
-    badge: combinedBadgeCount(reminders, unreadMail),
+    badge: combinedBadgeCount(reminders, unreadMail), kind: "mail",
   };
   const { sendPush: dispatchPush } = await import("../lib/webpush.js");
   for (const sub of subs) {

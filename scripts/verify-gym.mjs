@@ -61,7 +61,7 @@ async function main() {
     }
 
     const firstExerciseInputs = await page.$$(".gym-exercise:first-of-type .gym-input");
-    for (const [index, value] of ["135", "8", "7", "145", "8", "8", "155", "6", "9"].entries()) await firstExerciseInputs[index].type(value);
+    for (const [index, value] of ["135", "8", "7.5", "145", "8", "8", "155", "6", "9"].entries()) await firstExerciseInputs[index].type(value);
     await page.waitForFunction(() => document.querySelectorAll(".gym-complete").length === 1, { timeout: 10000 });
     const noExtras = await page.evaluate(() => !document.querySelector(".gym-panel [class*='tab'], .gym-panel [class*='history'], .gym-panel [class*='plan']"));
     if (!noExtras) throw new Error("Gym showed unrequested navigation.");

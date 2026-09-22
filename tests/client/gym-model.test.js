@@ -58,6 +58,15 @@ describe("Gym model", () => {
     await expect(gym.saveSet(bench, "2026-09-15", 0, "reps", 2.5)).rejects.toBeInstanceOf(GymValidationError);
   });
 
+  it("accepts half-step difficulties but rejects other fractions", async () => {
+    const gym = await fresh();
+    const bench = await gym.add("Bench press");
+
+    await gym.saveSet(bench, "2026-09-15", 0, "difficulty", 7.5);
+    expect((await gym.load("2026-09-15"))[0].sets[0].difficulty).toBe(7.5);
+    await expect(gym.saveSet(bench, "2026-09-15", 0, "difficulty", 7.25)).rejects.toBeInstanceOf(GymValidationError);
+  });
+
   it("uses each Gym exercise's chosen set count and requires difficulty when the view asks for it", async () => {
     const gym = await fresh();
     const press = await gym.add("Press", { setCount: 2 });

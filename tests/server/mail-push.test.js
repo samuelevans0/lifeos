@@ -70,5 +70,5 @@ it("puts unread Inbox messages on a new-mail push badge", async () => {
 
   await notifyNewMail({ DB: env.DB }, { id: "m1", threadId: "t1", fromAddr: "a@b.test", fromName: "A", subject: "s" });
 
-  expect(sendPush).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ badge: 2 }));
+  expect(sendPush).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ badge: 2, kind: "mail" }));
 });

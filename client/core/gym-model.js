@@ -40,8 +40,8 @@ function normaliseSet(value = {}, needsWeight) {
   if (reps !== "" && (!Number.isFinite(reps) || reps <= 0 || !Number.isInteger(reps))) {
     throw new GymValidationError("Reps need to be a whole number above zero.");
   }
-  if (difficulty !== "" && (!Number.isFinite(difficulty) || difficulty < 1 || difficulty > 10 || !Number.isInteger(difficulty))) {
-    throw new GymValidationError("Difficulty needs to be a whole number from 1 to 10.");
+  if (difficulty !== "" && (!Number.isFinite(difficulty) || difficulty < 1 || difficulty > 10 || !Number.isInteger(difficulty * 2))) {
+    throw new GymValidationError("Difficulty needs to be a whole or half number from 1 to 10.");
   }
   if (!needsWeight) return { reps, difficulty };
   const weight = value.weight === "" || value.weight === undefined ? "" : Number(value.weight);
