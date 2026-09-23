@@ -1390,7 +1390,76 @@ function buildMailSection(fetchImpl) {
     for (const folder of folders) folderList.append(buildMailFolderRow(folder, fetchImpl, refreshFolders));
   }
 
-  wrap.append(toggleRow, aiSendRow, aiSendHint, status, folderHeading, folderList);
+  const accountHeading = document.createElement("p");
+  accountHeading.className = "settings-subheading";
+  accountHeading.textContent = "Connected accounts";
+  const accountHint = document.createElement("p");
+  accountHint.className = "settings-hint";
+  accountHint.textContent = "Read and send Gmail or Outlook mail here after signing in with that provider.";
+  const accountList = document.createElement("div");
+  accountList.className = "settings-list";
+  const accountActions = document.createElement("div");
+  accountActions.className = "settings-actions";
+  const accountStatus = statusLine("settings-hint");
+
+  async function refreshAccounts() {
+    const res = await fetchImpl("/api/mail/accounts");
+    if (!res.ok) throw new Error("Could not load connected accounts.");
+    const { accounts, available } = await res.json();
+    accountList.textContent = "";
+    for (const account of accounts) {
+      const row = document.createElement("div");
+      row.className = "settings-row";
+      const info = document.createElement("div");
+      info.className = "settings-row-info";
+      const name = document.createElement("span");
+      name.className = "settings-row-name";
+      name.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
+      const detail = document.createElement("span");
+      detail.className = "settings-hint";
+      detail.textContent = account.status === "reauthorize" ? "Sign in again to resume mail" : "Connected";
+      info.append(name, detail);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "settings-button";
+      remove.textContent = "Disconnect";
+      let armed = false;
+      remove.addEventListener("click", async () => {
+        if (!armed) { armed = true; remove.textContent = "Confirm disconnect"; return; }
+        remove.disabled = true;
+        try {
+          const response = await fetchImpl(`/api/mail/accounts/${account.id}`, { method: "DELETE" });
+          if (!response.ok) throw new Error("Could not disconnect this account.");
+          await refreshAccounts();
+        } catch (err) { accountStatus.textContent = err.message; remove.disabled = false; }
+      });
+      row.append(info, remove);
+      accountList.append(row);
+    }
+    accountActions.textContent = "";
+    for (const [provider, label] of [["gmail", "Connect Gmail"], ["outlook", "Connect Outlook"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "settings-button";
+      button.textContent = available?.[provider] ? label : `${label} (setup needed)`;
+      button.disabled = !available?.[provider];
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        accountStatus.textContent = "Opening sign-in…";
+        try {
+          const response = await fetchImpl(`/api/mail/accounts/connect/${provider}`, { method: "POST" });
+          const body = await response.json();
+          if (!response.ok) throw new Error(body.error || "Could not start sign-in.");
+          window.location.assign(body.url);
+        } catch (err) { accountStatus.textContent = err.message; button.disabled = false; }
+      });
+      accountActions.append(button);
+    }
+  }
+
+  wrap.append(toggleRow, aiSendRow, aiSendHint, status,
+    accountHeading, accountHint, accountList, accountActions, accountStatus,
+    folderHeading, folderList);
 
   getMailSettings(fetchImpl)
     .then((body) => {
@@ -1408,6 +1477,8 @@ function buildMailSection(fetchImpl) {
     error.textContent = "Couldn't load folders.";
     folderList.replaceChildren(error);
   });
+
+  refreshAccounts().catch((err) => { accountStatus.textContent = err.message; });
 
   return wrap;
 }

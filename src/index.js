@@ -36,6 +36,11 @@ import {
 } from "./api/mail.js";
 import { handleMailVapidKey, handleMailPushSubscribe, handleMailPushUnsubscribe } from "./api/mail-push.js";
 import { handleUploadAttachment, handleCompose, handleRetryMessage } from "./api/mail-compose.js";
+import {
+  handleListConnectedAccounts, handleStartMailConnection, handleMailConnectionCallback,
+  handleDisconnectMailAccount, handleConnectedInbox, handleConnectedThread,
+  handleConnectedMessageBody, handleConnectedAttachment, handleConnectedThreadAction, handleConnectedSend,
+} from "./api/mail-accounts.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
 
@@ -182,6 +187,23 @@ async function route(request, env, ctx) {
   // to pin that. Compose/send routes (Task 11) join this block later.
   if (path === "/api/mail/folders" && method === "GET") return handleListFolders(request, env);
   if (path === "/api/mail/addresses" && method === "GET") return handleListMailAddresses(request, env);
+  if (path === "/api/mail/accounts" && method === "GET") return handleListConnectedAccounts(request, env);
+  if (path === "/api/mail/accounts/callback" && method === "GET") return handleMailConnectionCallback(request, env, url);
+  if (path === "/api/mail/accounts/connect/gmail" && method === "POST") return handleStartMailConnection(request, env, "gmail");
+  if (path === "/api/mail/accounts/connect/outlook" && method === "POST") return handleStartMailConnection(request, env, "outlook");
+  const connectedAccountRoute = /^\/api\/mail\/accounts\/([\w-]+)\/(inbox|thread|body|attachment|action|send)$/.exec(path);
+  if (connectedAccountRoute) {
+    const [, accountId, operation] = connectedAccountRoute;
+    if (operation === "inbox" && method === "GET") return handleConnectedInbox(request, env, url, accountId);
+    if (operation === "thread" && method === "GET") return handleConnectedThread(request, env, url, accountId);
+    if (operation === "body" && method === "GET") return handleConnectedMessageBody(request, env, url, accountId);
+    if (operation === "attachment" && method === "GET") return handleConnectedAttachment(request, env, url, accountId);
+    if (operation === "action" && method === "POST") return handleConnectedThreadAction(request, env, accountId);
+    if (operation === "send" && method === "POST") return handleConnectedSend(request, env, accountId);
+  }
+  if (/^\/api\/mail\/accounts\/[\w-]+$/.test(path) && method === "DELETE") {
+    return handleDisconnectMailAccount(request, env, path.split("/").pop());
+  }
   if (path === "/api/mail/folders" && method === "POST") return handleCreateFolder(request, env);
   if (/^\/api\/mail\/folders\/[\w-]+$/.test(path) && method === "PATCH") return handleRenameFolder(request, env, url);
   if (/^\/api\/mail\/folders\/[\w-]+$/.test(path) && method === "DELETE") return handleDeleteFolder(request, env, url);

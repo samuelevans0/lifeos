@@ -20,7 +20,7 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function renderMessage(m, expanded) {
+export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}/body`, attachmentUrl = (att) => `/api/mail/attachments/${att.id}/download`) {
   const wrap = document.createElement("div");
   wrap.className = expanded ? "ml-message ml-message-open" : "ml-message";
 
@@ -56,7 +56,7 @@ export function renderMessage(m, expanded) {
       iframe.className = "ml-message-iframe";
       iframe.title = "Message contents";
       iframe.sandbox = EMAIL_FRAME_SANDBOX;
-      iframe.src = `/api/mail/messages/${m.id}/body`;
+      iframe.src = bodyUrl;
       bodyWrap.append(iframe);
 
       const loadImages = document.createElement("button");
@@ -64,7 +64,7 @@ export function renderMessage(m, expanded) {
       loadImages.className = "ml-btn ml-message-load-images";
       loadImages.textContent = "Load remote images";
       loadImages.addEventListener("click", () => {
-        iframe.src = `/api/mail/messages/${m.id}/body?images=1`;
+        iframe.src = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
         loadImages.remove();
       });
       bodyWrap.append(loadImages);
@@ -82,7 +82,7 @@ export function renderMessage(m, expanded) {
       for (const att of m.attachments) {
         const link = document.createElement("a");
         link.className = "ml-message-attachment";
-        link.href = `/api/mail/attachments/${att.id}/download`;
+        link.href = attachmentUrl(att);
         const name = document.createElement("span");
         name.textContent = att.filename;
         const detail = document.createElement("span");

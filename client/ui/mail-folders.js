@@ -13,7 +13,7 @@ export function prefetchMail(fetchImpl) {
   return fetchImpl("/api/mail/folders").catch(() => {});
 }
 
-export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch }) {
+export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, onSelectAccount }) {
   el.textContent = "";
   el.className = "ml-sidebar";
 
@@ -31,6 +31,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch }
 
   const list = document.createElement("div");
   list.className = "ml-folder-list";
+  const accountsList = document.createElement("div");
+  accountsList.className = "ml-account-list";
 
   const addForm = document.createElement("form");
   addForm.className = "ml-folder-add";
@@ -45,10 +47,44 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch }
   addButton.textContent = "+";
   addForm.append(addInput, addButton);
 
-  el.append(searchForm, list, addForm);
+  el.append(searchForm, accountsList, list, addForm);
 
   let folders = [];
   let activeId = null;
+  let activeAccountId = null;
+  let accounts = [];
+
+  function paintAccounts() {
+    accountsList.textContent = "";
+    if (!accounts.length) return;
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = activeAccountId === "all" ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
+    all.textContent = "All inboxes";
+    all.addEventListener("click", () => {
+      activeAccountId = "all";
+      activeId = null;
+      onSelectAccount("all");
+      paint();
+      paintAccounts();
+    });
+    accountsList.append(all);
+    for (const account of accounts) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = activeAccountId === account.id ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
+      row.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
+      if (account.status === "reauthorize") row.title = "Sign in again from Settings";
+      row.addEventListener("click", () => {
+        activeAccountId = account.id;
+        activeId = null;
+        onSelectAccount(account);
+        paint();
+        paintAccounts();
+      });
+      accountsList.append(row);
+    }
+  }
 
   function renderRow(folder) {
     const row = document.createElement("button");
@@ -66,8 +102,10 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch }
     }
     row.addEventListener("click", () => {
       activeId = folder.id;
+      activeAccountId = null;
       onSelect(folder.id);
       paint();
+      paintAccounts();
     });
     return row;
   }
@@ -80,10 +118,14 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch }
   async function refresh() {
     const { folders: rows } = await fetchJson(fetchImpl, "/api/mail/folders");
     folders = rows;
-    if (!activeId && folders.length) activeId = folders[0].id;
+    if (!activeId && !activeAccountId && folders.length) activeId = folders[0].id;
     paint();
-    if (activeId) onSelect(activeId);
+    if (activeId && !activeAccountId) onSelect(activeId);
   }
+
+  fetchJson(fetchImpl, "/api/mail/accounts")
+    .then((result) => { accounts = result.accounts || []; paintAccounts(); })
+    .catch((err) => console.error("connected mail accounts failed to load:", err));
 
   addForm.addEventListener("submit", async (event) => {
     event.preventDefault();

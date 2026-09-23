@@ -1,0 +1,114 @@
+import { expect, it } from "vitest";
+import {
+  changeProviderThread, getProviderAttachment, getProviderThread, listProviderInbox,
+  normalizeGmailMessage, normalizeOutlookMessage, sendProviderMail,
+} from "../../src/lib/connected-mail.js";
+import { toBase64Url } from "../../src/lib/mail-oauth.js";
+
+const gmail = { id: "g1", provider: "gmail", email: "sam@gmail.com" };
+const outlook = { id: "o1", provider: "outlook", email: "sam@outlook.com" };
+const asData = (value) => toBase64Url(new TextEncoder().encode(value));
+
+it("normalizes and sanitizes Gmail and Outlook message bodies", async () => {
+  const g = await normalizeGmailMessage({
+    id: "m1", threadId: "t1", internalDate: "1000000", labelIds: ["INBOX", "UNREAD"],
+    payload: { headers: [{ name: "From", value: "Friend <friend@test.com>" }, { name: "Subject", value: "Hi" }],
+      parts: [{ mimeType: "text/plain", body: { data: asData("Hello") } },
+        { mimeType: "text/html", body: { data: asData('<p onclick="evil()">Hello</p>') } }] },
+  });
+  expect(g.fromAddr).toBe("friend@test.com");
+  expect(g.textBody).toBe("Hello");
+  expect(g.htmlBody).not.toContain("onclick");
+  expect(g.read).toBe(false);
+
+  const o = await normalizeOutlookMessage({
+    id: "m2", conversationId: "c2", subject: "News", isRead: true,
+    from: { emailAddress: { name: "Friend", address: "friend@test.com" } },
+    body: { contentType: "HTML", content: '<script>evil()</script><p>News</p>' },
+    receivedDateTime: "2026-09-23T12:00:00Z",
+  });
+  expect(o.htmlBody).not.toContain("script");
+  expect(o.threadId).toBe("c2");
+  expect(o.read).toBe(true);
+  expect((await normalizeOutlookMessage({ from: { emailAddress: { address: "sam@outlook.com" } } }, outlook.email)).direction)
+    .toBe("out");
+});
+
+it("lists recent Gmail conversations and gets all their messages", async () => {
+  const calls = [];
+  const fakeFetch = async (url) => {
+    calls.push(url);
+    if (url.includes("/threads?") || url.endsWith("/threads")) return Response.json({ threads: [{ id: "t1" }] });
+    return Response.json({ messages: [{
+      id: "m1", threadId: "t1", internalDate: "1000000", labelIds: ["INBOX"],
+      payload: { headers: [{ name: "Subject", value: "A conversation" }, { name: "From", value: "a@test.com" }] },
+    }] });
+  };
+  const list = await listProviderInbox(gmail, "access", { fetchImpl: fakeFetch });
+  expect(list.threads).toMatchObject([{ id: "t1", accountId: "g1", subject: "A conversation" }]);
+  expect(calls[0]).toContain("after%3A");
+  expect((await getProviderThread(gmail, "access", "t1", fakeFetch))).toHaveLength(1);
+});
+
+it("uses immutable Outlook IDs and refuses a foreign page cursor", async () => {
+  let header;
+  const fakeFetch = async (_url, init) => {
+    header = init.headers.Prefer;
+    return Response.json({ value: [{
+      id: "m1", conversationId: "c1", subject: "Hello", receivedDateTime: "2026-09-23T12:00:00Z",
+      from: { emailAddress: { address: "person@test.com" } },
+    }] });
+  };
+  const list = await listProviderInbox(outlook, "access", { fetchImpl: fakeFetch });
+  expect(header).toBe('IdType="ImmutableId"');
+  expect(list.threads[0].id).toBe("c1");
+  await listProviderInbox(outlook, "access", { folder: "sent", fetchImpl: async (url, init) => {
+    expect(url).toContain("sentDateTime");
+    return fakeFetch(url, init);
+  } });
+  await expect(listProviderInbox(outlook, "access", { cursor: "https://evil.test/a", fetchImpl: fakeFetch }))
+    .rejects.toThrow("invalid mail page cursor");
+});
+
+it("sends through the selected provider and never through SamuelOS Resend", async () => {
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, init });
+    return url.includes("gmail") ? Response.json({ id: "sent-id" }) : new Response(null, { status: 202 });
+  };
+  await sendProviderMail(gmail, "access", {
+    to: ["friend@test.com"], cc: [], subject: "Hi\r\nBcc: bad@test.com", text: "Hello",
+  }, fakeFetch);
+  const gmailPayload = JSON.parse(calls[0].init.body);
+  const mime = new TextDecoder().decode(
+    Uint8Array.from(atob(gmailPayload.raw.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)),
+  );
+  expect(mime).not.toContain("\r\nBcc:");
+  expect(calls[0].url).toContain("gmail.googleapis.com");
+
+  await sendProviderMail(outlook, "access", {
+    to: ["friend@test.com"], cc: [], subject: "Hi", text: "Hello",
+  }, fakeFetch);
+  expect(calls[1].url).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
+  expect(JSON.parse(calls[1].init.body).message.body.content).toBe("Hello");
+});
+
+it("moves a Gmail thread to Trash instead of permanently deleting it", async () => {
+  const calls = [];
+  const fakeFetch = async (url) => { calls.push(url); return Response.json({}); };
+  await changeProviderThread(gmail, "access", "t1", "trash", fakeFetch);
+  expect(calls).toEqual(["https://gmail.googleapis.com/gmail/v1/users/me/threads/t1/trash"]);
+});
+
+it("downloads a Gmail attachment without exposing provider tokens to the client", async () => {
+  const data = asData("file bytes");
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, authorization: init.headers.authorization });
+    return Response.json({ data });
+  };
+  const bytes = await getProviderAttachment(gmail, "access-secret", "m1", "a1", fakeFetch);
+  expect(new TextDecoder().decode(bytes)).toBe("file bytes");
+  expect(calls[0].url).toContain("/messages/m1/attachments/a1");
+  expect(calls[0].authorization).toBe("Bearer access-secret");
+});

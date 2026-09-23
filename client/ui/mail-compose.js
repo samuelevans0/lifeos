@@ -90,6 +90,19 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   scheduleCheck.addEventListener("change", () => { scheduleInput.hidden = !scheduleCheck.checked; });
   schedule.append(scheduleToggle, scheduleInput);
 
+  function selectedConnectedId() {
+    return fromSelect.value.startsWith("connected:") ? fromSelect.value.slice("connected:".length) : null;
+  }
+
+  function updateAccountMode() {
+    const connected = !!selectedConnectedId();
+    send.disabled = !fromSelect.value;
+    fileInput.disabled = connected;
+    fileInput.hidden = connected;
+    schedule.hidden = connected;
+    if (connected) { scheduleCheck.checked = false; scheduleInput.hidden = true; send.textContent = "Send"; }
+  }
+
   const error = document.createElement("p");
   error.className = "ml-note ml-note-bad";
 
@@ -104,6 +117,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   send.type = "submit";
   send.className = "ml-btn ml-btn-primary";
   send.textContent = "Send";
+  send.disabled = true;
   scheduleCheck.addEventListener("change", () => {
     send.textContent = scheduleCheck.checked ? "Schedule send" : "Send";
   });
@@ -116,24 +130,46 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
     .then(({ addresses }) => {
       for (const addr of addresses) {
         const option = document.createElement("option");
-        option.value = addr.id;
+        option.value = `native:${addr.id}`;
         option.textContent = addr.label ? `${addr.label} <${addr.localPart}>` : addr.localPart;
         fromSelect.append(option);
       }
+      return fetchJson(fetchImpl, "/api/mail/accounts");
     })
-    .catch((err) => console.error("failed to load from addresses:", err));
+    .then(({ accounts }) => {
+      for (const account of accounts) {
+        const option = document.createElement("option");
+        option.value = `connected:${account.id}`;
+        option.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
+        if (account.status !== "connected") option.disabled = true;
+        fromSelect.append(option);
+      }
+      if (prefill.connectedAccountId) fromSelect.value = `connected:${prefill.connectedAccountId}`;
+      updateAccountMode();
+    })
+    .catch((err) => {
+      console.error("failed to load from addresses:", err);
+      updateAccountMode();
+    });
+
+  fromSelect.addEventListener("change", updateAccountMode);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.textContent = "";
+    if (!fromSelect.value) { error.textContent = "Choose a sending address first."; return; }
     if (scheduleCheck.checked && !scheduleInput.value) {
       error.textContent = "pick a date and time, or turn off Send later";
+      return;
+    }
+    if (selectedConnectedId() && uploaded.length) {
+      error.textContent = "Remove the uploaded files or choose a SamuelOS address. Connected-account attachments are not available yet.";
       return;
     }
     send.disabled = true;
     try {
       const payload = {
-        fromAddressId: fromSelect.value,
+        fromAddressId: fromSelect.value.startsWith("native:") ? fromSelect.value.slice(7) : null,
         to: toInput.value.split(",").map((s) => s.trim()).filter(Boolean),
         cc: ccInput.value.split(",").map((s) => s.trim()).filter(Boolean),
         subject: subjectInput.value,
@@ -142,7 +178,11 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
       };
       if (prefill.inReplyToThreadId) payload.inReplyToThreadId = prefill.inReplyToThreadId;
       if (scheduleCheck.checked) payload.scheduledAt = Math.floor(new Date(scheduleInput.value).getTime() / 1000);
-      await fetchJson(fetchImpl, "/api/mail/compose", {
+      if (prefill.replyThreadId) payload.replyThreadId = prefill.replyThreadId;
+      if (prefill.replyMessageId) payload.replyMessageId = prefill.replyMessageId;
+      const endpoint = selectedConnectedId()
+        ? `/api/mail/accounts/${selectedConnectedId()}/send` : "/api/mail/compose";
+      await fetchJson(fetchImpl, endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),

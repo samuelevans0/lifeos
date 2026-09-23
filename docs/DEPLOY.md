@@ -584,3 +584,51 @@ Apply the same file locally before testing a tick with `wrangler dev`:
 ```bash
 npx wrangler d1 execute samuelos-db --local --file=migrations/2026-09-11-debrief-notification-lifecycle.sql
 ```
+
+## 18. Connected Gmail and Outlook accounts
+
+This is separate from SamuelOS's own `samuelevans.me` Mail transport. It uses
+Google and Microsoft sign-in, not mailbox passwords. No account can be added
+until its provider app is registered and its credentials are configured.
+
+1. Apply the additive `migrations/2026-09-23-mail-connected-accounts.sql` to
+   the existing production D1 database. Use its **UUID**, not its name:
+   `npx wrangler d1 execute <database_id> --remote --file=migrations/2026-09-23-mail-connected-accounts.sql -y`.
+   For local development use `samuelos-db --local` instead.
+2. Set `PUBLIC_ORIGIN` to the HTTPS origin you will actually open for sign-in.
+   Register its exact callback URL, `<PUBLIC_ORIGIN>/api/mail/accounts/callback`,
+   in **both** provider apps. The origin, scheme, and path must match.
+3. In Google Cloud, create an OAuth web application, enable Gmail API, and
+   configure its consent screen and authorized redirect URI. Give the app the
+   Gmail modify and send scopes. A Google consent app left in Testing mode can
+   lose its refresh token after seven days; external/public use may require
+   Google's restricted-scope verification. Do not put client credentials in
+   the repository.
+4. In Microsoft Entra, register an app that accepts personal Microsoft
+   accounts (and work/school accounts if wanted). Add the same web redirect
+   URI and delegated `User.Read`, `Mail.ReadWrite`, `Mail.Send`, and
+   `offline_access` permissions. Create a client secret.
+5. Set Pages **secrets** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, and
+   `MAIL_OAUTH_ENC_KEY`. The last must be a random 32-byte base64url value;
+   generate locally with `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"`
+   and save it outside the repo. Never rotate that key without re-encrypting
+   stored tokens, or all connected accounts will need to sign in again.
+6. Redeploy Pages, then open SamuelOS Settings → Connected accounts and
+   complete each provider sign-in yourself. The sign-in must return to the
+   same browser session that started it.
+
+The current first cut shows each provider's Inbox and Sent, an All inboxes
+view, full conversations, HTML bodies, and downloads of files up to 10 MB.
+It can mark read/unread, archive, move to Trash, and send plain-text mail or
+replies through the selected account. The lists are fetched directly when
+opened and limited to the last 30 days; they do **not** yet feed SamuelOS's
+Mail badge, search, push notifications, or the MCP connector. Connected
+accounts do not yet support outgoing attachments, scheduled send, or custom
+folders. The All inboxes view loads the first page of each source.
+
+Before a production update, record the current Pages deployment ID for
+rollback. Rolling back the Pages deployment leaves the two new, unused D1
+tables intact and preserves connected tokens. Do **not** drop those tables
+while an account is connected. Confirm the migration before deploying the
+new Worker; otherwise `/api/mail/accounts` will return 500.

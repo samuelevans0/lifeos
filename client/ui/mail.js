@@ -8,6 +8,7 @@ import { mountThreadList } from "./mail-threads.js";
 import { mountThreadView } from "./mail-thread.js";
 import { mountCompose } from "./mail-compose.js";
 import { mountSearch } from "./mail-search.js";
+import { mountAllInboxes, mountConnectedInbox, mountConnectedThread } from "./mail-connected.js";
 
 export function mountMail(el, { fetchImpl = fetch } = {}) {
   el.textContent = "";
@@ -64,6 +65,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   let threadUnmount = null;
   let composeUnmount = null;
   let sidebarHandle = null;
+  let activeAccount = null;
   let mobileScreen = "list";
   const mobileQuery = window.matchMedia("(max-width: 640px)");
 
@@ -136,6 +138,20 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     });
   }
 
+  function openConnectedThread(thread) {
+    clearCompose();
+    panel.classList.add("ml-panel-thread-open");
+    setMobileScreen("thread");
+    listEl.hidden = true;
+    threadEl.hidden = false;
+    threadEl.textContent = "";
+    threadUnmount = mountConnectedThread(threadEl, {
+      fetchImpl, accountId: thread.accountId, threadId: thread.id,
+      onBack: closeThread,
+      onReply: openCompose,
+    });
+  }
+
   function closeThread() {
     clearThread();
     if (listHandle) listHandle.refresh().catch(() => {});
@@ -148,7 +164,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     listEl.hidden = true;
     composeEl.hidden = false;
     composeEl.textContent = "";
-    composeUnmount = mountCompose(composeEl, { fetchImpl, prefill, onSent: closeCompose, onCancel: closeCompose });
+    composeUnmount = mountCompose(composeEl, {
+      fetchImpl,
+      prefill: { ...(activeAccount && activeAccount !== "all" ? { connectedAccountId: activeAccount.id } : {}), ...prefill },
+      onSent: closeCompose, onCancel: closeCompose,
+    });
   }
 
   function closeCompose() {
@@ -157,6 +177,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function selectFolder(folderId) {
+    activeAccount = null;
     closeMobileSidebar();
     clearThread();
     clearCompose();
@@ -166,7 +187,22 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (sidebarHandle) sidebarHandle.setActive(folderId);
   }
 
+  function selectAccount(account) {
+    activeAccount = account;
+    closeMobileSidebar();
+    clearThread();
+    clearCompose();
+    if (listHandle) listHandle.destroy();
+    listEl.textContent = "";
+    listHandle = account === "all"
+      ? mountAllInboxes(listEl, {
+        fetchImpl, onOpenNative: (thread) => openThread(thread.id), onOpenConnected: openConnectedThread,
+      })
+      : mountConnectedInbox(listEl, { fetchImpl, account, onOpenThread: openConnectedThread });
+  }
+
   function openSearchResults(q) {
+    activeAccount = null;
     closeMobileSidebar();
     clearThread();
     clearCompose();
@@ -201,7 +237,9 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
   document.addEventListener("keydown", onKeydown);
 
-  sidebarHandle = mountFolderSidebar(sidebarEl, { fetchImpl, onSelect: selectFolder, onSearch: openSearchResults });
+  sidebarHandle = mountFolderSidebar(sidebarEl, {
+    fetchImpl, onSelect: selectFolder, onSearch: openSearchResults, onSelectAccount: selectAccount,
+  });
 
   return () => {
     document.removeEventListener("keydown", onKeydown);
