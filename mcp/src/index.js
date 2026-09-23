@@ -2,6 +2,7 @@ import { AuthorizationError, OAuthProvider } from "@cloudflare/workers-oauth-pro
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { EXTRA_SCOPES, EXTRA_TOOL_NAMES, registerSamuelOsTools } from "./tools.js";
 import { listMailThreads, readMailThread, searchMailThreads } from "./mail.js";
 import {
   confirmMailSend, createMailFolder, deleteMailDraft, deleteMailFolder,
@@ -43,7 +44,7 @@ function requireWriteScope() {
 }
 
 function makeServer(env) {
-  const server = new McpServer({ name: "SamuelOS Mail", version: "0.1.0" });
+  const server = new McpServer({ name: "SamuelOS", version: "0.2.0" });
 
   server.registerTool(
     "mail_list_threads",
@@ -264,6 +265,7 @@ function makeServer(env) {
     },
   );
 
+  registerSamuelOsTools(server, env);
   return server;
 }
 
@@ -322,7 +324,7 @@ async function recordFailedAttempt(request, env) {
 }
 
 function authorizePage(action, csrf, message = "") {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect SamuelOS Mail</title><style>body{margin:0;background:#10151b;color:#eef3f8;font:16px system-ui,sans-serif}.box{max-width:28rem;margin:12vh auto;padding:2rem;border:1px solid #33414f;border-radius:1rem;background:#171f28}h1{margin-top:0;font-size:1.4rem}label,input,button{display:block;width:100%;box-sizing:border-box}input{margin:.55rem 0 1rem;padding:.7rem;border:1px solid #536475;border-radius:.5rem;background:#0e141b;color:inherit}button{padding:.7rem;border:0;border-radius:.5rem;background:#d8ecff;color:#0e141b;font-weight:700}.error{color:#ffb4ab;min-height:1.2em}</style><main class="box"><h1>Connect SamuelOS Mail</h1><p>Grant this assistant access to search and read Mail, organize threads and labels, and prepare drafts. Sending always needs a separate, explicit confirmation; attachment contents remain unavailable.</p><form method="post" action="${escapeHtml(action)}"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><label for="access-code">Connector access code</label><input id="access-code" name="accessCode" type="password" autocomplete="one-time-code" required autofocus><p class="error">${escapeHtml(message)}</p><button type="submit">Allow Mail access</button></form></main></html>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect SamuelOS</title><style>body{margin:0;background:#10151b;color:#eef3f8;font:16px system-ui,sans-serif}.box{max-width:28rem;margin:12vh auto;padding:2rem;border:1px solid #33414f;border-radius:1rem;background:#171f28}h1{margin-top:0;font-size:1.4rem}label,input,button{display:block;width:100%;box-sizing:border-box}input{margin:.55rem 0 1rem;padding:.7rem;border:1px solid #536475;border-radius:.5rem;background:#0e141b;color:inherit}button{padding:.7rem;border:0;border-radius:.5rem;background:#d8ecff;color:#0e141b;font-weight:700}.error{color:#ffb4ab;min-height:1.2em}</style><main class="box"><h1>Connect SamuelOS</h1><p>Grant read and edit access to Mail, Tasks, Reminders, Calendar, Habits, Gym, Bodyweight, Wishlist, and Temp Mail. Notes stay private. This connector cannot check off habits, tasks, reminders, or Wishlist items. Sending email still requires the SamuelOS Settings switch and your explicit confirmation. Deletion also requires a separate preview and confirmation.</p><form method="post" action="${escapeHtml(action)}"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><label for="access-code">Connector access code</label><input id="access-code" name="accessCode" type="password" autocomplete="one-time-code" required autofocus><p class="error">${escapeHtml(message)}</p><button type="submit">Allow SamuelOS access</button></form></main></html>`;
 }
 
 function oauthErrorResponse(error) {
@@ -346,6 +348,7 @@ const defaultHandler = {
         "mail_update_thread", "mail_trash_thread", "mail_create_label", "mail_rename_label",
         "mail_delete_label", "mail_list_drafts", "mail_save_draft", "mail_delete_draft",
         "mail_prepare_send", "mail_confirm_send",
+        ...EXTRA_TOOL_NAMES,
       ],
     });
     if (url.pathname !== "/authorize") return new Response("Not found", { status: 404 });
@@ -396,12 +399,16 @@ const defaultHandler = {
     }
 
     await env.OAUTH_KV.delete(attemptKey(request));
+    const supportedScopes = [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES];
+    const grantedScopes = oauthRequest.scope?.length
+      ? supportedScopes.filter((scope) => oauthRequest.scope.includes(scope))
+      : supportedScopes;
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request: oauthRequest,
       userId: "samuel",
-      metadata: { connector: "samuelos-mail" },
-      scope: [READ_SCOPE, WRITE_SCOPE],
-      props: { userId: "samuel", permissions: [READ_SCOPE, WRITE_SCOPE] },
+      metadata: { connector: "samuelos" },
+      scope: grantedScopes,
+      props: { userId: "samuel", permissions: grantedScopes },
     });
     return new Response(null, { status: 302, headers: { location: redirectTo, "set-cookie": csrfCookie("", 0) } });
   },
@@ -425,6 +432,6 @@ export default new OAuthProvider({
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
   clientIdMetadataDocumentEnabled: true,
-  scopesSupported: [READ_SCOPE, WRITE_SCOPE],
-  resourceMetadata: { scopes_supported: [READ_SCOPE, WRITE_SCOPE], resource_name: "SamuelOS Mail" },
+  scopesSupported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES],
+  resourceMetadata: { scopes_supported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES], resource_name: "SamuelOS" },
 });

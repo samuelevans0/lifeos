@@ -5,6 +5,7 @@
   "compatibility_date": "2026-09-22",
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
+  "vars": { "MAIL_DOMAIN": "374585.xyz" },
   "d1_databases": [
     {
       "binding": "DB",

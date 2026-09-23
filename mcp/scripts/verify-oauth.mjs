@@ -49,7 +49,7 @@ async function main() {
   authorize.searchParams.set("client_id", client.client_id);
   authorize.searchParams.set("redirect_uri", redirectUri);
   authorize.searchParams.set("response_type", "code");
-  authorize.searchParams.set("scope", "mail.read mail.write");
+  authorize.searchParams.set("scope", "mail.read mail.write os.read os.write tempmail.read tempmail.write");
   authorize.searchParams.set("state", "verification-state");
   authorize.searchParams.set("code_challenge", base64Url(await sha256(verifier)));
   authorize.searchParams.set("code_challenge_method", "S256");
@@ -105,8 +105,13 @@ async function main() {
   assert.match(body, /mail_save_draft/, "mail_save_draft was not advertised");
   assert.match(body, /mail_prepare_send/, "mail_prepare_send was not advertised");
   assert.match(body, /mail_confirm_send/, "mail_confirm_send was not advertised");
+  for (const name of ["tasks_save", "calendar_agenda", "habits_save", "training_save_set", "wishlist_save", "tempmail_read_message"]) {
+    assert.match(body, new RegExp(`"name":"${name}"`), `${name} was not advertised`);
+  }
+  assert.doesNotMatch(body, /"name":"(?:notes_|tasks_complete|reminders_complete|habits_toggle|wishlist_toggle)/,
+    "a private Notes or check-off tool was advertised");
   assert.doesNotMatch(body, /attachment.*download|raw-message/, "attachment content access was advertised");
-  console.log("OAuth authorization and Gmail-style Mail MCP tools verified.");
+  console.log("OAuth authorization and SamuelOS MCP tools verified.");
 }
 
 main().catch((error) => {
