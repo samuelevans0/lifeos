@@ -20,12 +20,14 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function renderMessage(m, expanded) {
+export function renderMessage(m, expanded) {
   const wrap = document.createElement("div");
   wrap.className = expanded ? "ml-message ml-message-open" : "ml-message";
 
-  const head = document.createElement("div");
+  const head = document.createElement("button");
+  head.type = "button";
   head.className = "ml-message-head";
+  head.setAttribute("aria-expanded", String(expanded));
   const from = document.createElement("span");
   from.className = "ml-message-from";
   from.textContent = m.direction === "out" ? "You" : (m.fromName || m.fromAddr || "Unknown sender");
@@ -35,68 +37,84 @@ function renderMessage(m, expanded) {
   head.append(from, time);
   wrap.append(head);
 
-  if (!expanded) {
-    head.addEventListener("click", () => wrap.classList.toggle("ml-message-open"));
-    return wrap;
-  }
+  const content = document.createElement("div");
+  content.id = `ml-message-content-${m.id}`;
+  content.hidden = !expanded;
+  head.setAttribute("aria-controls", content.id);
+  wrap.append(content);
 
-  const bodyWrap = document.createElement("div");
-  bodyWrap.className = "ml-message-body";
+  let contentMounted = false;
+  function mountContent() {
+    if (contentMounted) return;
+    contentMounted = true;
 
-  if (m.hasHtml) {
-    const iframe = document.createElement("iframe");
-    iframe.className = "ml-message-iframe";
-    iframe.title = "Message contents";
-    iframe.sandbox = EMAIL_FRAME_SANDBOX;
-    iframe.src = `/api/mail/messages/${m.id}/body`;
-    bodyWrap.append(iframe);
+    const bodyWrap = document.createElement("div");
+    bodyWrap.className = "ml-message-body";
 
-    const loadImages = document.createElement("button");
-    loadImages.type = "button";
-    loadImages.className = "ml-btn ml-message-load-images";
-    loadImages.textContent = "Load remote images";
-    loadImages.addEventListener("click", () => {
-      iframe.src = `/api/mail/messages/${m.id}/body?images=1`;
-      loadImages.remove();
-    });
-    bodyWrap.append(loadImages);
-  } else {
-    const pre = document.createElement("pre");
-    pre.className = "ml-message-plain";
-    pre.textContent = m.textBody || "(no text body)";
-    bodyWrap.append(pre);
-  }
-  wrap.append(bodyWrap);
+    if (m.hasHtml) {
+      const iframe = document.createElement("iframe");
+      iframe.className = "ml-message-iframe";
+      iframe.title = "Message contents";
+      iframe.sandbox = EMAIL_FRAME_SANDBOX;
+      iframe.src = `/api/mail/messages/${m.id}/body`;
+      bodyWrap.append(iframe);
 
-  if (m.attachments && m.attachments.length) {
-    const list = document.createElement("div");
-    list.className = "ml-message-attachments";
-    for (const att of m.attachments) {
-      const link = document.createElement("a");
-      link.className = "ml-message-attachment";
-      link.href = `/api/mail/attachments/${att.id}/download`;
-      const name = document.createElement("span");
-      name.textContent = att.filename;
-      const detail = document.createElement("span");
-      detail.className = "ml-message-attachment-detail";
-      detail.textContent = `${att.mime} · ${formatSize(att.size)}`;
-      link.append(name, detail);
-      list.append(link);
+      const loadImages = document.createElement("button");
+      loadImages.type = "button";
+      loadImages.className = "ml-btn ml-message-load-images";
+      loadImages.textContent = "Load remote images";
+      loadImages.addEventListener("click", () => {
+        iframe.src = `/api/mail/messages/${m.id}/body?images=1`;
+        loadImages.remove();
+      });
+      bodyWrap.append(loadImages);
+    } else {
+      const pre = document.createElement("pre");
+      pre.className = "ml-message-plain";
+      pre.textContent = m.textBody || "(no text body)";
+      bodyWrap.append(pre);
     }
-    wrap.append(list);
+    content.append(bodyWrap);
+
+    if (m.attachments && m.attachments.length) {
+      const list = document.createElement("div");
+      list.className = "ml-message-attachments";
+      for (const att of m.attachments) {
+        const link = document.createElement("a");
+        link.className = "ml-message-attachment";
+        link.href = `/api/mail/attachments/${att.id}/download`;
+        const name = document.createElement("span");
+        name.textContent = att.filename;
+        const detail = document.createElement("span");
+        detail.className = "ml-message-attachment-detail";
+        detail.textContent = `${att.mime} · ${formatSize(att.size)}`;
+        link.append(name, detail);
+        list.append(link);
+      }
+      content.append(list);
+    }
+
+    if (m.status === "failed") {
+      const failed = document.createElement("p");
+      failed.className = "ml-note ml-note-bad";
+      failed.textContent = `Send failed: ${m.error || "unknown error"}`;
+      content.append(failed);
+    } else if (m.scheduledAt && !m.status) {
+      const scheduled = document.createElement("p");
+      scheduled.className = "ml-note";
+      scheduled.textContent = `Scheduled for ${new Date(m.scheduledAt * 1000).toLocaleString()}`;
+      content.append(scheduled);
+    }
   }
 
-  if (m.status === "failed") {
-    const failed = document.createElement("p");
-    failed.className = "ml-note ml-note-bad";
-    failed.textContent = `Send failed: ${m.error || "unknown error"}`;
-    wrap.append(failed);
-  } else if (m.scheduledAt && !m.status) {
-    const scheduled = document.createElement("p");
-    scheduled.className = "ml-note";
-    scheduled.textContent = `Scheduled for ${new Date(m.scheduledAt * 1000).toLocaleString()}`;
-    wrap.append(scheduled);
-  }
+  if (expanded) mountContent();
+  head.addEventListener("click", () => {
+    const opening = !wrap.classList.contains("ml-message-open");
+    if (opening) mountContent();
+    wrap.classList.toggle("ml-message-open", opening);
+    content.hidden = !opening;
+    head.setAttribute("aria-expanded", String(opening));
+  });
 
   return wrap;
 }

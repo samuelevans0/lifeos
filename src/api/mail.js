@@ -56,8 +56,10 @@ export async function handleGetThread(request, env, url) {
   const row = await getThread(env.DB, id);
   if (!row) throw new HttpError(404, "not found");
   await markThreadRead(env.DB, id, Math.floor(Date.now() / 1000));
-  const fresh = await getThread(env.DB, id);
-  return json(fresh);
+  // Preserve which messages were unread when opened so the view expands them.
+  // The persisted thread is already marked read for badges and future requests.
+  row.thread.unreadCount = 0;
+  return json(row);
 }
 
 export async function handlePatchThread(request, env, url) {

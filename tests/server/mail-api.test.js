@@ -68,9 +68,13 @@ it("gets a thread, marking it read, and serves the message body with a permissiv
   const body = await got.json();
   expect(body.messages[0].hasHtml).toBe(true);
   expect(body.messages[0].textBody).toBe("t"); // JSON never carries raw htmlBody
+  expect(body.messages[0].readAt).toBeNull(); // was unread when the thread opened
+  expect(body.thread.unreadCount).toBe(0);
 
   const thread = await env.DB.prepare("SELECT unread_count FROM mail_threads WHERE id = 't1'").first();
   expect(thread.unread_count).toBe(0);
+  const message = await env.DB.prepare("SELECT read_at FROM mail_messages WHERE id = 'm1'").first();
+  expect(message.read_at).not.toBeNull();
 
   const bodyRes = await authed("/api/mail/messages/m1/body");
   expect(bodyRes.headers.get("content-security-policy")).toContain("script-src 'none'");
