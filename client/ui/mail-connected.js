@@ -82,7 +82,9 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
       for (const thread of result.threads) list.append(rowForThread(thread, onOpenThread));
       cursor = result.nextCursor;
       more.hidden = !cursor;
-      status.textContent = list.childElementCount ? "" : `No ${folder === "inbox" ? "inbox" : "sent"} mail from the last 30 days.`;
+      status.textContent = result.partial
+        ? "Some conversations couldn't load. Reopen this folder to retry."
+        : list.childElementCount ? "" : `No ${folder === "inbox" ? "inbox" : "sent"} mail from the last 30 days.`;
     } catch (err) {
       if (!destroyed) status.textContent = err.message;
     } finally { more.disabled = false; }
@@ -117,8 +119,10 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
     list.textContent = "";
     for (const thread of threads) list.append(rowForThread(thread, thread.native ? onOpenNative : onOpenConnected));
     const failed = sources.filter((source) => source.status === "rejected").length;
+    const partial = sources.some((source) => source.status === "fulfilled" && source.value.partial);
     status.textContent = failed
       ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded. Other mail is shown below.`
+      : partial ? "Some conversations couldn't load. Reopen this view to retry."
       : threads.length ? "" : "No mail from the last 30 days.";
   }
   refresh().catch((err) => { if (!destroyed) status.textContent = err.message; });

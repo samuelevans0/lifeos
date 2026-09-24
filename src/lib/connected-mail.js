@@ -82,7 +82,7 @@ export async function normalizeOutlookMessage(message, accountEmail = "") {
 }
 
 async function providerJson(url, token, fetchImpl = fetch, init = {}) {
-  const response = await fetchImpl(url, {
+  const request = {
     ...init,
     headers: {
       authorization: `Bearer ${token}`,
@@ -90,13 +90,26 @@ async function providerJson(url, token, fetchImpl = fetch, init = {}) {
       ...(init.body ? { "content-type": "application/json" } : {}),
       ...init.headers,
     },
-  });
-  if (!response.ok) {
+  };
+  const isRead = (init.method || "GET").toUpperCase() === "GET";
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetchImpl(url, request);
+    } catch (error) {
+      if (!isRead || attempt >= 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      continue;
+    }
+    if (response.ok) return response.status === 204 || response.status === 202 ? {} : response.json();
     if (response.status === 401) throw new HttpError(409, "sign in to this mail account again");
     if (response.status === 404) throw new HttpError(404, "mail message not found at provider");
+    if (isRead && attempt < 2 && (response.status === 429 || response.status >= 500)) {
+      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      continue;
+    }
     throw new HttpError(502, `mail provider request failed (${response.status})`);
   }
-  return response.status === 204 || response.status === 202 ? {} : response.json();
 }
 
 function dateFloor(now = Date.now()) {
@@ -112,12 +125,32 @@ export async function listProviderInbox(account, token, { cursor, folder = "inbo
     url.searchParams.set("maxResults", "25");
     if (cursor) url.searchParams.set("pageToken", cursor);
     const page = await providerJson(url.toString(), token, fetchImpl);
-    const threads = await Promise.all((page.threads || []).map(async ({ id }) => {
-      const result = await providerJson(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full`, token, fetchImpl);
-      const messages = await Promise.all((result.messages || []).map(normalizeGmailMessage));
-      return summarizeThread(account, id, messages);
-    }));
-    return { threads: threads.filter(Boolean).sort((a, b) => b.lastMessageAt - a.lastMessageAt), nextCursor: page.nextPageToken || null };
+    const threads = [];
+    let failedCount = 0;
+    let firstError;
+    const listed = page.threads || [];
+    for (let offset = 0; offset < listed.length; offset += 4) {
+      const batch = await Promise.allSettled(listed.slice(offset, offset + 4).map(async ({ id }) => {
+        const result = await providerJson(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject`, token, fetchImpl);
+        const messages = await Promise.all((result.messages || []).map(normalizeGmailMessage));
+        return summarizeThread(account, id, messages);
+      }));
+      for (const item of batch) {
+        if (item.status === "fulfilled") {
+          if (item.value) threads.push(item.value);
+        } else {
+          if (item.reason instanceof HttpError && item.reason.status === 409) throw item.reason;
+          failedCount++;
+          firstError ||= item.reason;
+        }
+      }
+    }
+    if (failedCount && !threads.length) throw firstError;
+    return {
+      threads: threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt),
+      nextCursor: page.nextPageToken || null,
+      partial: failedCount > 0,
+    };
   }
 
   let url;

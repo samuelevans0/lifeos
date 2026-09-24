@@ -50,6 +50,45 @@ it("lists recent Gmail conversations and gets all their messages", async () => {
   expect((await getProviderThread(gmail, "access", "t1", fakeFetch))).toHaveLength(1);
 });
 
+it("limits Gmail inbox reads, retries a temporary failure, and keeps the other conversations visible", async () => {
+  let active = 0;
+  let highestActive = 0;
+  const attempts = new Map();
+  const fakeFetch = async (url) => {
+    if (url.includes("/threads?")) {
+      return Response.json({ threads: Array.from({ length: 9 }, (_, n) => ({ id: `t${n}` })) });
+    }
+    const id = url.match(/\/threads\/(t\d+)/)?.[1];
+    expect(url).toContain("format=metadata");
+    active++;
+    highestActive = Math.max(highestActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    active--;
+    attempts.set(id, (attempts.get(id) || 0) + 1);
+    if (id === "t0" && attempts.get(id) === 1) return new Response(null, { status: 503 });
+    if (id === "t1") return new Response(null, { status: 502 });
+    return Response.json({ messages: [{
+      id: `m${id}`, threadId: id, internalDate: "1000000", labelIds: ["INBOX"],
+      payload: { headers: [{ name: "Subject", value: id }, { name: "From", value: "a@test.com" }] },
+    }] });
+  };
+  const list = await listProviderInbox(gmail, "access", { fetchImpl: fakeFetch });
+  expect(highestActive).toBeLessThanOrEqual(4);
+  expect(attempts.get("t0")).toBe(2);
+  expect(attempts.get("t1")).toBe(3);
+  expect(list.threads).toHaveLength(8);
+  expect(list.partial).toBe(true);
+});
+
+it("does not hide a revoked Gmail connection behind partial inbox results", async () => {
+  const fakeFetch = async (url) => url.includes("/threads?")
+    ? Response.json({ threads: [{ id: "t0" }, { id: "t1" }] })
+    : url.includes("/t0?") ? new Response(null, { status: 401 })
+      : Response.json({ messages: [{ id: "m1", threadId: "t1", payload: { headers: [] } }] });
+  await expect(listProviderInbox(gmail, "access", { fetchImpl: fakeFetch }))
+    .rejects.toThrow("sign in to this mail account again");
+});
+
 it("uses immutable Outlook IDs and refuses a foreign page cursor", async () => {
   let header;
   const fakeFetch = async (_url, init) => {
@@ -91,6 +130,18 @@ it("sends through the selected provider and never through SamuelOS Resend", asyn
   }, fakeFetch);
   expect(calls[1].url).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
   expect(JSON.parse(calls[1].init.body).message.body.content).toBe("Hello");
+});
+
+it("never retries a failed provider send", async () => {
+  let attempts = 0;
+  const fakeFetch = async () => {
+    attempts++;
+    return new Response(null, { status: 503 });
+  };
+  await expect(sendProviderMail(gmail, "access", {
+    to: ["friend@test.com"], cc: [], subject: "Hi", text: "Hello",
+  }, fakeFetch)).rejects.toThrow("mail provider request failed (503)");
+  expect(attempts).toBe(1);
 });
 
 it("moves a Gmail thread to Trash instead of permanently deleting it", async () => {
