@@ -23,6 +23,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   searchInput.type = "search";
   searchInput.className = "ml-input";
   searchInput.placeholder = "Search mail";
+  searchInput.setAttribute("aria-label", "Search SamuelOS mail");
   searchForm.append(searchInput);
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -40,11 +41,13 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   addInput.type = "text";
   addInput.className = "ml-input";
   addInput.placeholder = "New folder";
+  addInput.setAttribute("aria-label", "New folder name");
   addInput.maxLength = 60;
   const addButton = document.createElement("button");
   addButton.type = "submit";
   addButton.className = "ml-btn";
   addButton.textContent = "+";
+  addButton.setAttribute("aria-label", "Create folder");
   addForm.append(addInput, addButton);
 
   el.append(searchForm, accountsList, list, addForm);
@@ -57,6 +60,10 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   function paintAccounts() {
     accountsList.textContent = "";
     if (!accounts.length) return;
+    const heading = document.createElement("p");
+    heading.className = "ml-sidebar-label";
+    heading.textContent = "Accounts";
+    accountsList.append(heading);
     const all = document.createElement("button");
     all.type = "button";
     all.className = activeAccountId === "all" ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
@@ -73,7 +80,14 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       const row = document.createElement("button");
       row.type = "button";
       row.className = activeAccountId === account.id ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
-      row.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
+      row.classList.add("ml-account-row");
+      const provider = document.createElement("span");
+      provider.className = "ml-account-provider";
+      provider.textContent = account.provider === "gmail" ? "Gmail" : "Outlook";
+      const email = document.createElement("span");
+      email.className = "ml-account-email";
+      email.textContent = account.email;
+      row.append(provider, email);
       if (account.status === "reauthorize") row.title = "Sign in again from Settings";
       row.addEventListener("click", () => {
         activeAccountId = account.id;
@@ -112,6 +126,10 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   function paint() {
     list.textContent = "";
+    const heading = document.createElement("p");
+    heading.className = "ml-sidebar-label";
+    heading.textContent = "Folders";
+    list.append(heading);
     for (const folder of folders) list.append(renderRow(folder));
   }
 

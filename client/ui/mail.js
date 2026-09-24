@@ -67,6 +67,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   let sidebarHandle = null;
   let activeAccount = null;
   let mobileScreen = "list";
+  let listTitle = "Mail";
   const mobileQuery = window.matchMedia("(max-width: 640px)");
 
   function closeMobileSidebar() {
@@ -79,7 +80,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     mobileScreen = screen;
     if (!mobileQuery.matches) return;
     closeMobileSidebar();
-    title.textContent = screen === "compose" ? "New message" : "Mail";
+    title.textContent = screen === "compose" ? "New message" : listTitle;
     mobileNav.textContent = screen === "list" ? "☰" : "←";
     mobileNav.setAttribute("aria-label", screen === "list" ? "Open folders" : "Back to Mail");
   }
@@ -178,6 +179,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   function selectFolder(folderId) {
     activeAccount = null;
+    listTitle = "Mail";
     closeMobileSidebar();
     clearThread();
     clearCompose();
@@ -185,10 +187,12 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     listEl.textContent = "";
     listHandle = mountThreadList(listEl, { fetchImpl, folderId, onOpenThread: openThread });
     if (sidebarHandle) sidebarHandle.setActive(folderId);
+    setMobileScreen("list");
   }
 
   function selectAccount(account) {
     activeAccount = account;
+    listTitle = account === "all" ? "All inboxes" : account.email;
     closeMobileSidebar();
     clearThread();
     clearCompose();
@@ -199,16 +203,19 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
         fetchImpl, onOpenNative: (thread) => openThread(thread.id), onOpenConnected: openConnectedThread,
       })
       : mountConnectedInbox(listEl, { fetchImpl, account, onOpenThread: openConnectedThread });
+    setMobileScreen("list");
   }
 
   function openSearchResults(q) {
     activeAccount = null;
+    listTitle = "Search";
     closeMobileSidebar();
     clearThread();
     clearCompose();
     if (listHandle) listHandle.destroy();
     listEl.textContent = "";
     listHandle = mountSearch(listEl, { fetchImpl, query: q, onOpenThread: openThread });
+    setMobileScreen("list");
   }
 
   composeButton.addEventListener("click", () => openCompose());

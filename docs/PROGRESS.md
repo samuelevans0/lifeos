@@ -1,5 +1,20 @@
 # Build log
 
+## Mail polish, 2026-09-24
+
+- Connected Gmail conversations now use the same scan-friendly sender, subject,
+  preview, and date hierarchy as Mail. The account drawer shows full account
+  names, and mobile shows the selected inbox without repeating its heading.
+- Inbox and conversation loading failures have visible retry controls. Failed
+  Archive/Trash actions report the problem in the conversation instead of
+  only writing to the console. Compose has visible field labels and a sending
+  state. The Mail API and AI send permission were not changed.
+- Mock-mailbox desktop and 375px phone previews covered list layout, account
+  switching, Compose, a simulated 502, and retry. The full suite passed
+  1035/1035; production deploy `4a21c415` and `os.374585.xyz` both returned
+  health 200. A real signed-in Gmail interaction was not run in the assistant
+  browser.
+
 ## Mail MCP connector
 
 - A separate Cloudflare Worker in `mcp/` exposes SamuelOS Mail to remote MCP

@@ -16,14 +16,30 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
 
   const form = document.createElement("form");
   form.className = "ml-compose-form";
+  const heading = document.createElement("h2");
+  heading.className = "ml-compose-heading";
+  heading.textContent = prefill.replyThreadId || prefill.inReplyToThreadId ? "Reply" : "New message";
+
+  function labelFor(control, id, text) {
+    control.id = id;
+    const label = document.createElement("label");
+    label.className = "ml-compose-label";
+    label.htmlFor = id;
+    label.textContent = text;
+    return label;
+  }
 
   const fromSelect = document.createElement("select");
   fromSelect.className = "ml-input";
+  fromSelect.name = "from";
 
   const toInput = document.createElement("input");
   toInput.type = "text";
   toInput.className = "ml-input";
   toInput.placeholder = "To (comma-separated)";
+  toInput.name = "to";
+  toInput.inputMode = "email";
+  toInput.autocomplete = "off";
   toInput.required = true;
   toInput.value = Array.isArray(prefill.to) ? prefill.to.join(", ") : "";
 
@@ -31,15 +47,19 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   ccInput.type = "text";
   ccInput.className = "ml-input";
   ccInput.placeholder = "Cc (optional)";
+  ccInput.name = "cc";
+  ccInput.inputMode = "email";
 
   const subjectInput = document.createElement("input");
   subjectInput.type = "text";
   subjectInput.className = "ml-input";
   subjectInput.placeholder = "Subject";
+  subjectInput.name = "subject";
   subjectInput.value = prefill.subject ? `Re: ${prefill.subject.replace(/^Re:\s*/i, "")}` : "";
 
   const textArea = document.createElement("textarea");
   textArea.className = "ml-input ml-compose-body";
+  textArea.name = "message";
   textArea.rows = 10;
   textArea.required = true;
 
@@ -47,6 +67,8 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   fileInput.type = "file";
   fileInput.multiple = true;
   fileInput.className = "ml-compose-files";
+  fileInput.name = "attachments";
+  const fileLabel = labelFor(fileInput, "ml-compose-attachments", "Attachments");
 
   const fileList = document.createElement("div");
   fileList.className = "ml-compose-file-list";
@@ -99,12 +121,14 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
     send.disabled = !fromSelect.value;
     fileInput.disabled = connected;
     fileInput.hidden = connected;
+    fileLabel.hidden = connected;
     schedule.hidden = connected;
     if (connected) { scheduleCheck.checked = false; scheduleInput.hidden = true; send.textContent = "Send"; }
   }
 
   const error = document.createElement("p");
   error.className = "ml-note ml-note-bad";
+  error.setAttribute("role", "alert");
 
   const actions = document.createElement("div");
   actions.className = "ml-compose-actions";
@@ -123,7 +147,16 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   });
   actions.append(cancel, send);
 
-  form.append(fromSelect, toInput, ccInput, subjectInput, textArea, fileInput, fileList, schedule, error, actions);
+  form.append(
+    heading,
+    labelFor(fromSelect, "ml-compose-from", "From"), fromSelect,
+    labelFor(toInput, "ml-compose-to", "To"), toInput,
+    labelFor(ccInput, "ml-compose-cc", "Cc"), ccInput,
+    labelFor(subjectInput, "ml-compose-subject", "Subject"), subjectInput,
+    labelFor(textArea, "ml-compose-message", "Message"), textArea,
+    fileLabel, fileInput,
+    fileList, schedule, error, actions,
+  );
   el.append(form);
 
   fetchJson(fetchImpl, "/api/mail/addresses")
@@ -149,6 +182,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
     })
     .catch((err) => {
       console.error("failed to load from addresses:", err);
+      error.textContent = "Couldn't load sending addresses. Close this message and try again.";
       updateAccountMode();
     });
 
@@ -156,6 +190,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (send.disabled) return;
     error.textContent = "";
     if (!fromSelect.value) { error.textContent = "Choose a sending address first."; return; }
     if (scheduleCheck.checked && !scheduleInput.value) {
@@ -167,6 +202,8 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
       return;
     }
     send.disabled = true;
+    const sendLabel = send.textContent;
+    send.textContent = scheduleCheck.checked ? "Scheduling…" : "Sending…";
     try {
       const payload = {
         fromAddressId: fromSelect.value.startsWith("native:") ? fromSelect.value.slice(7) : null,
@@ -192,6 +229,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
       error.textContent = err.message;
     } finally {
       send.disabled = false;
+      send.textContent = sendLabel;
     }
   });
 

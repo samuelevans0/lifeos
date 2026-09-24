@@ -154,21 +154,37 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
 
   const list = document.createElement("div");
   list.className = "ml-thread-messages";
+  list.textContent = "Loading conversation…";
+  const error = document.createElement("p");
+  error.className = "ml-note ml-note-bad";
+  error.setAttribute("role", "alert");
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "ml-btn ml-thread-retry";
+  retry.textContent = "Try again";
+  retry.hidden = true;
 
-  el.append(header, subjectEl, list);
+  el.append(header, subjectEl, error, retry, list);
 
   let thread = null;
   let replyTo = [];
+  let destroyed = false;
 
-  fetchJson(fetchImpl, `/api/mail/threads/${threadId}`)
-    .then((data) => {
+  async function load() {
+    error.textContent = "";
+    retry.hidden = true;
+    reply.disabled = true;
+    list.textContent = "Loading conversation…";
+    try {
+      const data = await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`);
+      if (destroyed) return;
       thread = data.thread;
       subjectEl.textContent = thread.subject || "(no subject)";
       if (thread.folderId === "trash") {
         del.textContent = "Restore";
         del.classList.remove("ml-btn-danger");
       }
-      reply.disabled = false;
+      reply.disabled = data.messages.length === 0;
       list.textContent = "";
       data.messages.forEach((m, i) => {
         const expanded = i === data.messages.length - 1 || m.readAt == null;
@@ -187,15 +203,16 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
       // dashboard card so its installed-app badge loses those messages now,
       // rather than waiting for another push or a full-page reload.
       if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
-    })
-    .catch((err) => {
+    } catch (err) {
+      if (destroyed) return;
       console.error("thread view failed to load:", err);
       list.textContent = "";
-      const error = document.createElement("p");
-      error.className = "ml-note ml-note-bad";
-      error.textContent = "Couldn't load this thread.";
-      list.append(error);
-    });
+      error.textContent = "Couldn't load this conversation.";
+      retry.hidden = false;
+    }
+  }
+  retry.addEventListener("click", load);
+  load();
 
   reply.addEventListener("click", () => { if (thread) onReply(thread, replyTo); });
 
@@ -212,6 +229,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
       onBack();
     } catch (err) {
       console.error("archive failed:", err);
+      error.textContent = "Couldn't archive this conversation. Try again.";
     }
   });
 
@@ -227,6 +245,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
         onBack();
       } catch (err) {
         console.error("restore failed:", err);
+        error.textContent = "Couldn't restore this conversation. Try again.";
       }
       return;
     }
@@ -242,10 +261,11 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
       onDeleted();
     } catch (err) {
       console.error("delete failed:", err);
+      error.textContent = "Couldn't move this conversation to Trash. Try again.";
     } finally {
       del.disabled = false;
     }
   });
 
-  return () => {};
+  return () => { destroyed = true; };
 }
