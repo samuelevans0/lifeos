@@ -1,5 +1,23 @@
 # Build log
 
+## Mail cold-open speed and dark reader, 2026-09-25
+
+- Mail opens All inboxes immediately and paints the last saved list previews
+  before account discovery or Gmail responds. Only bounded sender, subject,
+  snippet, date, count, and routing fields are stored on this device; bodies,
+  credentials, and pagination cursors are not. The saved view expires after
+  seven days and is cleared on account connection/disconnection and session
+  revocation. Fresh provider results replace it in the background; a partial
+  provider failure keeps the previous rows visible with a retry warning.
+- Opened native and connected messages use SamuelOS's dark reader throughout.
+  The opaque, sandboxed HTML frame normalizes authored white surfaces and dark
+  text while keeping its layout, links, and image isolation. Original image
+  pixels are not recolored.
+- Removed a redundant folders request on the Mail tile pointer-down. Full
+  suite: 1048/1048 tests across 88 files; build and synthetic desktop/375px
+  dark-reader browser check passed. Real Gmail cold-open timing and the user's
+  own messages still need checking in his normal browser.
+
 ## Mail reading, Gmail refresh/alerts, and timed reminders, 2026-09-25
 
 - HTML and plain-text messages now flow on one light conversation surface, with

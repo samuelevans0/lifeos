@@ -1,8 +1,5 @@
 import { renderMessage } from "./mail-thread.js";
-
-// Fast reopen within this app session; bodies and credentials are never cached.
-// Every view revalidates from the provider in the background.
-const inboxCache = new Map();
+import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const response = await fetchImpl(path, init);
@@ -220,7 +217,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
   }
 
   function showCached() {
-    const cached = inboxCache.get(`${account.id}:${folder}`);
+    const cached = getCachedInbox(`${account.id}:${folder}`);
     if (!cached) return false;
     shell.clear();
     for (const thread of cached) shell.add(thread, onOpenThread);
@@ -250,7 +247,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
         ...thread, native, accountId: native ? null : account.id, accountEmail: null,
       }));
       for (const thread of rows) shell.add(thread, onOpenThread);
-      if (reset) inboxCache.set(`${account.id}:${folder}`, rows);
+      if (reset && !result.partial) saveCachedInbox(`${account.id}:${folder}`, rows);
       cursor = result.nextCursor || result.next_cursor || null;
       more.hidden = !cursor;
       status.textContent = result.partial
@@ -285,7 +282,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   const { status, retry } = shell;
   let destroyed = false;
   let requestId = 0;
-  const cached = inboxCache.get("all");
+  const cached = getCachedInbox("all");
   if (cached) {
     for (const thread of cached) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
     status.textContent = "";
@@ -316,9 +313,11 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
       threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
       const failed = sources.filter((source) => source.status === "rejected").length + (accountsResult.failed ? 1 : 0);
       const partial = sources.some((source) => source.status === "fulfilled" && source.value.partial);
-      shell.clear();
-      for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
-      if (!failed && !partial) inboxCache.set("all", threads);
+      if (!cached || (!failed && !partial)) {
+        shell.clear();
+        for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+      }
+      if (!failed && !partial) saveCachedInbox("all", threads);
       status.textContent = failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded. Other mail is shown below.`
         : partial ? "Some conversations couldn't load. Try again to refresh."

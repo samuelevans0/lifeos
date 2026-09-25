@@ -49,6 +49,7 @@ import { createBodyweightModel, createGymModel, GymValidationError } from "../co
 import { createNotesModel } from "../core/notes-model.js";
 import { importNoteSources, NotesImportError, readNoteSources } from "../core/notes-import.js";
 import { buildBackupSection } from "./backup.js";
+import { clearCachedInboxes } from "./mail-cache.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
 import { isValidTime } from "../../shared/time.js";
@@ -977,6 +978,7 @@ function buildSessionsSection(fetchImpl) {
     signOutButton.disabled = true;
     try {
       await revokeAllSessions(fetchImpl);
+      clearCachedInboxes();
       // This device's own cookie was just revoked along with every other
       // one (handleRevokeAll clears it in the response) -- reloading is
       // simpler and more honest than trying to fake a logged-out UI state
@@ -1430,6 +1432,7 @@ function buildMailSection(fetchImpl) {
         try {
           const response = await fetchImpl(`/api/mail/accounts/${account.id}`, { method: "DELETE" });
           if (!response.ok) throw new Error("Could not disconnect this account.");
+          clearCachedInboxes();
           await refreshAccounts();
         } catch (err) { accountStatus.textContent = err.message; remove.disabled = false; }
       });
@@ -1450,6 +1453,7 @@ function buildMailSection(fetchImpl) {
           const response = await fetchImpl(`/api/mail/accounts/connect/${provider}`, { method: "POST" });
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || "Could not start sign-in.");
+          clearCachedInboxes();
           window.location.assign(body.url);
         } catch (err) { accountStatus.textContent = err.message; button.disabled = false; }
       });

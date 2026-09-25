@@ -22,7 +22,6 @@ import { mountWishlist } from "./ui/wishlist.js";
 import { mountTempmail } from "./ui/tempmail-menu.js";
 import { prefetchAddresses } from "./ui/tempmail-address-landing.js";
 import { mountMail } from "./ui/mail.js";
-import { prefetchMail } from "./ui/mail-folders.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
 const NAME = "Samuel";
@@ -694,7 +693,6 @@ function syncOverlaysWithHash() {
 // already fast, while its address list is a server round trip.
 function onIntent(id) {
   if (id === "tempmail") void prefetchAddresses(fetch);
-  if (id === "mail") void prefetchMail(fetch);
 }
 
 function onNavigate(id) {

@@ -27,7 +27,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   searchForm.append(searchInput);
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (searchInput.value.trim()) { hasSelection = true; onSearch(searchInput.value.trim()); }
+    if (searchInput.value.trim()) onSearch(searchInput.value.trim());
   });
 
   const list = document.createElement("div");
@@ -54,9 +54,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   let folders = [];
   let activeId = null;
-  let activeAccountId = null;
+  let activeAccountId = "all";
   let accounts = [];
-  let hasSelection = false;
 
   function paintAccounts() {
     accountsList.textContent = "";
@@ -69,7 +68,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     all.className = activeAccountId === "all" ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
     all.textContent = "All inboxes";
     all.addEventListener("click", () => {
-      hasSelection = true;
       activeAccountId = "all";
       activeId = null;
       onSelectAccount("all");
@@ -91,7 +89,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(provider, email);
       if (account.status === "reauthorize") row.title = "Sign in again from Settings";
       row.addEventListener("click", () => {
-        hasSelection = true;
         activeAccountId = account.id;
         activeId = null;
         onSelectAccount(account);
@@ -117,7 +114,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(badge);
     }
     row.addEventListener("click", () => {
-      hasSelection = true;
       activeId = folder.id;
       activeAccountId = null;
       onSelect(folder.id);
@@ -136,6 +132,10 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     for (const folder of folders.filter((item) => item.id !== "inbox" && item.id !== "sent")) list.append(renderRow(folder));
   }
 
+  // Show saved mail before account discovery makes a network round trip.
+  paintAccounts();
+  onSelectAccount("all");
+
   async function refresh() {
     const { folders: rows } = await fetchJson(fetchImpl, "/api/mail/folders");
     folders = rows;
@@ -151,11 +151,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail },
       ...(connected.status === "fulfilled" ? connected.value.accounts || [] : [])];
     paintAccounts();
-    if (!hasSelection) {
-      activeAccountId = "all";
-      onSelectAccount("all");
-      paintAccounts();
-    }
   }).catch((err) => console.error("mail accounts failed to load:", err));
 
   addForm.addEventListener("submit", async (event) => {

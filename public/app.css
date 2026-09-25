@@ -4217,9 +4217,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-thread-subject-head {
   margin: 0;
   padding: 1rem clamp(1rem, 2vw, 1.75rem);
-  background: #fff;
-  border-bottom: 1px solid #e4e7eb;
-  color: #202124;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
   font-family: var(--sans);
   font-size: 1.3rem;
   font-weight: 700;
@@ -4233,13 +4233,13 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0;
-  background: #fff;
+  background: var(--bg);
 }
 
 .ml-message {
   margin: 0;
-  border-bottom: 1px solid #e4e7eb;
-  background: #fff;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
 .ml-message:last-child { border-bottom: none; }
 
@@ -4253,15 +4253,15 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   font: inherit;
   text-align: left;
   padding: 0.8rem clamp(1rem, 2vw, 1.75rem);
-  color: #202124;
+  color: var(--ink);
   cursor: pointer;
 }
-.ml-message-head:hover { background: #f5f7f9; }
+.ml-message-head:hover { background: var(--panel); }
 .ml-message-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ml-message-open {
-  background: #fff;
+  background: var(--bg);
 }
-.ml-message-open .ml-message-head { border-bottom: 1px solid #edf0f2; }
+.ml-message-open .ml-message-head { border-bottom: 1px solid var(--line); }
 
 .ml-message-from {
   min-width: 0;
@@ -4272,14 +4272,14 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ml-message-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #e6f1ed; color: #176b52; font: 700 0.95rem var(--sans); }
+.ml-message-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #204139; color: var(--accent); font: 700 0.95rem var(--sans); }
 .ml-message-identity { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
-.ml-message-address { overflow: hidden; color: #66717a; font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.ml-message-address { overflow: hidden; color: #a3aca2; font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
 
 .ml-message-time {
   margin-left: auto;
   flex: none;
-  color: #66717a;
+  color: #a3aca2;
   font-family: var(--mono);
   font-size: 0.6875rem;
   letter-spacing: 0.02em;
@@ -4292,7 +4292,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   display: block;
   width: 100%;
   height: 22rem;
-  background: #fff;
+  background: var(--bg);
   border: 0;
 }
 .ml-message-load-images { margin: 0 1.1rem 1rem; }
@@ -4301,8 +4301,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   margin: 0;
   padding: 1rem 1.1rem;
   overflow-wrap: anywhere;
-  background: #fff;
-  color: #202124;
+  background: var(--bg);
+  color: var(--ink);
   font-family: Arial, Helvetica, sans-serif;
   font-size: 0.9375rem;
   line-height: 1.6;
@@ -4312,7 +4312,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-message-attachments:not(:empty) {
   margin: 0 1rem 1rem;
   padding-top: 0.8rem;
-  border-top: 1px solid #e4e7eb;
+  border-top: 1px solid var(--line);
 }
 .ml-message-attachment {
   display: flex;
@@ -4320,14 +4320,14 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   align-items: baseline;
   gap: 0.5rem;
   margin-top: 0.3rem;
-  color: #202124;
+  color: var(--ink);
   font-size: 0.85rem;
   text-decoration: none;
 }
 .ml-message-attachment:hover { color: var(--accent); }
 .ml-message-attachment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-message-attachment-detail {
-  color: #66717a;
+  color: #a3aca2;
   font-family: var(--mono);
   font-size: 0.7rem;
 }

@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { mountAllInboxes, mountConnectedInbox, mountConnectedThread, mountNativeInbox } from "../../client/ui/mail-connected.js";
+import { clearCachedInboxes } from "../../client/ui/mail-cache.js";
+import { mountFolderSidebar } from "../../client/ui/mail-folders.js";
 import { mountThreadView } from "../../client/ui/mail-thread.js";
 
 function node() {
@@ -22,7 +24,7 @@ function node() {
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { clearCachedInboxes(); vi.unstubAllGlobals(); });
 
 it("shows a retry after a temporary inbox error and loads conversations on retry", async () => {
   vi.stubGlobal("document", { createElement: node });
@@ -69,6 +71,39 @@ it("shows the previous Gmail inbox immediately while revalidating it", async () 
   finish(Response.json({ threads: [{ id: "new", sender: "Morgan", subject: "Updated", lastMessageAt: 2000 }] }));
   await vi.waitFor(() => expect(secondRoot.children[5].children[0].children[2].children[1].textContent).toBe("Updated"));
   second.destroy();
+});
+
+it("paints a saved unified inbox before account discovery or Gmail responds", () => {
+  vi.stubGlobal("document", { createElement: node });
+  const stored = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
+  });
+  savePreview();
+  const pending = () => new Promise(() => {});
+  const selected = [];
+  const sidebar = mountFolderSidebar(node(), {
+    fetchImpl: pending, onSelectAccount: (account) => selected.push(account),
+    onSelect: () => {}, onSearch: () => {},
+  });
+  expect(selected).toEqual(["all"]);
+  const root = node();
+  const handle = mountAllInboxes(root, {
+    fetchImpl: pending, onOpenNative: () => {}, onOpenConnected: () => {},
+  });
+  expect(root.children[4].childElementCount).toBe(1);
+  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Already here");
+  handle.destroy();
+  sidebar.destroy();
+
+  function savePreview() {
+    stored.set("samuelos-mail-inboxes-v1", JSON.stringify({ all: {
+      savedAt: Date.now(), rows: [{ id: "saved", accountId: "g1", sender: "Alex",
+        subject: "Already here", lastMessageAt: 1000 }],
+    } }));
+  }
 });
 
 it("shows the SamuelOS address in the same selectable inbox UI and archives selected mail", async () => {
@@ -133,6 +168,28 @@ it("keeps the native inbox visible when connected account listing fails", async 
   await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(1));
   expect(root.children[2].textContent).toContain("could not be loaded");
   expect(root.children[3].hidden).toBe(false);
+  handle.destroy();
+});
+
+it("keeps saved conversations visible while a background account refresh fails", async () => {
+  vi.stubGlobal("document", { createElement: node });
+  const store = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: (key) => store.delete(key),
+  });
+  store.set("samuelos-mail-inboxes-v1", JSON.stringify({ all: { savedAt: Date.now(), rows: [
+    { id: "saved", accountId: "g1", sender: "Alex", subject: "Saved conversation", lastMessageAt: 1000 },
+  ] } }));
+  const fetchImpl = async (path) => path === "/api/mail/accounts"
+    ? new Response("{}", { status: 502 })
+    : Response.json(path === "/api/mail/addresses" ? { addresses: [] } : { threads: [] });
+  const root = node();
+  const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
+  await vi.waitFor(() => expect(root.children[2].textContent).toContain("could not be loaded"));
+  expect(root.children[4].childElementCount).toBe(1);
+  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Saved conversation");
   handle.destroy();
 });
 

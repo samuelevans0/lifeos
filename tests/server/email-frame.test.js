@@ -1,18 +1,23 @@
 import { expect, it } from "vitest";
 import { frameEmailHtml, mailBodyResponse } from "../../src/lib/email-frame.js";
 
-it("gives a bare email a light reading baseline while hiding blocked images", () => {
+it("gives a bare email a dark reading baseline while hiding blocked images", () => {
   const html = frameEmailHtml("<p>Hello Samuel</p>");
   expect(html).toContain('data-samuelos-email-base');
-  expect(html).toContain('background: #fff');
-  expect(html).toContain('color: #202124');
+  expect(html).toContain('background: #101312 !important');
+  expect(html).toContain('color: #d6dbd2 !important');
+  expect(html).toContain('body :not(svg):not(svg *)');
   expect(html).toContain('img[data-mail-src]:not([src]) { display: none !important; }');
   expect(html).toContain("<p>Hello Samuel</p>");
 });
 
-it("keeps authored email styles later in the cascade", () => {
-  const html = frameEmailHtml('<html><head><style>body { color: black; }</style></head><body>Hi</body></html>');
-  expect(html.indexOf('data-samuelos-email-base')).toBeLessThan(html.indexOf('body { color: black; }'));
+it("overrides authored light surfaces without stripping the message's layout", async () => {
+  const original = '<html><head><style>.card { background: white !important; color: black !important; }</style></head><body style="background:#fff !important"><table><tr><td class="card" style="color:#000 !important">Hi</td></tr></table></body></html>';
+  const html = await mailBodyResponse(original).text();
+  expect(html).toContain('<table><tr><td class="card"');
+  expect(html).toContain('body :not(svg):not(svg *)');
+  expect(html).toContain('document.body.querySelectorAll("*").forEach(darken)');
+  expect(html).toContain('element.style.setProperty("background", "transparent", "important")');
 });
 
 it("allows only the unique trusted sizing script in a Mail body", async () => {
