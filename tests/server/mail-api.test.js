@@ -10,6 +10,7 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_messages").run();
   await env.DB.prepare("DELETE FROM mail_search").run();
   await env.DB.prepare("DELETE FROM mail_threads").run();
+  await env.DB.prepare("DELETE FROM mail_addresses").run();
   await env.DB.prepare("DELETE FROM mail_folders").run();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('inbox','Inbox',1,0,1)"),
@@ -40,6 +41,15 @@ it("every /api/mail/* route requires a session", async () => {
   }
 });
 
+it("lists the native sending address as a complete email for account navigation", async () => {
+  await env.DB.prepare("INSERT INTO mail_addresses (id, local_part, label, active, created_at) VALUES ('a1','samuel','Samuel',1,1)").run();
+  const response = await authed("/api/mail/addresses");
+  expect(response.status).toBe(200);
+  expect((await response.json()).addresses).toContainEqual(expect.objectContaining({
+    localPart: "samuel", email: "samuel@samuelevans.me",
+  }));
+});
+
 it("creates, renames, and deletes a folder; rejects touching a system one", async () => {
   const created = await authed("/api/mail/folders", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Receipts" }),
@@ -67,6 +77,7 @@ it("gets a thread, marking it read, and serves the message body with a permissiv
   const got = await authed("/api/mail/threads/t1");
   const body = await got.json();
   expect(body.messages[0].hasHtml).toBe(true);
+  expect(body.messages[0].hasBlockedImages).toBe(true);
   expect(body.messages[0].textBody).toBe("t"); // JSON never carries raw htmlBody
   expect(body.messages[0].readAt).toBeNull(); // was unread when the thread opened
   expect(body.thread.unreadCount).toBe(0);

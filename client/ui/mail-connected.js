@@ -10,14 +10,22 @@ async function fetchJson(fetchImpl, path, init) {
 }
 
 function rowForThread(thread, onOpen) {
-  const row = document.createElement("button");
-  row.type = "button";
+  const row = document.createElement("div");
   row.className = thread.unreadCount ? "ml-connected-row ml-connected-row-unread" : "ml-connected-row";
-  const avatar = document.createElement("span");
-  avatar.className = "ml-connected-avatar";
-  avatar.setAttribute("aria-hidden", "true");
-  avatar.textContent = (thread.sender || "?").trim().match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase() || "?";
-  const copy = document.createElement("span");
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "ml-thread-check ml-connected-check";
+  checkbox.setAttribute("aria-label", `Select ${thread.subject || "conversation"}`);
+  const avatar = document.createElement("button");
+  avatar.type = "button";
+  let hash = 0;
+  for (const char of String(thread.sender || "Unknown")) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+  avatar.className = `ml-connected-avatar ml-connected-avatar-tone-${hash % 5}`;
+  avatar.setAttribute("aria-label", `Select ${thread.sender || "unknown sender"}`);
+  const avatarLabel = (thread.sender || "?").trim().match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase() || "?";
+  avatar.textContent = avatarLabel;
+  const copy = document.createElement("button");
+  copy.type = "button";
   copy.className = "ml-connected-copy";
   const top = document.createElement("span");
   top.className = "ml-connected-top";
@@ -41,12 +49,12 @@ function rowForThread(thread, onOpen) {
   detail.textContent = [thread.snippet, thread.accountEmail].filter(Boolean).join(" · ");
   top.append(sender, time);
   copy.append(top, subject, detail);
-  row.append(avatar, copy);
-  row.addEventListener("click", () => onOpen(thread));
-  return row;
+  row.append(checkbox, avatar, copy);
+  copy.addEventListener("click", () => onOpen(thread));
+  return { row, checkbox, avatar, avatarLabel };
 }
 
-function inboxShell(el, titleText) {
+function inboxShell(el, titleText, fetchImpl) {
   el.textContent = "";
   el.className = "ml-list-pane ml-connected-list";
   const heading = document.createElement("h2");
@@ -63,12 +71,123 @@ function inboxShell(el, titleText) {
   retry.hidden = true;
   const list = document.createElement("div");
   list.className = "ml-connected-rows";
-  el.append(heading, status, retry, list);
-  return { status, retry, list };
+  const toolbar = document.createElement("div");
+  toolbar.className = "ml-list-toolbar ml-connected-toolbar";
+  const selectAll = document.createElement("input");
+  selectAll.type = "checkbox";
+  selectAll.className = "ml-thread-check";
+  selectAll.setAttribute("aria-label", "Select all conversations shown");
+  const actions = document.createElement("div");
+  actions.className = "ml-list-bulk-actions";
+  actions.hidden = true;
+  const count = document.createElement("span");
+  count.className = "ml-list-bulk-count";
+  const unread = document.createElement("button");
+  const archive = document.createElement("button");
+  const trash = document.createElement("button");
+  actions.append(count);
+  for (const [button, label] of [[unread, "Mark unread"], [archive, "Archive"], [trash, "Trash"]]) {
+    button.type = "button";
+    button.className = "ml-btn";
+    button.textContent = label;
+    actions.append(button);
+  }
+  toolbar.append(selectAll, actions);
+  el.append(heading, toolbar, status, retry, list);
+
+  const selected = new Set();
+  const visible = new Map();
+  let refresh = () => {};
+  let busy = false;
+  const keyFor = (thread) => `${thread.native ? "native" : thread.accountId}:${thread.id}`;
+  function updateSelection() {
+    trash.textContent = "Trash";
+    count.textContent = `${selected.size} selected`;
+    actions.hidden = !selected.size;
+    toolbar.classList.toggle("ml-list-toolbar-active", selected.size > 0);
+    selectAll.checked = visible.size > 0 && selected.size === visible.size;
+    selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
+    for (const [key, { row, checkbox, avatar, avatarLabel }] of visible) {
+      const checked = selected.has(key);
+      checkbox.checked = checked;
+      row.classList.toggle("ml-connected-row-selected", checked);
+      avatar.setAttribute("aria-pressed", String(checked));
+      avatar.textContent = checked ? "✓" : avatarLabel;
+    }
+  }
+  function add(thread, onOpen) {
+    const key = keyFor(thread);
+    const elements = rowForThread(thread, onOpen);
+    visible.set(key, { ...elements, thread });
+    elements.checkbox.addEventListener("change", () => {
+      if (elements.checkbox.checked) selected.add(key); else selected.delete(key);
+      updateSelection();
+    });
+    elements.avatar.addEventListener("click", () => {
+      if (selected.has(key)) selected.delete(key); else selected.add(key);
+      updateSelection();
+    });
+    list.append(elements.row);
+    updateSelection();
+  }
+  function clear() {
+    list.textContent = "";
+    visible.clear();
+    selected.clear();
+    updateSelection();
+  }
+  selectAll.addEventListener("change", () => {
+    selected.clear();
+    if (selectAll.checked) for (const key of visible.keys()) selected.add(key);
+    updateSelection();
+  });
+  async function act(thread, action) {
+    if (thread.native) {
+      const path = `/api/mail/threads/${encodeURIComponent(thread.id)}`;
+      if (action === "trash") return fetchJson(fetchImpl, path, { method: "DELETE" });
+      return fetchJson(fetchImpl, path, {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify(action === "archive" ? { folderId: "archive" } : { unread: true }),
+      });
+    }
+    return fetchJson(fetchImpl, `/api/mail/accounts/${encodeURIComponent(thread.accountId)}/action`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ threadId: thread.id, action }),
+    });
+  }
+  async function run(action) {
+    if (!selected.size || busy) return;
+    busy = true;
+    unread.disabled = archive.disabled = trash.disabled = true;
+    const chosen = [...selected].map((key) => visible.get(key)?.thread).filter(Boolean);
+    const results = await Promise.allSettled(chosen.map((thread) => act(thread, action)));
+    const failures = results.filter((result) => result.status === "rejected").length;
+    busy = false;
+    unread.disabled = archive.disabled = trash.disabled = false;
+    await refresh();
+    if (failures) {
+      status.classList.add("ml-note-bad");
+      status.textContent = `${failures} conversation${failures === 1 ? "" : "s"} couldn't be updated. Try again.`;
+      retry.hidden = false;
+    }
+  }
+  unread.addEventListener("click", () => run("unread"));
+  archive.addEventListener("click", () => run("archive"));
+  trash.addEventListener("click", () => {
+    if (trash.textContent !== "Confirm trash") {
+      trash.textContent = "Confirm trash";
+      return;
+    }
+    trash.textContent = "Trash";
+    run("trash");
+  });
+  return { status, retry, list, add, clear, setRefresh(fn) { refresh = fn; } };
 }
 
 export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
-  const { status, retry, list } = inboxShell(el, account.email);
+  const native = account.provider === "samuelos";
+  const shell = inboxShell(el, account.email, fetchImpl);
+  const { status, retry, list } = shell;
   const tabs = document.createElement("div");
   tabs.className = "ml-connected-tabs";
   const inboxTab = document.createElement("button");
@@ -98,7 +217,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
 
   async function load(reset = false) {
     const currentRequest = ++requestId;
-    if (reset) { cursor = null; list.textContent = ""; }
+    if (reset) { cursor = null; shell.clear(); }
     more.disabled = true;
     retry.hidden = true;
     status.classList.remove("ml-note-bad");
@@ -106,10 +225,14 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
     try {
       const query = new URLSearchParams({ folder });
       if (cursor) query.set("cursor", cursor);
-      const result = await fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox?${query}`);
+      const result = await fetchJson(fetchImpl, native
+        ? `/api/mail/threads?folder_id=${folder}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
+        : `/api/mail/accounts/${account.id}/inbox?${query}`);
       if (destroyed || currentRequest !== requestId) return;
-      for (const thread of result.threads) list.append(rowForThread({ ...thread, accountEmail: null }, onOpenThread));
-      cursor = result.nextCursor;
+      for (const thread of result.threads) shell.add({
+        ...thread, native, accountId: native ? null : account.id, accountEmail: null,
+      }, onOpenThread);
+      cursor = result.nextCursor || result.next_cursor || null;
       more.hidden = !cursor;
       status.textContent = result.partial
         ? "Some conversations couldn't load. Try again to refresh this folder."
@@ -127,13 +250,19 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
   sentTab.addEventListener("click", () => { folder = "sent"; paintTabs(); load(true); });
   more.addEventListener("click", () => load());
   retry.addEventListener("click", () => load(true));
+  shell.setRefresh(() => load(true));
   paintTabs();
   load(true);
   return { refresh: () => load(true), destroy: () => { destroyed = true; requestId++; } };
 }
 
+export function mountNativeInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
+  return mountConnectedInbox(el, { fetchImpl, account: { ...account, provider: "samuelos" }, onOpenThread });
+}
+
 export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenConnected }) {
-  const { status, retry, list } = inboxShell(el, "All inboxes");
+  const shell = inboxShell(el, "All inboxes", fetchImpl);
+  const { status, retry } = shell;
   let destroyed = false;
   let requestId = 0;
   async function refresh() {
@@ -142,7 +271,11 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
     status.classList.remove("ml-note-bad");
     retry.hidden = true;
     try {
-      const accountsResult = await fetchJson(fetchImpl, "/api/mail/accounts");
+      const accountsResult = await fetchJson(fetchImpl, "/api/mail/accounts")
+        .catch(() => ({ accounts: [], failed: true }));
+      const addressesResult = await fetchJson(fetchImpl, "/api/mail/addresses").catch(() => ({ addresses: [] }));
+      const nativeEmail = addressesResult.addresses?.length === 1
+        ? addressesResult.addresses[0].email || "SamuelOS mail" : "SamuelOS mail";
       const sources = await Promise.allSettled([
         fetchJson(fetchImpl, "/api/mail/threads?folder_id=inbox"),
         ...accountsResult.accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox`)),
@@ -150,15 +283,15 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
       if (destroyed || currentRequest !== requestId) return;
       const threads = [];
       if (sources[0].status === "fulfilled") {
-        for (const thread of sources[0].value.threads) threads.push({ ...thread, native: true, accountEmail: "SamuelOS" });
+        for (const thread of sources[0].value.threads) threads.push({ ...thread, native: true, accountEmail: nativeEmail });
       }
       for (let i = 0; i < accountsResult.accounts.length; i++) {
         if (sources[i + 1].status === "fulfilled") threads.push(...sources[i + 1].value.threads);
       }
       threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-      list.textContent = "";
-      for (const thread of threads) list.append(rowForThread(thread, thread.native ? onOpenNative : onOpenConnected));
-      const failed = sources.filter((source) => source.status === "rejected").length;
+      shell.clear();
+      for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+      const failed = sources.filter((source) => source.status === "rejected").length + (accountsResult.failed ? 1 : 0);
       const partial = sources.some((source) => source.status === "fulfilled" && source.value.partial);
       status.textContent = failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded. Other mail is shown below.`
@@ -174,6 +307,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
     }
   }
   retry.addEventListener("click", refresh);
+  shell.setRefresh(refresh);
   refresh();
   return { refresh, destroy: () => { destroyed = true; requestId++; } };
 }

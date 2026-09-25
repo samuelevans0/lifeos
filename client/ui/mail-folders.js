@@ -27,7 +27,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   searchForm.append(searchInput);
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (searchInput.value.trim()) onSearch(searchInput.value.trim());
+    if (searchInput.value.trim()) { hasSelection = true; onSearch(searchInput.value.trim()); }
   });
 
   const list = document.createElement("div");
@@ -56,10 +56,10 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   let activeId = null;
   let activeAccountId = null;
   let accounts = [];
+  let hasSelection = false;
 
   function paintAccounts() {
     accountsList.textContent = "";
-    if (!accounts.length) return;
     const heading = document.createElement("p");
     heading.className = "ml-sidebar-label";
     heading.textContent = "Accounts";
@@ -69,6 +69,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     all.className = activeAccountId === "all" ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
     all.textContent = "All inboxes";
     all.addEventListener("click", () => {
+      hasSelection = true;
       activeAccountId = "all";
       activeId = null;
       onSelectAccount("all");
@@ -83,13 +84,14 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.classList.add("ml-account-row");
       const provider = document.createElement("span");
       provider.className = "ml-account-provider";
-      provider.textContent = account.provider === "gmail" ? "Gmail" : "Outlook";
+      provider.textContent = account.provider === "samuelos" ? "SamuelOS" : account.provider === "gmail" ? "Gmail" : "Outlook";
       const email = document.createElement("span");
       email.className = "ml-account-email";
       email.textContent = account.email;
       row.append(provider, email);
       if (account.status === "reauthorize") row.title = "Sign in again from Settings";
       row.addEventListener("click", () => {
+        hasSelection = true;
         activeAccountId = account.id;
         activeId = null;
         onSelectAccount(account);
@@ -115,6 +117,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(badge);
     }
     row.addEventListener("click", () => {
+      hasSelection = true;
       activeId = folder.id;
       activeAccountId = null;
       onSelect(folder.id);
@@ -130,20 +133,30 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     heading.className = "ml-sidebar-label";
     heading.textContent = "Folders";
     list.append(heading);
-    for (const folder of folders) list.append(renderRow(folder));
+    for (const folder of folders.filter((item) => item.id !== "inbox" && item.id !== "sent")) list.append(renderRow(folder));
   }
 
   async function refresh() {
     const { folders: rows } = await fetchJson(fetchImpl, "/api/mail/folders");
     folders = rows;
-    if (!activeId && !activeAccountId && folders.length) activeId = folders[0].id;
     paint();
-    if (activeId && !activeAccountId) onSelect(activeId);
   }
 
-  fetchJson(fetchImpl, "/api/mail/accounts")
-    .then((result) => { accounts = result.accounts || []; paintAccounts(); })
-    .catch((err) => console.error("connected mail accounts failed to load:", err));
+  Promise.allSettled([
+    fetchJson(fetchImpl, "/api/mail/addresses"),
+    fetchJson(fetchImpl, "/api/mail/accounts"),
+  ]).then(([native, connected]) => {
+    const addresses = native.status === "fulfilled" ? native.value.addresses || [] : [];
+    const nativeEmail = addresses.length === 1 ? addresses[0].email || "SamuelOS mail" : "SamuelOS mail";
+    accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail },
+      ...(connected.status === "fulfilled" ? connected.value.accounts || [] : [])];
+    paintAccounts();
+    if (!hasSelection) {
+      activeAccountId = "all";
+      onSelectAccount("all");
+      paintAccounts();
+    }
+  }).catch((err) => console.error("mail accounts failed to load:", err));
 
   addForm.addEventListener("submit", async (event) => {
     event.preventDefault();

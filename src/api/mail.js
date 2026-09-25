@@ -15,7 +15,12 @@ export async function handleListFolders(request, env) {
 }
 
 export async function handleListMailAddresses(request, env) {
-  return json({ addresses: await listAddresses(env.DB) });
+  const domain = env.PERSONAL_MAIL_DOMAIN || "";
+  const addresses = (await listAddresses(env.DB)).map((address) => ({
+    ...address,
+    email: domain ? `${address.localPart}@${domain}` : address.localPart,
+  }));
+  return json({ addresses });
 }
 
 export async function handleCreateFolder(request, env) {

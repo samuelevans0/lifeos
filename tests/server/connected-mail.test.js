@@ -21,6 +21,12 @@ it("normalizes and sanitizes Gmail and Outlook message bodies", async () => {
   expect(g.htmlBody).not.toContain("onclick");
   expect(g.read).toBe(false);
 
+  const encoded = await normalizeGmailMessage({
+    id: "m-entities", payload: { headers: [], mimeType: "text/plain" },
+    snippet: "Don&#39;t miss &amp; save &#x2014; today",
+  });
+  expect(encoded.snippet).toBe("Don't miss & save — today");
+
   const o = await normalizeOutlookMessage({
     id: "m2", conversationId: "c2", subject: "News", isRead: true,
     from: { emailAddress: { name: "Friend", address: "friend@test.com" } },

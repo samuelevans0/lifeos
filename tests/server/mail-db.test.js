@@ -181,6 +181,7 @@ it("lists threads newest-first with a stable cursor, marks a thread read, and mo
   expect(page.nextCursor).toBeNull();
   // The list shows who the OTHER party is -- the sender, for a received thread.
   expect(page.threads[0].sender).toBe("a@b.test");
+  expect(page.threads[0].snippet).toBe("t");
 
   await markThreadRead(env.DB, t2.threadId, 999);
   let { thread } = await getThread(env.DB, t2.threadId);

@@ -28,13 +28,24 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
   head.type = "button";
   head.className = "ml-message-head";
   head.setAttribute("aria-expanded", String(expanded));
+  const avatar = document.createElement("span");
+  avatar.className = "ml-message-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = (m.direction === "out" ? "Y" : m.fromName || m.fromAddr || "?")
+    .trim().match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase() || "?";
+  const identity = document.createElement("span");
+  identity.className = "ml-message-identity";
   const from = document.createElement("span");
   from.className = "ml-message-from";
   from.textContent = m.direction === "out" ? "You" : (m.fromName || m.fromAddr || "Unknown sender");
+  const address = document.createElement("span");
+  address.className = "ml-message-address";
+  address.textContent = m.direction === "out" ? (m.to || m.toAddrs || "") : (m.fromAddr || "");
+  identity.append(from, address);
   const time = document.createElement("span");
   time.className = "ml-message-time";
   time.textContent = new Date(m.createdAt * 1000).toLocaleString();
-  head.append(from, time);
+  head.append(avatar, identity, time);
   wrap.append(head);
 
   const content = document.createElement("div");
@@ -67,7 +78,7 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
         iframe.src = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
         loadImages.remove();
       });
-      bodyWrap.append(loadImages);
+      if (m.hasBlockedImages) bodyWrap.append(loadImages);
     } else {
       const pre = document.createElement("pre");
       pre.className = "ml-message-plain";

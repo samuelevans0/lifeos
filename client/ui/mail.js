@@ -8,7 +8,7 @@ import { mountThreadList } from "./mail-threads.js";
 import { mountThreadView } from "./mail-thread.js";
 import { mountCompose } from "./mail-compose.js";
 import { mountSearch } from "./mail-search.js";
-import { mountAllInboxes, mountConnectedInbox, mountConnectedThread } from "./mail-connected.js";
+import { mountAllInboxes, mountConnectedInbox, mountConnectedThread, mountNativeInbox } from "./mail-connected.js";
 
 export function mountMail(el, { fetchImpl = fetch } = {}) {
   el.textContent = "";
@@ -167,7 +167,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     composeEl.textContent = "";
     composeUnmount = mountCompose(composeEl, {
       fetchImpl,
-      prefill: { ...(activeAccount && activeAccount !== "all" ? { connectedAccountId: activeAccount.id } : {}), ...prefill },
+      prefill: { ...(activeAccount && activeAccount !== "all" && activeAccount.provider !== "samuelos"
+        ? { connectedAccountId: activeAccount.id } : {}), ...prefill },
       onSent: closeCompose, onCancel: closeCompose,
     });
   }
@@ -202,7 +203,9 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
       ? mountAllInboxes(listEl, {
         fetchImpl, onOpenNative: (thread) => openThread(thread.id), onOpenConnected: openConnectedThread,
       })
-      : mountConnectedInbox(listEl, { fetchImpl, account, onOpenThread: openConnectedThread });
+      : account.provider === "samuelos"
+        ? mountNativeInbox(listEl, { fetchImpl, account, onOpenThread: (thread) => openThread(thread.id) })
+        : mountConnectedInbox(listEl, { fetchImpl, account, onOpenThread: openConnectedThread });
     setMobileScreen("list");
   }
 

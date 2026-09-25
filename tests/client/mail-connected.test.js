@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mountConnectedInbox, mountConnectedThread } from "../../client/ui/mail-connected.js";
+import { mountAllInboxes, mountConnectedInbox, mountConnectedThread, mountNativeInbox } from "../../client/ui/mail-connected.js";
 import { mountThreadView } from "../../client/ui/mail-thread.js";
 
 function node() {
@@ -17,7 +17,8 @@ function node() {
     setAttribute() {},
     addEventListener(type, listener) { listeners.set(type, listener); },
     click() { listeners.get("click")?.(); },
-    classList: { add(name) { classes.add(name); }, remove(name) { classes.delete(name); } },
+    change() { listeners.get("change")?.(); },
+    classList: { add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, toggle(name, force) { if (force) classes.add(name); else classes.delete(name); } },
   };
 }
 
@@ -36,14 +37,79 @@ it("shows a retry after a temporary inbox error and loads conversations on retry
   const handle = mountConnectedInbox(root, {
     fetchImpl, account: { id: "g1", email: "demo@example.test" }, onOpenThread: () => {},
   });
-  await vi.waitFor(() => expect(root.children[2].textContent).toContain("temporarily unavailable"));
-  const retry = root.children[3];
+  await vi.waitFor(() => expect(root.children[3].textContent).toContain("temporarily unavailable"));
+  const retry = root.children[4];
   expect(retry.hidden).toBe(false);
   retry.click();
-  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(1));
+  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
   expect(retry.hidden).toBe(true);
-  expect(root.children[4].children[0].children[1].children[1].textContent).toBe("Plans");
+  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Plans");
   expect(fetchImpl).toHaveBeenCalledTimes(2);
+  handle.destroy();
+});
+
+it("shows the SamuelOS address in the same selectable inbox UI and archives selected mail", async () => {
+  vi.stubGlobal("document", { createElement: node });
+  const calls = [];
+  const fetchImpl = vi.fn(async (path, init) => {
+    calls.push([path, init]);
+    if (init?.method === "PATCH") return Response.json({ ok: true });
+    return Response.json({ threads: [{ id: "n1", sender: "Ava", subject: "Hello", lastMessageAt: 1000 }], next_cursor: null });
+  });
+  const root = node();
+  const handle = mountNativeInbox(root, {
+    fetchImpl, account: { id: "samuelos", email: "samuel@samuelevans.me" }, onOpenThread: () => {},
+  });
+  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
+  expect(root.children[0].textContent).toBe("samuel@samuelevans.me");
+  const [checkbox, avatar] = root.children[5].children[0].children;
+  expect(avatar.textContent).toBe("A");
+  checkbox.checked = true;
+  checkbox.change();
+  expect(root.children[1].children[1].hidden).toBe(false);
+  root.children[1].children[1].children[2].click();
+  await vi.waitFor(() => expect(calls.some(([path, init]) => path === "/api/mail/threads/n1"
+    && JSON.parse(init.body).folderId === "archive")).toBe(true));
+  handle.destroy();
+});
+
+it("combines native and Gmail conversations with the same avatar and checkbox rows", async () => {
+  vi.stubGlobal("document", { createElement: node });
+  const actions = [];
+  const fetchImpl = vi.fn(async (path, init) => {
+    if (init?.method) { actions.push([path, init]); return Response.json({ ok: true }); }
+    if (path === "/api/mail/accounts") return Response.json({ accounts: [{ id: "g1", email: "g@example.test" }] });
+    if (path === "/api/mail/addresses") return Response.json({ addresses: [{ email: "samuel@samuelevans.me" }] });
+    if (path === "/api/mail/threads?folder_id=inbox") return Response.json({ threads: [{ id: "n1", sender: "Native", lastMessageAt: 1000 }] });
+    return Response.json({ threads: [{ id: "g1t", accountId: "g1", sender: "Gmail", lastMessageAt: 2000 }] });
+  });
+  const root = node();
+  const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
+  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(2));
+  expect(root.children[4].children[0].children).toHaveLength(3);
+  expect(root.children[4].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
+  root.children[1].children[0].checked = true;
+  root.children[1].children[0].change();
+  root.children[1].children[1].children[2].click();
+  await vi.waitFor(() => expect(actions).toHaveLength(2));
+  expect(actions.map(([path]) => path).sort()).toEqual([
+    "/api/mail/accounts/g1/action", "/api/mail/threads/n1",
+  ]);
+  handle.destroy();
+});
+
+it("keeps the native inbox visible when connected account listing fails", async () => {
+  vi.stubGlobal("document", { createElement: node });
+  const fetchImpl = vi.fn(async (path) => {
+    if (path === "/api/mail/accounts") return new Response("{}", { status: 502 });
+    if (path === "/api/mail/addresses") return Response.json({ addresses: [{ email: "samuel@samuelevans.me" }] });
+    return Response.json({ threads: [{ id: "n1", sender: "Native", lastMessageAt: 1000 }] });
+  });
+  const root = node();
+  const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
+  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(1));
+  expect(root.children[2].textContent).toContain("could not be loaded");
+  expect(root.children[3].hidden).toBe(false);
   handle.destroy();
 });
 

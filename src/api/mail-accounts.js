@@ -138,7 +138,9 @@ export async function handleConnectedThread(request, env, url, accountId) {
     await changeProviderThread(account, token, id, "read").catch(() => {});
   }
   // Email HTML is only served through the scoped body endpoint, never JSON.
-  const safeMessages = messages.map(({ htmlBody, ...message }) => ({ ...message, hasHtml: !!htmlBody }));
+  const safeMessages = messages.map(({ htmlBody, ...message }) => ({
+    ...message, hasHtml: !!htmlBody, hasBlockedImages: !!htmlBody?.includes("data-mail-src"),
+  }));
   return json({ thread: summarizeThread(account, id, messages), messages: safeMessages });
 }
 

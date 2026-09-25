@@ -1,6 +1,7 @@
 import { fromBase64Url, toBase64Url } from "./mail-oauth.js";
 import { sanitizeHtml } from "./sanitize.js";
 import { HttpError } from "./http.js";
+import { decodeMailText } from "./mail-text.js";
 
 const dec = new TextDecoder();
 const BACKFILL_DAYS = 30;
@@ -53,7 +54,7 @@ export async function normalizeGmailMessage(message) {
     id: message.id, threadId: message.threadId, subject: gmailHeader(message, "Subject") || "(no subject)",
     fromName: from.name, fromAddr: from.address, to: gmailHeader(message, "To"),
     cc: gmailHeader(message, "Cc"), messageId: gmailHeader(message, "Message-ID"),
-    textBody: text, htmlBody: html, snippet: message.snippet || text.slice(0, 140),
+    textBody: text, htmlBody: html, snippet: decodeMailText(message.snippet || text.slice(0, 140)),
     read: !(message.labelIds || []).includes("UNREAD"),
     direction: (message.labelIds || []).includes("SENT") ? "out" : "in",
     createdAt: Math.floor(Number(message.internalDate || Date.now()) / 1000),
@@ -73,7 +74,7 @@ export async function normalizeOutlookMessage(message, accountEmail = "") {
     messageId: message.internetMessageId || "",
     textBody: isHtml ? (message.bodyPreview || "") : content,
     htmlBody: isHtml ? await sanitizeHtml(content) : "",
-    snippet: message.bodyPreview || (isHtml ? "" : content.slice(0, 140)),
+    snippet: decodeMailText(message.bodyPreview || (isHtml ? "" : content.slice(0, 140))),
     read: !!message.isRead,
     direction: accountEmail && from.address?.toLowerCase() === accountEmail.toLowerCase() ? "out" : "in",
     createdAt: Math.floor(new Date(message.receivedDateTime || message.sentDateTime || Date.now()).getTime() / 1000),

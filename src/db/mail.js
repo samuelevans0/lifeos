@@ -172,7 +172,8 @@ function threadSender(row) {
 
 const THREAD_LIST_SELECT = `
   SELECT t.*, m.direction AS last_direction, m.from_addr AS last_from_addr,
-         m.from_name AS last_from_name, m.to_addrs AS last_to_addrs
+         m.from_name AS last_from_name, m.to_addrs AS last_to_addrs,
+         m.snippet AS last_snippet
   FROM mail_threads t
   LEFT JOIN mail_messages m ON m.id = (
     SELECT id FROM mail_messages WHERE thread_id = t.id ORDER BY created_at DESC LIMIT 1
@@ -182,6 +183,7 @@ function mapThreadRow(t) {
   return {
     id: t.id, subject: t.subject, folderId: t.folder_id, lastMessageAt: t.last_message_at,
     messageCount: t.message_count, unreadCount: t.unread_count, sender: threadSender(t),
+    snippet: t.last_snippet || "",
   };
 }
 
@@ -220,7 +222,8 @@ export async function getThread(db, id) {
     messages.push({
       id: m.id, direction: m.direction, fromAddr: m.from_addr, fromName: m.from_name,
       toAddrs: m.to_addrs, ccAddrs: m.cc_addrs, subject: m.subject, textBody: m.text_body,
-      hasHtml: !!m.html_body, hasAttachments: !!m.has_attachments,
+      hasHtml: !!m.html_body, hasBlockedImages: !!m.html_body?.includes("data-mail-src"),
+      hasAttachments: !!m.has_attachments,
       status: m.status, error: m.error, readAt: m.read_at, createdAt: m.created_at, sentAt: m.sent_at,
       scheduledAt: m.scheduled_at,
       messageIdHdr: m.message_id_hdr, referencesHdr: m.references_hdr,

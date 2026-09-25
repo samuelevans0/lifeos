@@ -3783,13 +3783,13 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   z-index: 40;
   display: grid;
   place-items: center;
-  padding: 1.25rem;
+  padding: 0.75rem;
   background: var(--scrim);
 }
 
 .ml-panel {
-  width: min(64rem, 94vw);
-  height: min(46rem, 88dvh);
+  width: min(100rem, calc(100vw - 1.5rem));
+  height: calc(100dvh - 1.5rem);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
@@ -3825,7 +3825,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 
 .ml-body {
   display: grid;
-  grid-template-columns: 13.5rem minmax(0, 1fr);
+  grid-template-columns: 16rem minmax(0, 1fr);
   min-height: 0;
   font-size: 0.875rem;
   line-height: 1.5;
@@ -3915,6 +3915,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-folder-row.ml-account-row { grid-template-columns: minmax(0, 1fr); gap: 0.05rem; }
 .ml-account-provider { color: var(--ink); font-size: 0.82rem; }
 .ml-account-email { overflow: hidden; color: var(--dim); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.ml-account-row { min-width: 0; }
 .ml-account-row.ml-folder-row-active .ml-account-email { color: var(--ink); }
 .ml-connected-list { display: flex; flex-direction: column; min-height: 0; }
 .ml-connected-tabs { display: flex; gap: 0.35rem; padding: 0.45rem 1rem; border-bottom: 1px solid var(--line); }
@@ -3925,15 +3926,22 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-retry { align-self: flex-start; margin: 0 1.1rem 0.65rem; }
 .ml-connected-rows { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 .ml-connected-row {
-  display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; gap: 0.8rem;
-  width: 100%; min-height: 4.6rem; padding: 0.7rem 1rem; border: 0; border-bottom: 1px solid var(--line);
-  background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer;
+  display: grid; grid-template-columns: 1.25rem 2.5rem minmax(0, 1fr); align-items: center; gap: 0.8rem;
+  width: 100%; min-height: 4.6rem; padding: 0.55rem 1rem; border-bottom: 1px solid var(--line);
+  background: transparent; color: var(--ink); text-align: left; font: inherit;
 }
 .ml-connected-row:hover { background: var(--panel); }
-.ml-connected-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ml-connected-avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--panel); color: var(--ink); font: 600 0.95rem var(--sans); }
-.ml-connected-row-unread .ml-connected-avatar { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); color: var(--accent); }
-.ml-connected-copy { display: grid; gap: 0.05rem; min-width: 0; }
+.ml-connected-row-selected { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
+.ml-connected-check { margin: 0; }
+.ml-connected-avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; color: #f4f8f5; font: 600 0.95rem var(--sans); cursor: pointer; }
+.ml-connected-avatar-tone-0 { background: #55756f; }
+.ml-connected-avatar-tone-1 { background: #697358; }
+.ml-connected-avatar-tone-2 { background: #6b6680; }
+.ml-connected-avatar-tone-3 { background: #7b655d; }
+.ml-connected-avatar-tone-4 { background: #596d7a; }
+.ml-connected-avatar:hover, .ml-connected-avatar[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.ml-connected-avatar:focus-visible, .ml-connected-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ml-connected-copy { display: grid; gap: 0.05rem; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .ml-connected-top { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
 .ml-connected-sender, .ml-connected-subject, .ml-connected-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-connected-sender { min-width: 0; flex: 1; font-weight: 500; }
@@ -3943,6 +3951,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-detail:empty { display: none; }
 .ml-connected-row-unread .ml-connected-sender, .ml-connected-row-unread .ml-connected-subject { font-weight: 700; }
 .ml-connected-more { margin: 0.75rem auto; }
+.ml-connected-toolbar { min-height: 3.1rem; }
+.ml-connected-toolbar .ml-list-bulk-actions[hidden] { display: none; }
 
 .ml-search-form { display: grid; }
 
@@ -4233,8 +4243,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 
 .ml-message-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 1rem;
   width: 100%;
   border: 0;
@@ -4264,8 +4273,12 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ml-message-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: color-mix(in srgb, var(--accent) 20%, var(--bg)); color: var(--accent); font: 700 0.95rem var(--sans); }
+.ml-message-identity { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+.ml-message-address { overflow: hidden; color: var(--dim); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
 
 .ml-message-time {
+  margin-left: auto;
   flex: none;
   color: var(--dim);
   font-family: var(--mono);
@@ -4280,7 +4293,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   display: block;
   width: 100%;
   min-height: 22rem;
-  background: var(--bg);
+  background: #fff;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
 }
@@ -4409,6 +4422,10 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   }
   .ml-title { min-width: 0; overflow: hidden; font-size: 1.25rem; text-overflow: ellipsis; white-space: nowrap; }
   .ml-connected-heading { display: none; }
+  .ml-connected-row { grid-template-columns: 2.75rem minmax(0, 1fr); gap: 0.65rem; padding: 0.7rem 0.8rem; }
+  .ml-connected-check { display: none; }
+  .ml-connected-toolbar { overflow-x: auto; }
+  .ml-connected-toolbar .ml-btn { flex: none; }
   .ml-connected-detail { font-size: 0.85rem; }
   .ml-mobile-nav,
   .ml-mobile-close {
