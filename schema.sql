@@ -272,6 +272,7 @@ CREATE TABLE mail_connected_accounts (
   status             TEXT NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','reauthorize')),
   last_error         TEXT,
   last_synced_at     INTEGER,
+  last_history_id    TEXT,
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL,
   UNIQUE(provider, provider_user_id)

@@ -20,7 +20,7 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}/body`, attachmentUrl = (att) => `/api/mail/attachments/${att.id}/download`) {
+export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}/body`, attachmentUrl = (att) => `/api/mail/attachments/${att.id}/download`, frameSignal) {
   const wrap = document.createElement("div");
   wrap.className = expanded ? "ml-message ml-message-open" : "ml-message";
 
@@ -69,6 +69,14 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
       iframe.sandbox = EMAIL_FRAME_SANDBOX;
       iframe.src = bodyUrl;
       bodyWrap.append(iframe);
+      if (typeof window !== "undefined") {
+        window.addEventListener("message", (event) => {
+          if (event.source !== iframe.contentWindow || event.data?.type !== "samuelos:mail-body-height") return;
+          const height = event.data.height;
+          if (!Number.isFinite(height) || height < 1 || height > 1000000) return;
+          iframe.style.height = `${Math.ceil(height)}px`;
+        }, frameSignal ? { signal: frameSignal } : undefined);
+      }
 
       const loadImages = document.createElement("button");
       loadImages.type = "button";
@@ -180,8 +188,11 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
   let thread = null;
   let replyTo = [];
   let destroyed = false;
+  let frameEvents = new AbortController();
 
   async function load() {
+    frameEvents.abort();
+    frameEvents = new AbortController();
     error.textContent = "";
     retry.hidden = true;
     reply.disabled = true;
@@ -199,7 +210,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
       list.textContent = "";
       data.messages.forEach((m, i) => {
         const expanded = i === data.messages.length - 1 || m.readAt == null;
-        list.append(renderMessage(m, expanded));
+        list.append(renderMessage(m, expanded, undefined, undefined, frameEvents.signal));
       });
       // Reply targets whoever the other party is: the sender of their last
       // message to us, or -- if we sent last and they haven't replied yet --
@@ -278,5 +289,5 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
     }
   });
 
-  return () => { destroyed = true; };
+  return () => { destroyed = true; frameEvents.abort(); };
 }

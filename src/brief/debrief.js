@@ -16,7 +16,7 @@
 //
 // The body carries titles from a SUBSCRIBED calendar, which is text he did
 // not write. Hence cleanTitle(), shared with reminders.js.
-import { sectionReminders } from "../../client/core/reminders-model.js";
+import { sectionReminders, remindersDueNow } from "../../client/core/reminders-model.js";
 import { buildAgendaIndex } from "../../client/core/expand.js";
 import { todayCivil } from "../../shared/civil.js";
 import { cleanTitle } from "./text.js";
@@ -93,6 +93,8 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
   ]);
 
   const sections = sectionReminders(reminders, today);
+  const due = remindersDueNow(reminders, today, now.getTime(), timezone);
+  const dueIds = new Set(due.map((reminder) => reminder.id));
 
   // The same function the Calendar app and card use, over a one-day window --
   // so the push agrees with what he sees when he opens it, including repeat
@@ -115,11 +117,11 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
     lines.push(`+${dayRows.length - MAX_EVENTS} more`);
   }
 
-  // Overdue first, because a reminder that has been sitting there is the
-  // thing most worth saying. Then everything due today -- the owner asked for
-  // all of it, not just what he has already missed.
+  // Timed reminders appear when their moment arrives, never earlier in the
+  // morning brief or its notification bubble. Untimed reminders still appear
+  // on their due day.
   const overdue = namedList("Overdue", sections.overdue.map((r) => r.title));
-  const todayLine = namedList("Reminders", sections.today.map((r) => r.title));
+  const todayLine = namedList("Reminders", sections.today.filter((r) => dueIds.has(r.id)).map((r) => r.title));
   if (overdue) lines.push(overdue);
   if (todayLine) lines.push(todayLine);
 
@@ -129,7 +131,7 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
   // The reminder portion of the home-screen icon. sendAndRecord() adds unread
   // Inbox mail before delivering the push, so the notification body and this
   // piece still agree while the final badge reflects both apps.
-  const badge = sections.overdue.length + sections.today.length;
+  const badge = due.length;
 
   return { title: "GM, Samuel", body: lines.join("\n").slice(0, MAX_BODY), badge };
 }

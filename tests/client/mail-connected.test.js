@@ -48,6 +48,29 @@ it("shows a retry after a temporary inbox error and loads conversations on retry
   handle.destroy();
 });
 
+it("shows the previous Gmail inbox immediately while revalidating it", async () => {
+  vi.stubGlobal("document", { createElement: node });
+  const account = { id: "cached-gmail", email: "cached@example.test" };
+  const firstRoot = node();
+  const first = mountConnectedInbox(firstRoot, {
+    fetchImpl: async () => Response.json({ threads: [{ id: "old", sender: "Alex", subject: "Earlier", lastMessageAt: 1000 }] }),
+    account, onOpenThread: () => {},
+  });
+  await vi.waitFor(() => expect(firstRoot.children[5].childElementCount).toBe(1));
+  first.destroy();
+
+  let finish;
+  const secondRoot = node();
+  const second = mountConnectedInbox(secondRoot, {
+    fetchImpl: () => new Promise((resolve) => { finish = resolve; }), account, onOpenThread: () => {},
+  });
+  expect(secondRoot.children[5].childElementCount).toBe(1);
+  expect(secondRoot.children[5].children[0].children[2].children[1].textContent).toBe("Earlier");
+  finish(Response.json({ threads: [{ id: "new", sender: "Morgan", subject: "Updated", lastMessageAt: 2000 }] }));
+  await vi.waitFor(() => expect(secondRoot.children[5].children[0].children[2].children[1].textContent).toBe("Updated"));
+  second.destroy();
+});
+
 it("shows the SamuelOS address in the same selectable inbox UI and archives selected mail", async () => {
   vi.stubGlobal("document", { createElement: node });
   const calls = [];

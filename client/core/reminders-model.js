@@ -172,9 +172,14 @@ export function sectionReminders(reminders, today) {
 //
 // The server (which sends the count with each push) and the client (which sets
 // it while the app is open) both call this one so those two paths cannot drift.
-export function badgeCount(reminders, today) {
+export function remindersDueNow(reminders, today, now, timezone) {
   const sections = sectionReminders(reminders, today);
-  return sections.overdue.length + sections.today.length;
+  return [...sections.overdue, ...sections.today.filter((reminder) =>
+    !reminder.at || zonedToUtc(reminder.due, reminder.at, timezone) <= now)];
+}
+
+export function badgeCount(reminders, today, now = Date.now(), timezone = "UTC") {
+  return remindersDueNow(reminders, today, now, timezone).length;
 }
 
 export function createRemindersModel(store) {

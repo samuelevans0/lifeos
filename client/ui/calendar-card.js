@@ -138,7 +138,7 @@ export function mountCalendarCard(root, { store }) {
     // pocket, instead of waiting for the next push to correct it. Unread
     // Inbox messages belong in the same total; archived and trashed mail do
     // not, because the folder endpoint reports Inbox's count specifically.
-    applyBadge(combinedBadgeCount(badgeCount(reminders, today), unreadMail));
+    applyBadge(combinedBadgeCount(badgeCount(reminders, today, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone), unreadMail));
 
     // Events only. Reminders are their own group above, built straight from
     // the records -- a reminder's stored `due` IS its current occurrence

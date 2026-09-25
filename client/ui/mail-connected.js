@@ -1,5 +1,9 @@
 import { renderMessage } from "./mail-thread.js";
 
+// Fast reopen within this app session; bodies and credentials are never cached.
+// Every view revalidates from the provider in the background.
+const inboxCache = new Map();
+
 async function fetchJson(fetchImpl, path, init) {
   const response = await fetchImpl(path, init);
   const body = await response.json().catch(() => ({}));
@@ -181,7 +185,7 @@ function inboxShell(el, titleText, fetchImpl) {
     trash.textContent = "Trash";
     run("trash");
   });
-  return { status, retry, list, add, clear, setRefresh(fn) { refresh = fn; } };
+  return { status, retry, list, add, clear, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
 }
 
 export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
@@ -215,13 +219,25 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
     sentTab.setAttribute("aria-current", folder === "sent" ? "page" : "false");
   }
 
-  async function load(reset = false) {
+  function showCached() {
+    const cached = inboxCache.get(`${account.id}:${folder}`);
+    if (!cached) return false;
+    shell.clear();
+    for (const thread of cached) shell.add(thread, onOpenThread);
+    status.textContent = "";
+    return true;
+  }
+
+  async function load(reset = false, background = false) {
     const currentRequest = ++requestId;
-    if (reset) { cursor = null; shell.clear(); }
+    if (reset) {
+      cursor = null;
+      if (!background) shell.clear();
+    }
     more.disabled = true;
     retry.hidden = true;
     status.classList.remove("ml-note-bad");
-    status.textContent = "Loading mail…";
+    if (!background || !list.childElementCount) status.textContent = "Loading mail…";
     try {
       const query = new URLSearchParams({ folder });
       if (cursor) query.set("cursor", cursor);
@@ -229,9 +245,12 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
         ? `/api/mail/threads?folder_id=${folder}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
         : `/api/mail/accounts/${account.id}/inbox?${query}`);
       if (destroyed || currentRequest !== requestId) return;
-      for (const thread of result.threads) shell.add({
+      if (reset && background) shell.clear();
+      const rows = result.threads.map((thread) => ({
         ...thread, native, accountId: native ? null : account.id, accountEmail: null,
-      }, onOpenThread);
+      }));
+      for (const thread of rows) shell.add(thread, onOpenThread);
+      if (reset) inboxCache.set(`${account.id}:${folder}`, rows);
       cursor = result.nextCursor || result.next_cursor || null;
       more.hidden = !cursor;
       status.textContent = result.partial
@@ -246,14 +265,15 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
       }
     } finally { if (currentRequest === requestId) more.disabled = false; }
   }
-  inboxTab.addEventListener("click", () => { folder = "inbox"; paintTabs(); load(true); });
-  sentTab.addEventListener("click", () => { folder = "sent"; paintTabs(); load(true); });
+  inboxTab.addEventListener("click", () => { folder = "inbox"; paintTabs(); load(true, showCached()); });
+  sentTab.addEventListener("click", () => { folder = "sent"; paintTabs(); load(true, showCached()); });
   more.addEventListener("click", () => load());
   retry.addEventListener("click", () => load(true));
   shell.setRefresh(() => load(true));
   paintTabs();
-  load(true);
-  return { refresh: () => load(true), destroy: () => { destroyed = true; requestId++; } };
+  load(true, showCached());
+  return { refresh: ({ background = false } = {}) => background && shell.hasSelection()
+    ? Promise.resolve() : load(true, background), destroy: () => { destroyed = true; requestId++; } };
 }
 
 export function mountNativeInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
@@ -265,9 +285,14 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   const { status, retry } = shell;
   let destroyed = false;
   let requestId = 0;
-  async function refresh() {
+  const cached = inboxCache.get("all");
+  if (cached) {
+    for (const thread of cached) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+    status.textContent = "";
+  }
+  async function refresh({ background = false } = {}) {
     const currentRequest = ++requestId;
-    status.textContent = "Loading mail…";
+    if (!background && !cached) status.textContent = "Loading mail…";
     status.classList.remove("ml-note-bad");
     retry.hidden = true;
     try {
@@ -289,10 +314,11 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
         if (sources[i + 1].status === "fulfilled") threads.push(...sources[i + 1].value.threads);
       }
       threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-      shell.clear();
-      for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
       const failed = sources.filter((source) => source.status === "rejected").length + (accountsResult.failed ? 1 : 0);
       const partial = sources.some((source) => source.status === "fulfilled" && source.value.partial);
+      shell.clear();
+      for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+      if (!failed && !partial) inboxCache.set("all", threads);
       status.textContent = failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded. Other mail is shown below.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
@@ -308,8 +334,9 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   }
   retry.addEventListener("click", refresh);
   shell.setRefresh(refresh);
-  refresh();
-  return { refresh, destroy: () => { destroyed = true; requestId++; } };
+  refresh({ background: !!cached });
+  return { refresh: (options = {}) => options.background && shell.hasSelection()
+    ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };
 }
 
 export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadId, onBack, onReply }) {
@@ -356,9 +383,12 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
   let thread = null;
   let messages = [];
   let destroyed = false;
+  let frameEvents = new AbortController();
 
   const query = encodeURIComponent(threadId);
   async function load() {
+    frameEvents.abort();
+    frameEvents = new AbortController();
     retry.hidden = true;
     error.textContent = "";
     list.textContent = "Loading conversation…";
@@ -374,7 +404,8 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
         const bodyUrl = `/api/mail/accounts/${accountId}/body?thread=${query}&message=${encodeURIComponent(message.id)}`;
         list.append(renderMessage({ ...message, readAt: message.read ? 1 : null },
           i === messages.length - 1 || !message.read, bodyUrl,
-          (attachment) => `/api/mail/accounts/${accountId}/attachment?thread=${query}&message=${encodeURIComponent(message.id)}&attachment=${encodeURIComponent(attachment.id)}`));
+          (attachment) => `/api/mail/accounts/${accountId}/attachment?thread=${query}&message=${encodeURIComponent(message.id)}&attachment=${encodeURIComponent(attachment.id)}`,
+          frameEvents.signal));
       });
       reply.disabled = !messages.some((message) => message.direction === "in" && message.fromAddr);
     } catch (err) {
@@ -418,5 +449,5 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
     if (!armed) { armed = true; trash.textContent = "Confirm trash"; return; }
     act("trash");
   });
-  return () => { destroyed = true; };
+  return () => { destroyed = true; frameEvents.abort(); };
 }

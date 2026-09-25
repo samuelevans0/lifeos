@@ -1,5 +1,26 @@
 # Build log
 
+## Mail reading, Gmail refresh/alerts, and timed reminders, 2026-09-25
+
+- HTML and plain-text messages now flow on one light conversation surface, with
+  no bordered message box or second scrollbar. The sandboxed HTML frame uses a
+  nonce-restricted sizing script; it still has an opaque origin. Synthetic
+  desktop and 375px browser previews confirmed short and long messages.
+- Gmail inboxes reuse their in-session list immediately on reopen, refresh in
+  the background every 45 seconds while visible, and reload on window focus.
+  Gmail conversation-summary fetches use batches of eight instead of four.
+  A first load after a full browser restart still needs the provider request.
+- The minute tick checks Gmail history for new unread Inbox mail and sends a
+  grouped phone alert through SamuelOS's existing Mail push subscriptions. It
+  establishes a cursor first, so connecting does not notify old mail. This
+  requires the additive `2026-09-25-mail-gmail-history.sql` migration before
+  deploying the Worker. Delivery on a real phone remains to be checked.
+- Timed reminders stay out of the morning debrief and app badge until their
+  scheduled minute. Untimed reminders still appear on their due day; chosen
+  advance alerts for timed reminders remain separate.
+- Full suite: 1044/1044 tests across 87 files. Build passed. No real Gmail
+  account was opened in the assistant browser.
+
 ## Mail polish, 2026-09-24
 
 - Connected Gmail conversations now use the same scan-friendly sender, subject,

@@ -79,7 +79,7 @@ it("limits Gmail inbox reads, retries a temporary failure, and keeps the other c
     }] });
   };
   const list = await listProviderInbox(gmail, "access", { fetchImpl: fakeFetch });
-  expect(highestActive).toBeLessThanOrEqual(4);
+  expect(highestActive).toBeLessThanOrEqual(8);
   expect(attempts.get("t0")).toBe(2);
   expect(attempts.get("t1")).toBe(3);
   expect(list.threads).toHaveLength(8);

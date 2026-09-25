@@ -14,13 +14,14 @@ import { sendPush } from "../lib/webpush.js";
 import { todayCivil } from "../../shared/civil.js";
 import { getFeed } from "../db/calendar.js";
 import { dueReminders } from "../brief/reminders.js";
-import { badgeCount, sectionReminders } from "../../client/core/reminders-model.js";
+import { badgeCount, remindersDueNow } from "../../client/core/reminders-model.js";
 import { combinedBadgeCount } from "../../client/core/badge.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { refreshFeed } from "./calendar.js";
 import { sweepTempmail } from "../db/tempmail.js";
 import { listDueScheduledMessages, sweepMailTrash, unreadInboxCount } from "../db/mail.js";
 import { dispatch as dispatchOutboundMail } from "./mail-compose.js";
+import { pollConnectedGmail } from "./mail-connected-push.js";
 
 function errMsg(err) {
   return err && err.message ? err.message : String(err);
@@ -254,7 +255,7 @@ async function runReminders(env, now) {
     // The home-screen icon count, sent with every reminder push. It matches
     // the reminder rows that are actionable today, not future reminders.
     const badge = combinedBadgeCount(
-      badgeCount(reminders, todayCivil(now, state.timezone)),
+      badgeCount(reminders, todayCivil(now, state.timezone), now.getTime(), state.timezone),
       unreadMail,
     );
 
@@ -332,13 +333,13 @@ async function clearDailyDebriefWhenSettled(env, now) {
     const [{ reminders }, unreadMail] = await Promise.all([
       loadRemindables(env.DB), unreadInboxCount(env.DB),
     ]);
-    const badge = combinedBadgeCount(badgeCount(reminders, today), unreadMail);
+    const badge = combinedBadgeCount(badgeCount(reminders, today, now.getTime(), state.timezone), unreadMail);
     if (!yesterdayDebrief) {
-      const sections = sectionReminders(reminders, today);
+      const due = remindersDueNow(reminders, today, now.getTime(), state.timezone);
       // The daily debrief closes when the reminders it listed are done. A
       // Future reminders belong to another day, not to the current icon count
       // or a morning summary that should already be gone.
-      remindersCleared = sections.overdue.length + sections.today.length === 0;
+      remindersCleared = due.length === 0;
     }
 
     if ((!yesterdayDebrief && !remindersCleared) || state.lastClearedDay === sentDay) return;
@@ -419,6 +420,10 @@ export async function handleTick(request, env, ctx) {
   // Same reasoning again: purging old Trash is opportunistic housekeeping,
   // not part of the debrief.
   ctx.waitUntil(sweepMailTrashOnTick(env, now));
+
+  // Connected Gmail notifications use the same phone subscription as native
+  // mail, but check Gmail's change feed independently of the morning brief.
+  ctx.waitUntil(pollConnectedGmail(env));
 
   let state;
   let subs;

@@ -171,6 +171,18 @@ describe("composeDebrief", () => {
       expect(body).toContain("sweep garage");
     });
 
+    it("holds a timed reminder out of the brief until its minute arrives", async () => {
+      await seed("reminder", "timed", reminder({ title: "Call Alex", due: "2026-08-10", at: "14:30" }));
+      await seed("reminder", "untimed", reminder({ title: "Buy milk", due: "2026-08-10" }));
+      const morning = await composeDebrief(env.DB, OPTS);
+      expect(morning.body).toContain("Buy milk");
+      expect(morning.body).not.toContain("Call Alex");
+      expect(morning.badge).toBe(1);
+      const afternoon = await composeDebrief(env.DB, { ...OPTS, now: new Date("2026-08-10T18:30:00Z") });
+      expect(afternoon.body).toContain("Call Alex");
+      expect(afternoon.badge).toBe(2);
+    });
+
     it("keeps overdue and today under separate labels", async () => {
       await seed("reminder", "t1", reminder({ title: "old thing", due: "2026-08-01" }));
       await seed("reminder", "t2", reminder({ title: "new thing", due: "2026-08-10" }));

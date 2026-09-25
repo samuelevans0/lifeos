@@ -8,7 +8,7 @@ import {
   markConnectedAccountNeedsLogin, saveConnectedAccount, saveOAuthState, updateConnectedTokens,
 } from "../db/mail-accounts.js";
 import { changeProviderThread, getProviderAttachment, getProviderThread, listProviderInbox, sendProviderMail, summarizeThread } from "../lib/connected-mail.js";
-import { frameEmailHtml } from "../lib/email-frame.js";
+import { mailBodyResponse } from "../lib/email-frame.js";
 import { revealImages } from "../lib/reveal-images.js";
 import { isEmail } from "../lib/validate.js";
 import { readCookie } from "../lib/session.js";
@@ -153,12 +153,7 @@ export async function handleConnectedMessageBody(request, env, url, accountId) {
   const message = messages.find((row) => row.id === messageId);
   if (!message?.htmlBody) throw new HttpError(404, "message body not found");
   const html = url.searchParams.get("images") === "1" ? revealImages(message.htmlBody) : message.htmlBody;
-  return new Response(frameEmailHtml(html), {
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src * data:; script-src 'none';",
-    },
-  });
+  return mailBodyResponse(html);
 }
 
 export async function handleConnectedAttachment(request, env, url, accountId) {

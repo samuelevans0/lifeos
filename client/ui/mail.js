@@ -251,7 +251,21 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     fetchImpl, onSelect: selectFolder, onSearch: openSearchResults, onSelectAccount: selectAccount,
   });
 
+  // Connected inboxes stay current while Mail is open, including when the
+  // browser returns from another tab. Background refresh keeps old rows in
+  // place until fresh results arrive, so the inbox does not flash empty.
+  function refreshVisibleInbox() {
+    if (document.hidden || listEl.hidden || !listHandle || (!activeAccount && activeAccount !== "all")) return;
+    listHandle.refresh({ background: true }).catch(() => {});
+  }
+  const refreshTimer = window.setInterval(refreshVisibleInbox, 45_000);
+  window.addEventListener("focus", refreshVisibleInbox);
+  document.addEventListener("visibilitychange", refreshVisibleInbox);
+
   return () => {
+    window.clearInterval(refreshTimer);
+    window.removeEventListener("focus", refreshVisibleInbox);
+    document.removeEventListener("visibilitychange", refreshVisibleInbox);
     document.removeEventListener("keydown", onKeydown);
     mobileQuery.removeEventListener("change", applyViewportChrome);
     clearThread();

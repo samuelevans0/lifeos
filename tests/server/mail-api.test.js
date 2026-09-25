@@ -88,7 +88,7 @@ it("gets a thread, marking it read, and serves the message body with a permissiv
   expect(message.read_at).not.toBeNull();
 
   const bodyRes = await authed("/api/mail/messages/m1/body");
-  expect(bodyRes.headers.get("content-security-policy")).toContain("script-src 'none'");
+  expect(bodyRes.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[^']+'/);
   const html = await bodyRes.text();
   expect(html).toContain("data-mail-src");
   expect(html).not.toContain(' src="https://x.test/a.png"');

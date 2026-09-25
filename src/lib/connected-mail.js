@@ -130,8 +130,8 @@ export async function listProviderInbox(account, token, { cursor, folder = "inbo
     let failedCount = 0;
     let firstError;
     const listed = page.threads || [];
-    for (let offset = 0; offset < listed.length; offset += 4) {
-      const batch = await Promise.allSettled(listed.slice(offset, offset + 4).map(async ({ id }) => {
+    for (let offset = 0; offset < listed.length; offset += 8) {
+      const batch = await Promise.allSettled(listed.slice(offset, offset + 8).map(async ({ id }) => {
         const result = await providerJson(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject`, token, fetchImpl);
         const messages = await Promise.all((result.messages || []).map(normalizeGmailMessage));
         return summarizeThread(account, id, messages);
@@ -180,6 +180,46 @@ export async function listProviderInbox(account, token, { cursor, folder = "inbo
       .filter(Boolean).sort((a, b) => b.lastMessageAt - a.lastMessageAt),
     nextCursor: page["@odata.nextLink"] || null,
   };
+}
+
+// Gmail history is a lightweight change feed. The first poll establishes a
+// baseline; later polls can find new inbox mail without downloading 25 threads.
+export async function gmailHistoryBaseline(token, fetchImpl = fetch) {
+  const profile = await providerJson("https://gmail.googleapis.com/gmail/v1/users/me/profile", token, fetchImpl);
+  if (!profile.historyId) throw new Error("Gmail did not return a history cursor");
+  return String(profile.historyId);
+}
+
+export async function gmailInboxChanges(token, historyId, fetchImpl = fetch) {
+  const ids = new Set();
+  let pageToken;
+  let latestId;
+  for (let page = 0; page < 10; page++) {
+    const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/history");
+    url.searchParams.set("startHistoryId", historyId);
+    url.searchParams.set("labelId", "INBOX");
+    url.searchParams.set("historyTypes", "messageAdded");
+    url.searchParams.set("maxResults", "500");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const result = await providerJson(url.toString(), token, fetchImpl);
+    for (const entry of result.history || []) {
+      for (const added of entry.messagesAdded || []) if (added.message?.id) ids.add(added.message.id);
+    }
+    latestId = result.historyId;
+    pageToken = result.nextPageToken;
+    if (!pageToken) return { historyId: String(latestId || historyId), messageIds: [...ids] };
+  }
+  throw new Error("Gmail history exceeded the per-tick page limit");
+}
+
+export async function gmailNotificationMessage(token, messageId, fetchImpl = fetch) {
+  const url = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}`);
+  url.searchParams.set("format", "metadata");
+  url.searchParams.append("metadataHeaders", "From");
+  url.searchParams.append("metadataHeaders", "Subject");
+  const message = await providerJson(url.toString(), token, fetchImpl);
+  if (!message.labelIds?.includes("INBOX") || message.labelIds.includes("SENT") || !message.labelIds.includes("UNREAD")) return null;
+  return normalizeGmailMessage(message);
 }
 
 export function summarizeThread(account, id, messages) {

@@ -621,14 +621,25 @@ until its provider app is registered and its credentials are configured.
 The current first cut shows each provider's Inbox and Sent, an All inboxes
 view, full conversations, HTML bodies, and downloads of files up to 10 MB.
 It can mark read/unread, archive, move to Trash, and send plain-text mail or
-replies through the selected account. The lists are fetched directly when
-opened and limited to the last 30 days; they do **not** yet feed SamuelOS's
-Mail badge, search, push notifications, or the MCP connector. Connected
-accounts do not yet support outgoing attachments, scheduled send, or custom
+replies through the selected account. The lists are limited to the last 30
+days; a last-seen inbox is held in memory while the app stays open and
+refreshed every 45 seconds while visible. Connected accounts do **not** yet
+feed SamuelOS's Mail badge, search, or the MCP connector. Gmail's unread new
+mail does send phone push notifications through the existing Mail subscription.
+Connected accounts do not yet support outgoing attachments, scheduled send, or custom
 folders. The All inboxes view loads the first page of each source.
 
+For Gmail phone alerts, apply the additive
+`migrations/2026-09-25-mail-gmail-history.sql` to the live D1 database by UUID
+before deploying this version. The already-deployed minute pinger must reach
+`/api/tick`; check `debrief_state.last_tick_at` rather than assuming the Worker
+is healthy. The first tick for an existing Gmail account sets its history
+baseline without notifying older messages. On the phone, install SamuelOS to
+the home screen, enable notifications in Settings, and leave Mail notifications
+on. A live phone delivery test is still required.
+
 Before a production update, record the current Pages deployment ID for
-rollback. Rolling back the Pages deployment leaves the two new, unused D1
-tables intact and preserves connected tokens. Do **not** drop those tables
+rollback. Rolling back the Pages deployment leaves the connected-account tables
+and additive history cursor column intact and preserves tokens. Do **not** drop them
 while an account is connected. Confirm the migration before deploying the
 new Worker; otherwise `/api/mail/accounts` will return 500.

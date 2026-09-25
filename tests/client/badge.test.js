@@ -82,4 +82,10 @@ describe("combinedBadgeCount", () => {
     expect(combinedBadgeCount(-1, 2.9)).toBe(2);
     expect(combinedBadgeCount(Number.NaN, -5)).toBe(0);
   });
+
+  it("waits until the scheduled minute for today's timed reminder", () => {
+    const reminders = [rem({ id: "timed", at: "14:30" }), rem({ id: "untimed" })];
+    expect(badgeCount(reminders, TODAY, Date.parse("2026-08-22T18:29:00Z"), "America/New_York")).toBe(1);
+    expect(badgeCount(reminders, TODAY, Date.parse("2026-08-22T18:30:00Z"), "America/New_York")).toBe(2);
+  });
 });
