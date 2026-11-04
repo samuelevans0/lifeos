@@ -29,9 +29,12 @@ export async function listAddresses(db) {
 }
 
 export async function createAddress(db, { id, localPart, label, description, createdAt, expiresAt }) {
-  await db.prepare(
-    "INSERT INTO tm_addresses (id, local_part, label, description, auto_created, created_at, expires_at) VALUES (?, ?, ?, ?, 0, ?, ?)"
-  ).bind(id, localPart, label ?? null, description ?? null, createdAt, expiresAt ?? MANUAL_EXPIRY_AT).run();
+  await db.batch([
+    db.prepare("DELETE FROM tm_burned_addresses WHERE local_part = ?").bind(localPart),
+    db.prepare(
+      "INSERT INTO tm_addresses (id, local_part, label, description, auto_created, created_at, expires_at) VALUES (?, ?, ?, ?, 0, ?, ?)"
+    ).bind(id, localPart, label ?? null, description ?? null, createdAt, expiresAt ?? MANUAL_EXPIRY_AT),
+  ]);
 }
 
 export async function updateAddress(db, id, { label, description, expiresAt }) {
@@ -51,8 +54,10 @@ export async function setAddressExpiry(db, id, expiresAt) {
 }
 
 export async function deleteAddress(db, id) {
-  await db.prepare("DELETE FROM tm_messages WHERE address_id = ?").bind(id).run();
-  await db.prepare("DELETE FROM tm_addresses WHERE id = ?").bind(id).run();
+  await db.batch([
+    db.prepare("DELETE FROM tm_messages WHERE address_id = ?").bind(id),
+    db.prepare("DELETE FROM tm_addresses WHERE id = ?").bind(id),
+  ]);
 }
 
 export async function findAddressByLocalPart(db, localPart) {
@@ -73,15 +78,22 @@ export async function findAddressById(db, id) {
 export const GUARDED_INSERT_SQL =
   "INSERT INTO tm_addresses (id, local_part, label, description, auto_created, created_at, expires_at) " +
   "SELECT ?, ?, NULL, NULL, 1, ?, ? WHERE (SELECT COUNT(*) FROM tm_addresses) < ? " +
+  "AND NOT EXISTS (SELECT 1 FROM tm_burned_addresses WHERE local_part = ?) " +
   "ON CONFLICT(local_part) DO NOTHING";
 
 export async function resolveOrCreateAddress(db, { localPart, now, maxAddresses, expiryHours }) {
   const existing = await findAddressByLocalPart(db, localPart);
-  if (existing) return existing;
+  if (existing) {
+    if (existing.expiresAt != null && existing.expiresAt <= now) {
+      await deleteAddress(db, existing.id);
+      return null;
+    }
+    return existing;
+  }
 
   const expiresAt = now + expiryHours * 3600;
   await db.prepare(GUARDED_INSERT_SQL)
-    .bind(crypto.randomUUID(), localPart, now, expiresAt, maxAddresses).run();
+    .bind(crypto.randomUUID(), localPart, now, expiresAt, maxAddresses, localPart).run();
 
   // Re-select rather than trusting the insert: if the WHERE guard blocked it
   // (cap reached) or ON CONFLICT no-opped (another delivery won the race),

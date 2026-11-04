@@ -18,8 +18,11 @@ beforeAll(async () => {
     })
     .join("\n");
 
-  for (const stmt of stripped.split(";")) {
+  const trigger = stripped.match(/CREATE TRIGGER[\s\S]*?END;/)?.[0];
+  const tables = trigger ? stripped.replace(trigger, "") : stripped;
+  for (const stmt of tables.split(";")) {
     const trimmed = stmt.trim();
     if (trimmed) await env.DB.prepare(trimmed).run();
   }
+  if (trigger) await env.DB.prepare(trigger).run();
 });

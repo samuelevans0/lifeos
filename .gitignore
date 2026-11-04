@@ -10,3 +10,4 @@ public/_worker.js
 public/app.js
 public/sw.js
 src/build-id.js
+.claude/worktrees/

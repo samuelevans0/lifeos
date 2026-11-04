@@ -643,3 +643,10 @@ rollback. Rolling back the Pages deployment leaves the connected-account tables
 and additive history cursor column intact and preserves tokens. Do **not** drop them
 while an account is connected. Confirm the migration before deploying the
 new Worker; otherwise `/api/mail/accounts` will return 500.
+
+## Burned Temp Mail addresses
+
+Apply `migrations/2026-10-05-tempmail-burned-addresses.sql` before deploying
+code that references `tm_burned_addresses`. The additive table and deletion
+trigger may stay in place after a Pages rollback. Burns made before this
+migration left no address-name history to backfill.

@@ -1,6 +1,7 @@
 import { it, expect, beforeEach } from "vitest";
 import { SELF, env } from "cloudflare:test";
 import { signIngestForTest } from "../../src/lib/tempmail-hmac.js";
+import { deleteAddress, sweepTempmail, createAddress } from "../../src/db/tempmail.js";
 import { LIMITS } from "../../src/tempmail/ingest.js";
 
 const BASE = "https://os.test";
@@ -8,6 +9,7 @@ const BASE = "https://os.test";
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM tm_messages").run();
   await env.DB.prepare("DELETE FROM tm_addresses").run();
+  await env.DB.prepare("DELETE FROM tm_burned_addresses").run();
 });
 
 async function ingest(rawText, { to = "netflix@374585.xyz", from = "no-reply@netflix.test", ts, secret } = {}) {
@@ -121,3 +123,23 @@ it("dedupes a relay retry via ingest_signature", async () => {
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first();
   expect(n.n).toBe(1);
 });
+
+for (const mode of ["manual", "scheduled", "before sweep"]) {
+  it(`rejects later delivery to a burned address (${mode})`, async () => {
+    await ingest(SAMPLE);
+    const address = await env.DB.prepare("SELECT id FROM tm_addresses").first();
+    if (mode === "manual") await deleteAddress(env.DB, address.id);
+    else {
+      const now = Math.floor(Date.now() / 1000);
+      await env.DB.prepare("UPDATE tm_addresses SET expires_at = ? WHERE id = ?").bind(now - 1, address.id).run();
+      if (mode === "scheduled") await sweepTempmail(env.DB, now);
+    }
+    for (const to of ["netflix@374585.xyz", "NETFLIX+signup@374585.xyz"]) {
+      expect((await (await ingest(SAMPLE, { to })).json()).action).toBe("reject");
+    }
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_addresses").first()).n).toBe(0);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM tm_messages").first()).n).toBe(0);
+    await createAddress(env.DB, { id: "recreated", localPart: "netflix", createdAt: 1, expiresAt: null });
+    expect((await (await ingest(SAMPLE)).json()).action).toBe("accept");
+  });
+}

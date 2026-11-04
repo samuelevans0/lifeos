@@ -1,5 +1,20 @@
 # Build log
 
+## Burned Temp Mail addresses, 2026-10-05
+
+- Manual burns and scheduled expiry now retain the address name in a separate
+  table. Catch-all delivery rejects these names instead of recreating them,
+  including case/plus aliases and delivery before the cleanup tick.
+- Deliberately creating the same name clears its burned record atomically.
+  Previously deleted names cannot be recovered from the old database.
+- Added migration `2026-10-05-tempmail-burned-addresses.sql`; its deletion
+  trigger records burns atomically and remains compatible with rollback.
+- Deployed to `2640ac0f.samuelos.pages.dev`; live domain API health and
+  Worker build stamp verified. No real external-sender delivery was run.
+- All 1051 tests across 88 files and the production build passed, including
+  three new delivery regressions. Rollback target: `b49e91ee-6dfb-48d0-8c04-a380a9d6792a`.
+
+
 ## Mail cold-open speed and dark reader, 2026-09-25
 
 - Mail opens All inboxes immediately and paints the last saved list previews

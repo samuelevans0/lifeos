@@ -10,6 +10,7 @@ import {
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM tm_messages").run();
   await env.DB.prepare("DELETE FROM tm_addresses").run();
+  await env.DB.prepare("DELETE FROM tm_burned_addresses").run();
   await env.DB.prepare("DELETE FROM tm_settings").run();
 });
 
