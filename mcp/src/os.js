@@ -179,12 +179,12 @@ export async function saveTrainingExercise(env, input) {
       throw new Error("Choose between 1 and 12 sets.");
     }
     if (input.name !== undefined) await model.rename(input.id, input.name);
-    if (input.setCount !== undefined || input.difficultyEnabled !== undefined) {
-      await model.configure(input.id, fields(input, ["setCount", "difficultyEnabled"]));
+    if (input.setCount !== undefined || input.difficultyEnabled !== undefined || input.weightEnabled !== undefined) {
+      await model.configure(input.id, fields(input, ["setCount", "difficultyEnabled", "weightEnabled"]));
     }
     return { id: input.id, exercise: (await storeApi.get(input.id)).body };
   }
-  const id = await model.add(input.name, fields(input, ["setCount", "difficultyEnabled"]));
+  const id = await model.add(input.name, fields(input, ["setCount", "difficultyEnabled", "weightEnabled"]));
   return { id, exercise: (await storeApi.get(id)).body };
 }
 

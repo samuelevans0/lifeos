@@ -734,7 +734,7 @@ function buildExercisesSection(store, kind) {
   const hint = document.createElement("p");
   hint.className = "settings-hint";
   hint.textContent = isGym
-    ? "This is your one master Gym list. Every set includes pounds, reps, and difficulty."
+    ? "This is your one master Gym list. Turn weight off for exercises like pull-ups."
     : "This is your Bodyweight list. Difficulty starts off for new exercises and can be turned on for any exercise.";
 
   const model = isGym ? createGymModel(store) : createBodyweightModel(store);
@@ -756,25 +756,59 @@ function buildExercisesSection(store, kind) {
   setsInput.step = "1";
   setsInput.value = "3";
   setsField.append(setsInput);
-  const difficultyField = document.createElement("label");
-  difficultyField.className = "settings-toggle-row";
-  const difficultyInput = document.createElement("input");
-  difficultyInput.type = "checkbox";
-  difficultyInput.className = "settings-checkbox check";
-  const difficultyText = document.createElement("span");
-  difficultyText.textContent = "Track difficulty for every set";
-  difficultyField.append(difficultyInput, difficultyText);
-  difficultyField.hidden = isGym;
+  // Gym chooses weight per exercise and difficulty once for the whole list;
+  // Bodyweight never has weight and chooses difficulty per exercise.
+  const optionKey = isGym ? "weightEnabled" : "difficultyEnabled";
+  const optionField = document.createElement("label");
+  optionField.className = "settings-toggle-row";
+  const optionInput = document.createElement("input");
+  optionInput.type = "checkbox";
+  optionInput.className = "settings-checkbox check";
+  optionInput.checked = isGym;
+  const optionText = document.createElement("span");
+  optionText.textContent = isGym ? "Track weight for every set" : "Track difficulty for every set";
+  optionField.append(optionInput, optionText);
   const add = document.createElement("button");
   add.type = "submit";
   add.className = "settings-submit";
   add.textContent = "Add exercise";
   const status = statusLine("settings-hint");
-  form.append(nameField, setsField, difficultyField, add, status);
+  form.append(nameField, setsField, optionField, add, status);
 
   const list = document.createElement("div");
   list.className = "settings-list";
-  wrap.append(hint, form, list);
+  wrap.append(hint);
+  if (isGym) {
+    const listDifficulty = document.createElement("label");
+    listDifficulty.className = "settings-toggle-row";
+    const listDifficultyInput = document.createElement("input");
+    listDifficultyInput.type = "checkbox";
+    listDifficultyInput.className = "settings-checkbox check";
+    listDifficultyInput.disabled = true;
+    const listDifficultyText = document.createElement("span");
+    listDifficultyText.textContent = "Track difficulty in Gym";
+    listDifficulty.append(listDifficultyInput, listDifficultyText);
+    model.difficultyEnabled().then((on) => {
+      listDifficultyInput.checked = on;
+      listDifficultyInput.disabled = false;
+    }).catch(() => {});
+    listDifficultyInput.addEventListener("change", async () => {
+      listDifficultyInput.disabled = true;
+      try {
+        await model.setDifficultyEnabled(listDifficultyInput.checked);
+        status.className = "settings-success";
+        status.textContent = listDifficultyInput.checked ? "Gym difficulty on." : "Gym difficulty off.";
+      } catch {
+        listDifficultyInput.checked = !listDifficultyInput.checked;
+        status.className = "settings-error";
+        status.textContent = "Couldn’t save that setting.";
+      } finally {
+        listDifficultyInput.disabled = false;
+      }
+    });
+    wrap.append(listDifficulty);
+  }
+  wrap.append(form, list);
 
   async function refresh() {
     const exercises = await model.listExercises();
@@ -803,17 +837,15 @@ function buildExercisesSection(store, kind) {
       setCount.step = "1";
       setCount.value = String(exercise.setCount || 3);
       setCount.setAttribute("aria-label", `Sets for ${exercise.name}`);
-      const trackDifficulty = document.createElement("label");
-      trackDifficulty.className = "settings-toggle-row settings-exercise-toggle";
-      const trackDifficultyInput = document.createElement("input");
-      trackDifficultyInput.type = "checkbox";
-      trackDifficultyInput.className = "settings-checkbox check";
-      trackDifficultyInput.checked = !!exercise.difficultyEnabled;
-      trackDifficultyInput.disabled = isGym;
-      const trackDifficultyText = document.createElement("span");
-      trackDifficultyText.textContent = "Difficulty";
-      trackDifficulty.append(trackDifficultyInput, trackDifficultyText);
-      trackDifficulty.hidden = isGym;
+      const track = document.createElement("label");
+      track.className = "settings-toggle-row settings-exercise-toggle";
+      const trackInput = document.createElement("input");
+      trackInput.type = "checkbox";
+      trackInput.className = "settings-checkbox check";
+      trackInput.checked = isGym ? exercise.weightEnabled !== false : !!exercise.difficultyEnabled;
+      const trackText = document.createElement("span");
+      trackText.textContent = isGym ? "Weight" : "Difficulty";
+      track.append(trackInput, trackText);
       const save = document.createElement("button");
       save.type = "button";
       save.className = "settings-action";
@@ -824,7 +856,7 @@ function buildExercisesSection(store, kind) {
           await model.rename(exercise.id, edit.value);
           await model.configure(exercise.id, {
             setCount: setCount.value,
-            difficultyEnabled: trackDifficultyInput.checked,
+            [optionKey]: trackInput.checked,
           });
           status.className = "settings-success";
           status.textContent = "Saved.";
@@ -862,7 +894,7 @@ function buildExercisesSection(store, kind) {
         await model.remove(exercise.id);
         await refresh();
       });
-      row.append(edit, setCount, trackDifficulty, save, up, down, remove);
+      row.append(edit, setCount, track, save, up, down, remove);
       list.append(row);
     });
   }
@@ -871,10 +903,10 @@ function buildExercisesSection(store, kind) {
     event.preventDefault();
     try {
       add.disabled = true;
-      await model.add(nameInput.value, { setCount: setsInput.value, difficultyEnabled: difficultyInput.checked });
+      await model.add(nameInput.value, { setCount: setsInput.value, [optionKey]: optionInput.checked });
       nameInput.value = "";
       setsInput.value = "3";
-      difficultyInput.checked = false;
+      optionInput.checked = isGym;
       status.className = "settings-success";
       status.textContent = "Exercise added.";
       await refresh();

@@ -1,5 +1,5 @@
-// Training is two deliberately small, local-first logs. Gym keeps pounds;
-// Bodyweight keeps only reps. Both share the same daily rollover and last-time
+// Training is two deliberately small, local-first logs. Gym keeps pounds
+// unless an exercise turns weight off (pull-ups); Bodyweight keeps only reps. Both share the same daily rollover and last-time
 // hints, while each exercise chooses its own number of sets.
 
 const TRAINING = {
@@ -7,6 +7,9 @@ const TRAINING = {
   bodyweight: { exerciseType: "bodyweight_exercise", logType: "bodyweight_log", needsWeight: false },
 };
 const DEFAULT_SET_COUNT = 3;
+// Gym difficulty is one switch for the whole list, kept on the synced
+// settings singleton. Absent means on, matching the original Gym behaviour.
+const SETTINGS_ID = "settings";
 const MAX_SET_COUNT = 12;
 
 export class GymValidationError extends Error {}
@@ -77,8 +80,12 @@ function cleanName(name) {
   return value;
 }
 
-function difficultyFor(exercise, kind) {
-  return kind === "gym" || !!exercise.difficultyEnabled;
+function difficultyFor(exercise, kind, gymDifficulty) {
+  return kind === "gym" ? gymDifficulty : !!exercise.difficultyEnabled;
+}
+
+function weightFor(exercise, kind) {
+  return TRAINING[kind].needsWeight && exercise.weightEnabled !== false;
 }
 
 export function createTrainingModel(store, kind = "gym") {
@@ -98,25 +105,42 @@ export function createTrainingModel(store, kind = "gym") {
       .map((row) => ({ id: row.id, ...row.body, sets: normaliseSets(row.body.sets, count, config.needsWeight) }));
   }
 
+  async function gymDifficulty() {
+    if (kind !== "gym") return false;
+    const row = await store.get(SETTINGS_ID);
+    return row?.body?.gymDifficultyEnabled !== false;
+  }
+
   return {
     listExercises: activeExercises,
 
+    difficultyEnabled: gymDifficulty,
+
+    async setDifficultyEnabled(enabled) {
+      if (kind !== "gym") throw new Error("Only Gym has a list-wide difficulty setting.");
+      const row = await store.get(SETTINGS_ID);
+      await store.put("settings", SETTINGS_ID, { ...(row?.body || {}), gymDifficultyEnabled: !!enabled });
+    },
+
     async load(day) {
       const exercises = await activeExercises();
+      const listDifficulty = await gymDifficulty();
       const training = [];
       for (const exercise of exercises) {
         const count = setCountFor(exercise);
+        const needsWeight = weightFor(exercise, kind);
         const logs = await logsFor(exercise.id, count);
         const today = logs.find((log) => log.day === day);
         // Older Gym logs predate difficulty. They still count as a previous
         // completed workout and remain useful as the next workout's hints.
         const last = logs
-          .filter((log) => log.day < day && isComplete(log.sets, { needsWeight: config.needsWeight }))
+          .filter((log) => log.day < day && isComplete(log.sets, { needsWeight }))
           .sort((a, b) => b.day.localeCompare(a.day))[0];
         training.push({
           ...exercise,
           setCount: count,
-          difficultyEnabled: difficultyFor(exercise, kind),
+          weightEnabled: needsWeight,
+          difficultyEnabled: difficultyFor(exercise, kind, listDifficulty),
           sets: today ? today.sets : blankSets(count, config.needsWeight),
           lastDone: last ? last.day : null,
           previousSets: last ? last.sets : blankSets(count, config.needsWeight),
@@ -125,7 +149,7 @@ export function createTrainingModel(store, kind = "gym") {
       return training;
     },
 
-    async add(name, { setCount = DEFAULT_SET_COUNT, difficultyEnabled = false } = {}) {
+    async add(name, { setCount = DEFAULT_SET_COUNT, difficultyEnabled = false, weightEnabled = true } = {}) {
       const exercises = await activeExercises();
       const id = crypto.randomUUID();
       await store.put(config.exerciseType, id, {
@@ -133,6 +157,7 @@ export function createTrainingModel(store, kind = "gym") {
         order: exercises.length ? exercises[exercises.length - 1].order + 1 : 0,
         setCount: cleanSetCount(setCount),
         difficultyEnabled: kind === "bodyweight" ? !!difficultyEnabled : true,
+        ...(kind === "gym" ? { weightEnabled: !!weightEnabled } : {}),
         archived: false,
       });
       return id;
@@ -145,12 +170,13 @@ export function createTrainingModel(store, kind = "gym") {
       return id;
     },
 
-    async configure(id, { setCount, difficultyEnabled } = {}) {
+    async configure(id, { setCount, difficultyEnabled, weightEnabled } = {}) {
       const row = await store.get(id);
       if (!row || row.type !== config.exerciseType) return undefined;
       const next = { ...row.body };
       if (setCount !== undefined) next.setCount = cleanSetCount(setCount);
       if (kind === "bodyweight" && difficultyEnabled !== undefined) next.difficultyEnabled = !!difficultyEnabled;
+      if (kind === "gym" && weightEnabled !== undefined) next.weightEnabled = !!weightEnabled;
       await store.put(config.exerciseType, id, next);
       return id;
     },
@@ -182,7 +208,10 @@ export function createTrainingModel(store, kind = "gym") {
       const validFields = config.needsWeight ? ["weight", "reps", "difficulty"] : ["reps", "difficulty"];
       if (!Number.isInteger(setIndex) || setIndex < 0 || setIndex >= count) throw new GymValidationError("That set does not exist.");
       if (!validFields.includes(field)) throw new GymValidationError("That field does not exist.");
-      if (field === "difficulty" && !difficultyFor(exercise, kind)) throw new GymValidationError("Turn on difficulty for this exercise first.");
+      if (field === "weight" && !weightFor(exercise, kind)) throw new GymValidationError("Turn on weight for this exercise first.");
+      if (field === "difficulty" && !difficultyFor(exercise, kind, await gymDifficulty())) {
+        throw new GymValidationError(kind === "gym" ? "Turn on Gym difficulty in Settings first." : "Turn on difficulty for this exercise first.");
+      }
       const row = await store.get(logId(kind, exerciseId, day));
       const sets = normaliseSets(row?.body?.sets, count, config.needsWeight);
       sets[setIndex] = normaliseSet({ ...sets[setIndex], [field]: value }, config.needsWeight);

@@ -92,4 +92,35 @@ describe("Gym model", () => {
     expect(today.difficultyEnabled).toBe(false);
     expect(isComplete(today.sets, { needsWeight: false })).toBe(false);
   });
+
+  it("lets a Gym exercise skip weight, like pull-ups, without touching the rest of the list", async () => {
+    const gym = await fresh();
+    const pullups = await gym.add("Pull-ups", { setCount: 2, weightEnabled: false });
+    const bench = await gym.add("Bench press", { setCount: 1 });
+    await expect(gym.saveSet(pullups, "2026-09-15", 0, "weight", 25)).rejects.toBeInstanceOf(GymValidationError);
+    await gym.saveSet(pullups, "2026-09-15", 0, "reps", 8);
+    await gym.saveSet(pullups, "2026-09-15", 1, "reps", 6);
+    const [today, benchToday] = await gym.load("2026-09-15");
+    expect(today.weightEnabled).toBe(false);
+    expect(benchToday.weightEnabled).toBe(true);
+    expect(isComplete(today.sets, { needsWeight: today.weightEnabled })).toBe(true);
+    const [next] = await gym.load("2026-09-16");
+    expect(next.lastDone).toBe("2026-09-15");
+    await gym.configure(pullups, { weightEnabled: true });
+    expect((await gym.load("2026-09-16"))[0].weightEnabled).toBe(true);
+    await gym.configure(bench, { weightEnabled: false });
+    expect((await gym.load("2026-09-16"))[1].weightEnabled).toBe(false);
+  });
+
+  it("turns Gym difficulty off and on for the whole list", async () => {
+    const gym = await fresh();
+    const bench = await gym.add("Bench press");
+    expect(await gym.difficultyEnabled()).toBe(true);
+    await gym.setDifficultyEnabled(false);
+    expect((await gym.load("2026-09-15")).every((exercise) => !exercise.difficultyEnabled)).toBe(true);
+    await expect(gym.saveSet(bench, "2026-09-15", 0, "difficulty", 7)).rejects.toBeInstanceOf(GymValidationError);
+    await gym.setDifficultyEnabled(true);
+    await gym.saveSet(bench, "2026-09-15", 0, "difficulty", 7);
+    expect((await gym.load("2026-09-15"))[0].difficultyEnabled).toBe(true);
+  });
 });

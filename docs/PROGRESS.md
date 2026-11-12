@@ -123,6 +123,13 @@
   gap: Gym opened from local storage before its first sync pull could land,
   so it now refreshes when the pull writes records rather than asking the
   owner to close and reopen it.
+- 2026-11-12: Gym exercises have a per-exercise Weight toggle (pull-ups log
+  reps only and still complete), and Settings has one "Track difficulty in
+  Gym" switch stored as `gymDifficultyEnabled` on the synced settings row.
+  Absent values mean on, so existing data is unchanged. Suite 1055/1055; a
+  throwaway-database browser run checked both toggles, completion and
+  persistence. Pages deploy `877a4910`; the MCP Worker (`weightEnabled` field)
+  is not redeployed because wrangler has no login here.
 - Settings now imports phone Obsidian notes from selected `.md` files or a
   normal `.zip` vault export. Imports become separate flat Notes records,
   preserve Markdown unchanged, give colliding names a safe suffix, and leave

@@ -109,9 +109,10 @@ export function registerSamuelOsTools(server, env) {
   add("training_list", "Read Gym or Bodyweight", "Read exercises, today's sets, and the previous workout. Gym records weights; Bodyweight does not.", {
     kind, day: date.optional(),
   }, OS_READ_SCOPE, (input) => listTraining(env, input));
-  add("training_save_exercise", "Create or edit an exercise", "Create an exercise or edit its name, set count, or Bodyweight difficulty setting.", {
+  add("training_save_exercise", "Create or edit an exercise", "Create an exercise or edit its name, set count, Gym weight setting, or Bodyweight difficulty setting.", {
     kind, id: id.optional(), name: z.string().trim().min(1).max(80).optional(),
     setCount: z.number().int().min(1).max(12).optional(), difficultyEnabled: z.boolean().optional(),
+    weightEnabled: z.boolean().optional(),
   }, OS_WRITE_SCOPE, (input) => saveTrainingExercise(env, input));
   add("training_save_set", "Log a Gym or Bodyweight set", "Write one set field using the same validation as SamuelOS Gym. This does not affect habits, tasks, reminders, or Wishlist purchase state.", {
     kind, exerciseId: id, day: date.optional(), setIndex: z.number().int().min(0).max(11),

@@ -113,7 +113,7 @@ export function mountGym(root, { store }) {
     input.addEventListener("input", () => {
       exercise.sets[setIndex][field] = input.value === "" ? "" : Number(input.value);
       markComplete(header, isComplete(exercise.sets, {
-        needsWeight: mode === "gym",
+        needsWeight: exercise.weightEnabled,
         requireDifficulty: exercise.difficultyEnabled,
       }));
       const key = `${mode}:${exercise.id}`;
@@ -134,7 +134,7 @@ export function mountGym(root, { store }) {
     const header = el("div", "gym-exercise-head");
     header.append(el("h2", "gym-exercise-name", exercise.name));
     markComplete(header, isComplete(exercise.sets, {
-      needsWeight: mode === "gym",
+      needsWeight: exercise.weightEnabled,
       requireDifficulty: exercise.difficultyEnabled,
     }));
 
@@ -147,7 +147,7 @@ export function mountGym(root, { store }) {
         const index = rowStart + rowIndex;
         const column = el("div", "gym-set");
         column.append(el("h3", "gym-set-title", `Set ${index + 1}`));
-        if (mode === "gym") column.append(inputFor(exercise, set, index, "weight", header));
+        if (exercise.weightEnabled) column.append(inputFor(exercise, set, index, "weight", header));
         column.append(inputFor(exercise, set, index, "reps", header));
         if (exercise.difficultyEnabled) column.append(inputFor(exercise, set, index, "difficulty", header));
         row.append(column);
