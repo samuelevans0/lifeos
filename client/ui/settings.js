@@ -777,6 +777,11 @@ function buildExercisesSection(store, kind) {
 
   const list = document.createElement("div");
   list.className = "settings-list";
+  const archivedHeading = document.createElement("p");
+  archivedHeading.className = "settings-subheading";
+  archivedHeading.textContent = "Archived";
+  const archivedList = document.createElement("div");
+  archivedList.className = "settings-list";
   wrap.append(hint);
   if (isGym) {
     const listDifficulty = document.createElement("label");
@@ -808,15 +813,37 @@ function buildExercisesSection(store, kind) {
     });
     wrap.append(listDifficulty);
   }
-  wrap.append(form, list);
+  wrap.append(form, list, archivedHeading, archivedList);
 
   async function refresh() {
-    const exercises = await model.listExercises();
+    const [exercises, archived] = await Promise.all([model.listExercises(), model.listArchived()]);
     list.textContent = "";
+    archivedList.textContent = "";
+    archivedHeading.hidden = !archived.length;
+    archivedList.hidden = !archived.length;
+    for (const exercise of archived) {
+      const row = document.createElement("div");
+      row.className = "settings-row";
+      const name = document.createElement("span");
+      name.className = "settings-row-name";
+      name.textContent = exercise.name;
+      const unarchive = document.createElement("button");
+      unarchive.type = "button";
+      unarchive.className = "settings-action";
+      unarchive.textContent = "Unarchive";
+      unarchive.setAttribute("aria-label", `Unarchive ${exercise.name}`);
+      unarchive.addEventListener("click", async () => {
+        unarchive.disabled = true;
+        await model.unarchive(exercise.id);
+        await refresh();
+      });
+      row.append(name, unarchive);
+      archivedList.append(row);
+    }
     if (!exercises.length) {
       const empty = document.createElement("p");
       empty.className = "settings-empty";
-      empty.textContent = "No exercises yet.";
+      empty.textContent = archived.length ? "No active exercises." : "No exercises yet.";
       list.append(empty);
       return;
     }
@@ -880,21 +907,19 @@ function buildExercisesSection(store, kind) {
       down.textContent = "Down";
       down.disabled = index === exercises.length - 1;
       down.addEventListener("click", async () => { await model.move(exercise.id, 1); await refresh(); });
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "settings-action settings-action-danger";
-      remove.textContent = "Remove";
-      let armed = false;
-      remove.addEventListener("click", async () => {
-        if (!armed) {
-          armed = true;
-          remove.textContent = "Sure?";
-          return;
-        }
+      // Archiving hides the exercise from the workout but keeps it and its
+      // logs, so it needs no confirmation: Unarchive below undoes it.
+      const archive = document.createElement("button");
+      archive.type = "button";
+      archive.className = "settings-action";
+      archive.textContent = "Archive";
+      archive.setAttribute("aria-label", `Archive ${exercise.name}`);
+      archive.addEventListener("click", async () => {
+        archive.disabled = true;
         await model.remove(exercise.id);
         await refresh();
       });
-      row.append(edit, setCount, track, save, up, down, remove);
+      row.append(edit, setCount, track, save, up, down, archive);
       list.append(row);
     });
   }

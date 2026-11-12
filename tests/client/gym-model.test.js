@@ -123,4 +123,21 @@ describe("Gym model", () => {
     await gym.saveSet(bench, "2026-09-15", 0, "difficulty", 7);
     expect((await gym.load("2026-09-15"))[0].difficultyEnabled).toBe(true);
   });
+
+  it("archives an exercise without deleting it and brings it back with its history", async () => {
+    const gym = await fresh();
+    const bench = await gym.add("Bench press", { setCount: 1 });
+    const squat = await gym.add("Squat", { setCount: 1 });
+    await gym.saveSet(bench, "2026-09-14", 0, "weight", 135);
+    await gym.saveSet(bench, "2026-09-14", 0, "reps", 8);
+    await gym.remove(bench);
+    expect((await gym.load("2026-09-15")).map((exercise) => exercise.id)).toEqual([squat]);
+    expect((await gym.listArchived()).map((exercise) => exercise.name)).toEqual(["Bench press"]);
+    await gym.unarchive(bench);
+    expect(await gym.listArchived()).toEqual([]);
+    const loaded = await gym.load("2026-09-15");
+    expect(loaded.map((exercise) => exercise.id)).toEqual([squat, bench]);
+    expect(loaded[1].lastDone).toBe("2026-09-14");
+    expect(loaded[1].previousSets[0].weight).toBe(135);
+  });
 });

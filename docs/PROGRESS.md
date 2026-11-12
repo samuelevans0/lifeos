@@ -126,10 +126,15 @@
 - 2026-11-12: Gym exercises have a per-exercise Weight toggle (pull-ups log
   reps only and still complete), and Settings has one "Track difficulty in
   Gym" switch stored as `gymDifficultyEnabled` on the synced settings row.
-  Absent values mean on, so existing data is unchanged. Suite 1055/1055; a
+  Absent values mean on, so existing data is unchanged. Suite 1053/1053; a
   throwaway-database browser run checked both toggles, completion and
   persistence. Pages deploy `877a4910`; the MCP Worker (`weightEnabled` field)
   is not redeployed because wrangler has no login here.
+- 2026-11-12: Gym and Bodyweight Settings rows say Archive (no confirm,
+  since it is reversible) instead of Remove, and an Archived list under each
+  offers Unarchive. Logs are untouched, so hints and last-done return; an
+  unarchived exercise rejoins at the bottom. Suite 1054/1054 and a local
+  browser run of archive, workout hiding and unarchive passed.
 - Settings now imports phone Obsidian notes from selected `.md` files or a
   normal `.zip` vault export. Imports become separate flat Notes records,
   preserve Markdown unchanged, give colliding names a safe suffix, and leave

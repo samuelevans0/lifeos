@@ -92,12 +92,14 @@ export function createTrainingModel(store, kind = "gym") {
   const config = TRAINING[kind];
   if (!config) throw new Error(`Unknown training kind: ${kind}`);
 
-  async function activeExercises() {
+  async function exercisesWhere(archived) {
     return (await store.list(config.exerciseType))
       .map(exerciseFrom)
-      .filter((exercise) => !exercise.archived)
+      .filter((exercise) => !!exercise.archived === archived)
       .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
   }
+
+  const activeExercises = () => exercisesWhere(false);
 
   async function logsFor(exerciseId, count) {
     return (await store.list(config.logType))
@@ -113,6 +115,8 @@ export function createTrainingModel(store, kind = "gym") {
 
   return {
     listExercises: activeExercises,
+
+    listArchived: () => exercisesWhere(true),
 
     difficultyEnabled: gymDifficulty,
 
@@ -185,6 +189,17 @@ export function createTrainingModel(store, kind = "gym") {
       const row = await store.get(id);
       if (!row || row.type !== config.exerciseType) return undefined;
       await store.put(config.exerciseType, id, { ...row.body, archived: true });
+      return id;
+    },
+
+    // Logs are never touched by archiving, so an unarchived exercise comes
+    // back with its last-time hints. It rejoins at the bottom of the list.
+    async unarchive(id) {
+      const row = await store.get(id);
+      if (!row || row.type !== config.exerciseType) return undefined;
+      const exercises = await activeExercises();
+      const order = exercises.length ? exercises[exercises.length - 1].order + 1 : 0;
+      await store.put(config.exerciseType, id, { ...row.body, archived: false, order });
       return id;
     },
 
