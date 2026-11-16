@@ -273,18 +273,18 @@ export async function getThreadFolder(db, id) {
 }
 
 export async function deleteThread(db, id) {
-  const { results: messages } = await db.prepare("SELECT id, r2_raw_key FROM mail_messages WHERE thread_id = ?").bind(id).all();
-  const r2Keys = [];
-  for (const m of messages) {
-    if (m.r2_raw_key) r2Keys.push(m.r2_raw_key);
-    const { results: atts } = await db.prepare("SELECT r2_key FROM mail_attachments WHERE message_id = ?").bind(m.id).all();
-    for (const a of atts) r2Keys.push(a.r2_key);
-    await db.prepare("DELETE FROM mail_attachments WHERE message_id = ?").bind(m.id).run();
-    await db.prepare("DELETE FROM mail_search WHERE message_id = ?").bind(m.id).run();
-  }
-  await db.prepare("DELETE FROM mail_messages WHERE thread_id = ?").bind(id).run();
-  await db.prepare("DELETE FROM mail_threads WHERE id = ?").bind(id).run();
-  return r2Keys;
+  // One batch regardless of message count; mail_search.message_id is
+  // UNINDEXED, so a per-message DELETE would scan the whole FTS table each time.
+  const inThread = "SELECT id FROM mail_messages WHERE thread_id = ?";
+  const [raw, atts] = await db.batch([
+    db.prepare("SELECT r2_raw_key FROM mail_messages WHERE thread_id = ? AND r2_raw_key IS NOT NULL AND r2_raw_key != ''").bind(id),
+    db.prepare(`SELECT r2_key FROM mail_attachments WHERE message_id IN (${inThread})`).bind(id),
+    db.prepare(`DELETE FROM mail_attachments WHERE message_id IN (${inThread})`).bind(id),
+    db.prepare(`DELETE FROM mail_search WHERE message_id IN (${inThread})`).bind(id),
+    db.prepare("DELETE FROM mail_messages WHERE thread_id = ?").bind(id),
+    db.prepare("DELETE FROM mail_threads WHERE id = ?").bind(id),
+  ]);
+  return [...raw.results.map((m) => m.r2_raw_key), ...atts.results.map((a) => a.r2_key)];
 }
 
 // Permanently removes anything that has sat in Trash for maxAgeSec (default
@@ -349,10 +349,12 @@ export async function searchMail(db, { q, cursor, pageSize = 50 }) {
   ).bind(ftsQuery, pageSize + 1, offset).all();
   const page = results.slice(0, pageSize);
   const nextCursor = results.length > pageSize ? String(offset + pageSize) : null;
-  const threads = [];
-  for (const row of page) {
-    const t = await db.prepare(`${THREAD_LIST_SELECT} WHERE t.id = ?`).bind(row.thread_id).first();
-    if (t) threads.push(mapThreadRow(t));
-  }
+  if (!page.length) return { threads: [], nextCursor };
+  const ids = page.map((row) => row.thread_id);
+  const { results: rows } = await db.prepare(
+    `${THREAD_LIST_SELECT} WHERE t.id IN (${ids.map(() => "?").join(",")})`
+  ).bind(...ids).all();
+  const byId = new Map(rows.map((t) => [t.id, t]));
+  const threads = ids.filter((tid) => byId.has(tid)).map((tid) => mapThreadRow(byId.get(tid)));
   return { threads, nextCursor };
 }
