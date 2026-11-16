@@ -1,5 +1,18 @@
 # Build log
 
+## Mail query batching, 2026-11-15
+
+- Efficiency audit: `deleteThread` issued three queries per message, and
+  each `mail_search` delete scanned the whole FTS table because
+  `message_id` is UNINDEXED. It is now one `db.batch` with `IN` subqueries,
+  which also makes the delete atomic. `searchMail` fetched each result
+  thread separately; it now loads the page in one `IN (...)` query and keeps
+  the FTS order.
+- Verification: suite 1054/1054. Deployed `d612b296` (rollback
+  `38a30339`); live `app.js`/`sw.js` match the local build. This deploy also
+  shipped the 2026-11-12 Archive commit `ffca2d3`. Live mail delete and
+  search were not exercised because they need the owner login.
+
 ## Burned Temp Mail addresses, 2026-10-05
 
 - Manual burns and scheduled expiry now retain the address name in a separate
