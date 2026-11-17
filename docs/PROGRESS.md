@@ -1,5 +1,23 @@
 # Build log
 
+## Finances transactions and recurring bills, 2026-11-17
+
+- Liquid is now bank and cash only (the per-holding checkbox is gone); a new
+  Assets figure sits beside it. Snapshots now store `assets` too; earlier
+  snapshots counted liquid by the old checkbox.
+- `finance_txn` records: deposit, withdrawal, transfer (bank/cash) and buy,
+  sell (quantity only; Samuel adjusts the money side by hand). Holdings store
+  a starting figure and the current one is derived, so offline entries from
+  two devices both survive sync. Changes that take a holding below zero are
+  refused. Removing a holding folds its transfers into the other account.
+- `finance_recurring` bills (weekly, monthly, yearly; month-end anchored)
+  show in a due box at the top with Record or Skip. Plan:
+  `docs/superpowers/plans/2026-11-17-finances-transactions.md`.
+- Verification: suite 1075/1075, `verify:finances` (now with transactions,
+  bills, hide and 390px checks) and `verify:mobile` 21/21 pass locally.
+  Deployed `7bdfcab6` (rollback `e0933044`); live health 200, `app.js` and
+  `app.css` match the build. Live prices still need a logged-in check.
+
 ## Efficiency audit pass 2 and line endings, 2026-11-17
 
 - Restored LF in the 173 files that auto-commit `7c8319d` churned to CRLF
