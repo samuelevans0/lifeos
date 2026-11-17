@@ -1,5 +1,25 @@
 # Build log
 
+## Efficiency audit pass 2 and line endings, 2026-11-17
+
+- Restored LF in the 173 files that auto-commit `7c8319d` churned to CRLF
+  (content identical under `--ignore-cr-at-eol`) and pinned LF with
+  `.gitattributes`. The four files a parallel finances session had open
+  (`client/main.js`, `package.json`, `public/app.css`, `src/index.js`) were
+  left alone; `.gitattributes` normalizes them when that work is committed.
+  Suite 1054/1054 on a clean worktree. The HEAD build is byte-identical to
+  live, so no deploy was needed.
+- Measured: `app.js` 256KB/72KB gz, all own code (settings.js largest, 31KB);
+  `app.css` 159KB/34KB gz; `_worker.js` 185KB/56KB gz, of which postal-mime is
+  72KB (needed for mail parsing). Client polling already pauses when hidden.
+  Unused CSS is about 0.7KB (habit-grid/cell, tm-address-tab, task-at and
+  similar); not removed while app.css is being edited by the finances work.
+- Open decision: every minute `/api/tick` reads all event, reminder and
+  feed_reminder rows from `records`, which has no index on `type`. Production
+  row counts were not measured.
+- Note: `repo-backup/commit.sh` runs `git add -A`, so it was not used while
+  another session had uncommitted work; commits used exact paths instead.
+
 ## Finances app, 2026-11-17
 
 - New dock app (`#/finances`): holdings entered by hand (stocks, crypto,
