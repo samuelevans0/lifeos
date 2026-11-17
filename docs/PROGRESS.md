@@ -30,10 +30,11 @@
   edge cache, failures not cached. A missing price is left out of totals and
   blocks that day's snapshot; saved prices show as "Last known price".
 - Verification: suite 1067/1067, `verify:finances` and `verify:mobile` pass
-  locally with real Yahoo prices. Not deployed: wrangler had no
-  `CLOUDFLARE_API_TOKEN` in this session. After deploy, check `/api/prices`
+  locally with real Yahoo prices. Deployed `e0933044` (rollback
+  `d612b296`); live health 200, `/api/prices` 401 without a session, `app.js`
+  and `app.css` match the build. Still unchecked: `/api/prices`
   returns prices from the Worker (if Yahoo blocks Cloudflare, move stocks to
-  Stooq CSV). Rollback target is `d612b296`.
+  Stooq CSV), which needs a logged-in check.
 
 ## Mail query batching, 2026-11-15
 
