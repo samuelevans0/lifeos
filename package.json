@@ -19,6 +19,7 @@
     "verify:mobile": "node scripts/verify-mobile.mjs",
     "verify:tempmail": "node scripts/verify-tempmail.mjs",
     "verify:mail": "node scripts/verify-mail.mjs",
+    "verify:finances": "node scripts/verify-finances.mjs",
     "stamp": "node scripts/stamp-build.mjs"
   },
   "dependencies": {

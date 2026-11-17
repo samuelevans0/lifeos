@@ -19,6 +19,7 @@ import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountNotes } from "./ui/notes.js";
 import { mountGym } from "./ui/gym.js";
 import { mountWishlist } from "./ui/wishlist.js";
+import { mountFinances } from "./ui/finances.js";
 import { mountTempmail } from "./ui/tempmail-menu.js";
 import { prefetchAddresses } from "./ui/tempmail-address-landing.js";
 import { mountMail } from "./ui/mail.js";
@@ -229,13 +230,14 @@ const CARDS = [
   calendarCard(),
 ];
 
-// Seven slots. "mail" replaces the never-built "timer" placeholder --
+// Eight slots. "mail" replaces the never-built "timer" placeholder --
 // Phase 5b's scope decision (see the design doc and
 // [[2026-09-03 Phase 5b (My Email absorption) scope decided]]): giving up
 // the unbuilt Phase 6 reservation rather than growing the dock past five
 // tiles or merging Mail into Temp Mail's tile. Gym is the first later app to
 // intentionally grow the dock: Samuel wants it alongside the daily tools,
-// not hidden behind Settings or folded into another app.
+// not hidden behind Settings or folded into another app. Finances (2026-11-17)
+// follows the same reasoning.
 const DOCK = [
   { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
@@ -243,6 +245,7 @@ const DOCK = [
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
   { id: "gym", label: "Gym", icon: "GY", enabled: true },
   { id: "wishlist", label: "Wishlist", icon: "WL", enabled: true },
+  { id: "finances", label: "Finances", icon: "FN", enabled: true },
   { id: "settings", label: "Settings", icon: "ST", enabled: true },
 ];
 
@@ -540,6 +543,44 @@ function closeWishlist() {
   if (wishlistMount) wishlistMount.textContent = "";
 }
 
+// Finances shares Wishlist's local-first overlay lifecycle.
+let financesMount = null;
+let financesUnmount = null;
+let financesOpen = false;
+
+function openFinances() {
+  if (financesOpen) return;
+  financesOpen = true;
+  setOverlayOpen(true);
+  if (!financesMount) {
+    financesMount = document.createElement("div");
+    document.body.append(financesMount);
+  }
+  const mountEl = financesMount;
+  getStore()
+    .then((store) => { if (financesOpen) financesUnmount = mountFinances(mountEl, { store }); })
+    .catch((err) => {
+      console.error("finances failed to mount:", err);
+      financesUnmount = null;
+      mountEl.textContent = "";
+      const message = document.createElement("p");
+      message.className = "settings-error";
+      message.textContent = "Couldn't load Finances. Reload to try again.";
+      mountEl.append(message);
+    });
+}
+
+function closeFinances() {
+  if (!financesOpen) return;
+  financesOpen = false;
+  setOverlayOpen(false);
+  if (financesUnmount) {
+    financesUnmount();
+    financesUnmount = null;
+  }
+  if (financesMount) financesMount.textContent = "";
+}
+
 // Temp Mail's overlay, same lazily-created mount pattern as Notes above.
 // mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
 // involved, per the design doc -- so this follows the Settings/Calendar
@@ -644,38 +685,43 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openSettings();
+    closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openCalendar();
+    closeSettings(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
     return;
   }
   if (location.hash === "#/notes") {
-    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openNotes();
+    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openNotes();
     if (shellHandle) shellHandle.setActiveApp("notes");
     return;
   }
   if (location.hash === "#/tempmail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeMail(); openTempmail();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
     if (shellHandle) shellHandle.setActiveApp("tempmail");
     return;
   }
   if (location.hash === "#/mail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); openMail();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeFinances(); openMail();
     if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   if (location.hash === "#/gym") {
-    closeSettings(); closeCalendar(); closeNotes(); closeWishlist(); closeTempmail(); closeMail(); openGym();
+    closeSettings(); closeCalendar(); closeNotes(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openGym();
     if (shellHandle) shellHandle.setActiveApp("gym");
     return;
   }
   if (location.hash === "#/wishlist") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeTempmail(); closeMail(); openWishlist();
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
     if (shellHandle) shellHandle.setActiveApp("wishlist");
+    return;
+  }
+  if (location.hash === "#/finances") {
+    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openFinances();
+    if (shellHandle) shellHandle.setActiveApp("finances");
     return;
   }
   closeSettings();
@@ -685,6 +731,7 @@ function syncOverlaysWithHash() {
   closeWishlist();
   closeTempmail();
   closeMail();
+  closeFinances();
   if (shellHandle) shellHandle.setActiveApp(null);
 }
 
@@ -703,6 +750,7 @@ function onNavigate(id) {
   if (id === "mail") location.hash = "#/mail";
   if (id === "gym") location.hash = "#/gym";
   if (id === "wishlist") location.hash = "#/wishlist";
+  if (id === "finances") location.hash = "#/finances";
 }
 
 // Task 15A is the first task to import this module from a test (Step 1's

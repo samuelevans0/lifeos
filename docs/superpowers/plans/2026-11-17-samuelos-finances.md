@@ -1,6 +1,6 @@
 # SamuelOS Finances (Phase 2 finances), plan
 
-Status: awaiting Samuel's approval, 2026-11-17.
+Status: approved 2026-11-17 as a dock app only (no dashboard card).
 
 ## Why
 
@@ -16,12 +16,12 @@ enter holdings by hand and see what they are worth.
 
 ## What he gets
 
-- Finances card on the dashboard (the slot the original layout reserved):
+- Finances app on the dock (Samuel chose an app over a dashboard card):
   net worth, liquid value, change since last snapshot, eye toggle.
-- Finances app from the dock: holdings grouped by type, add/edit/delete,
+- Holdings grouped by type, add/edit/delete,
   each row showing quantity, price, value and its liquid flag.
 - History chart: net and liquid lines, ranges 1M / 3M / 1Y / All.
-- Hide mode replaces every money figure with dots, chart included (axis
+- Hide mode replaces every money figure and quantity with dots, chart included (axis
   values hidden, shape kept).
 
 ## Data
@@ -43,9 +43,9 @@ and export work unchanged:
 - New `GET /api/prices?symbols=` behind the existing session gate. It never
   sees holdings, only symbols.
 - Source: Yahoo chart endpoint for stocks, crypto (`BTC-USD`) and metal spot
-  proxies (`GC=F`, `SI=F`, `PL=F`, `PA=F`). Cached 15 minutes in D1
-  (`price_cache` table, one migration) so repeat opens cost no upstream call.
-- Fallbacks: CoinGecko for crypto if Yahoo fails; any holding can carry a
+  proxies (`GC=F`, `SI=F`, `PL=F`, `PA=F`). Cached 15 minutes in the edge cache
+  (no migration) so repeat opens cost no upstream call.
+- Fallback: any priced holding can carry a
   manual price. A failed or stale price shows its age and keeps the last
   value instead of zeroing the total.
 - First task verifies Yahoo answers from a deployed Worker before building on
