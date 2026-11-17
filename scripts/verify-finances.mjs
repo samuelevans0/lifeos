@@ -71,22 +71,54 @@ function check(name, ok, detail = "") {
 
 const money = (text) => Number(String(text).replace(/[^0-9.]/g, ""));
 
-async function addHolding(page, kind, values, { liquid = true } = {}) {
-  await page.click(".finance-holdings-head .finance-primary");
-  await page.click(`.finance-kind-radio[value="${kind}"]`);
+// Fills the open form by field label; selects match an option's value or text.
+async function fill(page, values) {
   for (const [label, value] of Object.entries(values)) {
-    const handle = await page.evaluateHandle((text) => [...document.querySelectorAll(".finance-field")]
+    const handle = await page.evaluateHandle((text) => [...document.querySelectorAll(".finance-form:not([hidden]) .finance-field")]
       .find((f) => !f.hidden && f.querySelector(".finance-label").textContent === text)
       ?.querySelector("input, select"), label);
     const tag = await handle.evaluate((n) => n?.tagName);
-    if (!tag) throw new Error(`no field ${label} for ${kind}`);
-    if (tag === "SELECT") await handle.select(value);
-    else await handle.type(String(value));
+    if (!tag) throw new Error(`no field ${label}`);
+    if (tag === "SELECT") {
+      await handle.evaluate((n, v) => {
+        n.value = [...n.options].find((o) => o.value === v || o.text.startsWith(v)).value;
+        n.dispatchEvent(new Event("change", { bubbles: true }));
+      }, String(value));
+    } else {
+      await handle.evaluate((n) => { n.value = ""; });
+      await handle.type(String(value));
+    }
   }
-  const checked = await page.$eval(".finance-liquid", (n) => n.checked);
-  if (checked !== liquid) await page.click(".finance-liquid");
-  await page.click(".finance-form .finance-primary");
 }
+
+const openForm = (page, title) => page.evaluate((t) => [...document.querySelectorAll(".finance-holdings-head")]
+  .find((h) => h.querySelector("h2").textContent === t).querySelector(".finance-primary").click(), title);
+// Waits for the save to finish: the form closes, or it shows an error.
+async function submit(page) {
+  await page.click(".finance-form:not([hidden]) .finance-primary");
+  await page.waitForFunction(() => {
+    const open = document.querySelector(".finance-form:not([hidden])");
+    return !open || open.querySelector(".finance-form-error").textContent;
+  }, { timeout: 10000 });
+}
+const formError = (page) => page.$eval(".finance-form:not([hidden]) .finance-form-error", (n) => n.textContent);
+const figure = async (page, n) => money(await page.$eval(`.finance-figure:nth-child(${n}) .finance-figure-value`, (x) => x.textContent));
+
+async function addHolding(page, kind, values) {
+  await openForm(page, "Holdings");
+  await page.click(`.finance-form:not([hidden]) .finance-kind-radio[value="${kind}"]`);
+  await fill(page, values);
+  await submit(page);
+}
+
+async function addTxn(page, kind, values) {
+  await openForm(page, "Transactions");
+  await page.click(`.finance-form:not([hidden]) .finance-kind-radio[value="${kind}"]`);
+  await fill(page, values);
+  await submit(page);
+}
+
+const holdingRows = ".finance-groups .finance-row";
 
 async function waitForPrices(page) {
   await page.waitForFunction(() => !document.querySelector(".finance-price-status")?.textContent.includes("Updating"), { timeout: 20000 });
@@ -125,22 +157,23 @@ await addHolding(page, "stock", { Ticker: "AAPL", Shares: "2" });
 await waitForPrices(page);
 await addHolding(page, "crypto", { Coin: "btc", Amount: "0.01" });
 await waitForPrices(page);
-await addHolding(page, "metal", { Metal: "gold", Weight: "1" }, { liquid: false });
+await addHolding(page, "metal", { Metal: "gold", Weight: "1" });
 await waitForPrices(page);
 await addHolding(page, "bank", { Account: "Checking", Balance: "1000" });
 await addHolding(page, "cash", { Amount: "40" });
-await page.waitForFunction(() => document.querySelectorAll(".finance-row").length === 5, { timeout: 10000 });
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 10000 }, holdingRows);
 
-const rows = await page.$$eval(".finance-row", (ns) => ns.map((n) => n.textContent));
+const rows = await page.$$eval(holdingRows, (ns) => ns.map((n) => n.textContent));
 check("five holdings listed", rows.length === 5, rows.join(" | "));
 check("unnamed stock takes the company name", rows[0].startsWith("Apple"), rows[0]);
 const priced = await page.$$eval(".finance-row-value", (ns) => ns.map((n) => n.textContent));
 check("every holding has a value", priced.every((t) => t !== "—"), priced.join(", "));
-const net = money(await page.$eval(".finance-figure:nth-child(1) .finance-figure-value", (n) => n.textContent));
-const liquid = money(await page.$eval(".finance-figure:nth-child(2) .finance-figure-value", (n) => n.textContent));
+const net = await figure(page, 1);
+const liquid = await figure(page, 2);
+const assets = await figure(page, 3);
 check("net counts everything", net > 1040 + 2 * 50, `net ${net}`);
-check("liquid leaves out the gold", liquid < net && liquid > 1040, `liquid ${liquid} net ${net}`);
-check("not-liquid tag on the gold", rows.some((t) => t.includes("Gold") && t.includes("Not liquid")));
+check("liquid is bank and cash only", liquid === 1040, `liquid ${liquid}`);
+check("assets is everything else", Math.abs(assets - (net - liquid)) < 0.02, `assets ${assets} net ${net}`);
 check("price status names a time", /Prices at/.test(await page.$eval(".finance-price-status", (n) => n.textContent)));
 
 // No sideways scroll at phone width.
@@ -173,24 +206,67 @@ const status = await page.$eval(".finance-price-status", (n) => n.textContent);
 check("unknown ticker reported", status.includes("1 without a price"), status);
 
 // Remove it, with the confirm step.
-const rowsNow = await page.$$(".finance-row");
+const rowsNow = await page.$$(holdingRows);
 for (const row of rowsNow) {
   if ((await row.evaluate((n) => n.textContent)).includes("ZZQQX")) { await row.click(); break; }
 }
 await page.click(".finance-remove");
 check("remove asks once more", (await page.$eval(".finance-remove", (n) => n.textContent)) === "Remove for good?");
 await page.click(".finance-remove");
-await page.waitForFunction(() => document.querySelectorAll(".finance-row").length === 5, { timeout: 5000 });
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
 check("removed holding is gone", true);
 
+// Transactions.
+await addTxn(page, "deposit", { Account: "Checking", Amount: "200", Note: "Paycheck" });
+await page.waitForFunction(() => document.querySelector(".finance-figure:nth-child(2) .finance-figure-value").textContent === "$1,240.00", { timeout: 5000 });
+check("deposit raises liquid", true);
+await addTxn(page, "transfer", { From: "Checking", To: "Cash", Amount: "50" });
+await page.waitForFunction(() => document.body.textContent.includes("Checking → Cash"), { timeout: 5000 });
+const accountValues = await page.$$eval(holdingRows, (ns) => ns.map((n) => n.textContent));
+check("transfer moves money between accounts", accountValues.some((t) => t.includes("Checking") && t.includes("$1,150.00"))
+  && accountValues.some((t) => t.startsWith("Cash") && t.includes("$90.00")), accountValues.join(" | "));
+check("transfer leaves liquid unchanged", (await figure(page, 2)) === 1240);
+await addTxn(page, "withdraw", { Account: "Cash", Amount: "500" });
+check("overdraw refused", (await formError(page)) === "That would take Cash below zero.", await formError(page));
+await page.keyboard.press("Escape");
+await addTxn(page, "buy", { Holding: "Apple Inc.", Shares: "1" });
+await page.waitForFunction(() => document.body.textContent.includes("AAPL · 3 shares"), { timeout: 5000 });
+check("buy raises the share count", true);
+
+// A recurring bill due today, recorded from the due list.
+await openForm(page, "Recurring bills");
+await fill(page, { Name: "Rent", Amount: "100", "Paid from": "Checking" });
+await submit(page);
+await page.waitForFunction(() => document.querySelector(".finance-due:not([hidden])")?.textContent.includes("1 bill due"), { timeout: 5000 });
+check("due bill shown at the top", true);
+await page.click(".finance-due .finance-primary");
+await page.waitForFunction(() => document.querySelector(".finance-due").hidden, { timeout: 5000 });
+check("recording the bill withdraws it", (await figure(page, 2)) === 1140, String(await figure(page, 2)));
+const billText = await page.evaluate(() => [...document.querySelectorAll(".finance-body > .finance-list")].at(-1).textContent);
+check("bill moves to its next date", /Monthly · Checking · next/.test(billText), billText);
+const txnText = await page.$$eval(".finance-list .finance-row", (ns) => ns.map((n) => n.textContent).join(" | "));
+check("transactions listed newest first with notes", txnText.includes("Withdrawal") && txnText.includes("Rent") && txnText.includes("Paycheck"), txnText);
+await page.click(".finance-head-actions .finance-button");
+const maskedTxns = await page.$$eval(".finance-list .finance-row-value", (ns) => ns.map((n) => n.textContent).join(" "));
+check("hide masks transaction and bill amounts", !/\d/.test(maskedTxns), maskedTxns);
+await page.click(".finance-head-actions .finance-button");
+const overflowAfter = await page.evaluate(() => {
+  const panel = document.querySelector(".finance-body");
+  return panel.scrollWidth - panel.clientWidth;
+});
+check("no horizontal overflow with transactions at 390px", overflowAfter <= 0, `${overflowAfter}px`);
+await page.evaluate(() => [...document.querySelectorAll(".finance-holdings-head")].at(1).scrollIntoView());
+await page.screenshot({ path: `${SHOTS}/finances-390-transactions.png` });
+
 // Price service down: last known prices stay, with a message.
+const netBeforeFail = await figure(page, 1);
 await page.setRequestInterception(true);
 const blockPrices = (req) => (req.url().includes("/api/prices") ? req.abort() : req.continue());
 page.on("request", blockPrices);
 await page.click(".finance-text-button");
 await page.waitForFunction(() => document.querySelector(".finance-price-status").textContent.includes("Couldn't reach"), { timeout: 10000 });
 const netAfterFail = money(await page.$eval(".finance-figure-value", (n) => n.textContent));
-check("failed refresh keeps the last totals", Math.abs(netAfterFail - net) < net * 0.05, `${netAfterFail} vs ${net}`);
+check("failed refresh keeps the last totals", Math.abs(netAfterFail - netBeforeFail) < 0.02, `${netAfterFail} vs ${netBeforeFail}`);
 check("rows marked as last known price", (await page.$$(".finance-tag-warn")).length >= 3);
 page.off("request", blockPrices);
 await page.setRequestInterception(false);

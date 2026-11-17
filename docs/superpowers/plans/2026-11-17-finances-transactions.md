@@ -1,6 +1,6 @@
 # Finances transactions, plan
 
-Status: awaiting approval (2026-11-17).
+Status: approved and built 2026-11-17. Added at approval: an Assets figure (everything but bank and cash) beside Liquid, liquid fixed to bank and cash (checkbox removed), and recurring bills that come due and wait for Record or Skip. Removing a holding also removes its recurring bills.
 
 ## Decisions (Samuel, 2026-11-17)
 
