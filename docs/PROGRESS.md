@@ -1,5 +1,20 @@
 # Build log
 
+## Finances app, 2026-11-17
+
+- New dock app (`#/finances`): holdings entered by hand (stocks, crypto,
+  bank accounts, metals, cash), net and liquid totals, daily snapshots as
+  `finance_snapshot` records, step-line history (1M/3M/1Y/All), and a hide
+  toggle remembered per device. Assets only, USD only.
+- `GET /api/prices` behind the session gate: Yahoo chart endpoint, 15-minute
+  edge cache, failures not cached. A missing price is left out of totals and
+  blocks that day's snapshot; saved prices show as "Last known price".
+- Verification: suite 1067/1067, `verify:finances` and `verify:mobile` pass
+  locally with real Yahoo prices. Not deployed: wrangler had no
+  `CLOUDFLARE_API_TOKEN` in this session. After deploy, check `/api/prices`
+  returns prices from the Worker (if Yahoo blocks Cloudflare, move stocks to
+  Stooq CSV). Rollback target is `d612b296`.
+
 ## Mail query batching, 2026-11-15
 
 - Efficiency audit: `deleteThread` issued three queries per message, and
