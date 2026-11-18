@@ -232,3 +232,30 @@ describe("what was paid", () => {
     expect((await finance.holdings())[0]).toMatchObject({ name: "Cold wallet", cost: 30000 });
   });
 });
+
+describe("finance order", () => {
+  it("keeps a dragged order within a type, through edits, and newcomers go last", async () => {
+    const finance = await fresh();
+    const a = await finance.add({ kind: "stock", symbol: "AAPL", quantity: "1" });
+    const b = await finance.add({ kind: "stock", symbol: "MSFT", quantity: "1" });
+    const c = await finance.add({ kind: "stock", symbol: "NVDA", quantity: "1" });
+    const bank = await finance.add({ kind: "bank", name: "Checking", balance: "5" });
+    const stocks = async () => (await finance.holdings()).filter((h) => h.kind === "stock").map((h) => h.id);
+    await finance.reorder([c, a, b]);
+    expect(await stocks()).toEqual([c, a, b]);
+    await finance.update(a, { quantity: "2" });
+    expect(await stocks()).toEqual([c, a, b]);
+    const d = await finance.add({ kind: "stock", symbol: "TSLA", quantity: "1" });
+    expect(await stocks()).toEqual([c, a, b, d]);
+    await expect(finance.reorder([c, a])).rejects.toThrow(FinanceValidationError);
+    await expect(finance.reorder([c, a, b, d, bank])).rejects.toThrow(FinanceValidationError);
+  });
+
+  it("saves the section order and fills in types it has not seen", async () => {
+    const finance = await fresh();
+    expect(await finance.kindOrder()).toEqual(["stock", "crypto", "metal", "bank", "cash"]);
+    await finance.setKindOrder(["bank", "cash", "crypto", "stock", "metal"]);
+    expect(await finance.kindOrder()).toEqual(["bank", "cash", "crypto", "stock", "metal"]);
+    await expect(finance.setKindOrder(["bank"])).rejects.toThrow(FinanceValidationError);
+  });
+});

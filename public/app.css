@@ -2095,6 +2095,12 @@ body.dnd-active {
 .finance-due-actions { display: flex; gap: 0.35rem; }
 .finance-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--line); }
 .finance-group-title { color: var(--dim); font-size: 0.63rem; font-weight: 400; }
+.finance-hint { color: var(--dim); font-size: 0.72rem; }
+.finance-hint[hidden] { display: none; }
+[data-dnd-group] > .finance-row, [data-dnd-group] > .finance-group > .finance-group-head, .finance-wallet { cursor: grab; }
+.finance-row, .finance-group-head { -webkit-touch-callout: none; }
+@media (hover: none) { .finance-row, .finance-group-head { -webkit-user-select: none; user-select: none; } }
+.finance-group.dragging, .finance-wallet-entry.dragging { outline-offset: 0; }
 .finance-row.finance-wallet { grid-template-columns: minmax(0, 1fr) auto auto; }
 .finance-chevron { width: 0.45rem; height: 0.45rem; margin: 0 0.15rem 0.2rem 0; border-right: 1.5px solid var(--dim); border-bottom: 1.5px solid var(--dim); transform: rotate(45deg); transition: transform 160ms ease-out; }
 .finance-wallet[aria-expanded="true"] .finance-chevron { margin-bottom: -0.2rem; transform: rotate(-135deg); }

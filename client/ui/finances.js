@@ -8,6 +8,7 @@ import {
   createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
   priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, gainOf,
 } from "../core/finance-model.js";
+import { makeSortable } from "./dnd.js";
 
 const PRICES_KEY = "finance-prices";
 const HIDDEN_KEY = "finance-hidden";
@@ -141,6 +142,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   let txns = [];
   let bills = [];
   let showAllTxns = false;
+  let kindOrder = Object.keys(KINDS);
   const openWallets = new Set();
   let alive = true;
 
@@ -260,7 +262,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const billForm = buildBillForm();
 
   const balancesHead = el("div", "finance-holdings-head");
-  balancesHead.append(el("h2", "finance-section-title", "Balances"));
+  const reorderHint = el("span", "finance-hint", "Hold and drag to reorder");
+  balancesHead.append(el("h2", "finance-section-title", "Balances"), reorderHint);
   const list = el("div", "finance-groups");
 
   const historyTitle = el("div", "finance-holdings-head");
@@ -733,8 +736,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   // Inside a wallet the shared name is already the heading, so each coin
   // shows its market name.
   function holdingRow(h, v, inWallet = false) {
-    const row = el("button", "finance-row");
-    row.type = "button";
+    const row = pressable("finance-row");
+    row.dataset.id = h.id;
     const title = inWallet ? label({ ...h, name: "" }) : label(h);
     row.setAttribute("aria-label", `Edit ${title}`);
     const info = el("span", "finance-row-info");
@@ -754,7 +757,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       figure.append(line);
     }
     row.append(info, figure);
-    row.addEventListener("click", () => { closeForms(); form.open(h); });
+    onPress(row, row, () => { closeForms(); form.open(h); });
     return row;
   }
 
@@ -764,7 +767,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     coins.id = `finance-wallet-${[...walletName].map((c) => c.charCodeAt(0).toString(36)).join("-")}`;
     coins.hidden = !open;
     for (const { h, v } of items) coins.append(holdingRow(h, v, true));
-    const row = button("finance-row finance-wallet");
+    const row = pressable("finance-row finance-wallet");
     row.setAttribute("aria-expanded", String(open));
     row.setAttribute("aria-controls", coins.id);
     const info = el("span", "finance-row-info");
@@ -777,13 +780,58 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const chevron = el("span", "finance-chevron");
     chevron.setAttribute("aria-hidden", "true");
     row.append(info, figure, chevron);
-    row.addEventListener("click", () => {
+    // The wallet moves as one: row and coins share an entry in the list.
+    const entry = el("div", "finance-wallet-entry");
+    entry.dataset.id = `wallet:${walletName.toLowerCase()}`;
+    onPress(row, entry, () => {
       const now = coins.hidden;
       coins.hidden = !now;
       row.setAttribute("aria-expanded", String(now));
       if (now) openWallets.add(walletName); else openWallets.delete(walletName);
     });
-    return [row, coins];
+    entry.append(row, coins);
+    makeSortable(coins, { group: `finance-coins-${entry.dataset.id}`, onReorder: () => saveOrder(entry.parentElement) });
+    return entry;
+  }
+
+  // Rows are not <button>s because the drag code leaves real buttons alone;
+  // they act like one for keyboard and screen reader use.
+  function pressable(className) {
+    const node = el("div", className);
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    return node;
+  }
+
+  // A click that ends a drag is not a press. The drag marks the moved
+  // element, which for a wallet is its entry rather than the row.
+  function onPress(node, moved, run) {
+    node.addEventListener("click", () => { if (!moved.dataset.dndSuppressClick) run(); });
+    node.addEventListener("keydown", (event) => {
+      if (event.target !== node || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      run();
+    });
+  }
+
+  // Saves one type's order as it now stands on screen, wallets expanded.
+  async function saveOrder(entries) {
+    const ids = [];
+    for (const child of entries.children) {
+      if (!child.dataset.id) continue;
+      if (child.dataset.id.startsWith("wallet:")) {
+        for (const coin of child.querySelector(".finance-wallet-coins").children) ids.push(coin.dataset.id);
+      } else ids.push(child.dataset.id);
+    }
+    try { await model.reorder(ids); } catch { /* the reload below puts it back */ }
+    await reload();
+  }
+
+  async function saveKindOrder() {
+    const shown = [...list.children].map((n) => n.dataset.id).filter(Boolean);
+    const rest = kindOrder.filter((k) => !shown.includes(k));
+    try { await model.setKindOrder([...shown, ...rest]); } catch { /* reload restores it */ }
+    await reload();
   }
 
   // Coin names already in use, offered when naming a coin.
@@ -792,23 +840,29 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   }
 
   function renderHoldings() {
+    // A price refresh landing mid-drag would rebuild the list out from under
+    // the finger; the drop reloads it anyway.
+    if (list.querySelector(".dragging")) return;
+    reorderHint.hidden = holdings.length < 2;
     list.textContent = "";
     if (!holdings.length) {
       list.append(el("p", "finance-empty", "Nothing here yet. Tap + to add a bank account, cash, stock, coin or metal."));
       return;
     }
-    for (const kind of Object.keys(KINDS)) {
+    for (const kind of kindOrder) {
       const group = holdings.filter((h) => h.kind === kind);
       if (!group.length) continue;
       const section = el("section", "finance-group");
+      section.dataset.id = kind;
       const valued = group.map((h) => ({ h, v: valueHolding(h, prices) }));
       const subtotal = valued.reduce((sum, { v }) => sum + (v.value ?? 0), 0);
       const groupHead = el("div", "finance-group-head");
       groupHead.append(el("h3", "finance-group-title", KINDS[kind].label), el("span", "finance-group-total", money(subtotal)));
-      section.append(groupHead);
+      const rows = el("div", "finance-entries");
+      section.append(groupHead, rows);
       // Two or more coins with the same name (any case) are one wallet: a
       // row with its total that opens to the coins. It sits where its first
-      // coin was added.
+      // coin is.
       const entries = new Map();
       for (const item of valued) {
         const key = kind === "crypto" && item.h.name ? item.h.name.toLowerCase() : item.h.id;
@@ -816,11 +870,14 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
         entries.get(key).push(item);
       }
       for (const items of entries.values()) {
-        if (items.length > 1) section.append(...walletRows(items[0].h.name, items));
-        else section.append(holdingRow(items[0].h, items[0].v));
+        if (items.length > 1) rows.append(walletRows(items[0].h.name, items));
+        else rows.append(holdingRow(items[0].h, items[0].v));
       }
+      makeSortable(rows, { group: `finance-entries-${kind}`, onReorder: () => saveOrder(rows) });
       list.append(section);
     }
+    // Sections move by their heading; pressing a row moves the row.
+    makeSortable(list, { group: "finance-sections", onReorder: saveKindOrder });
   }
 
   // Step line: a value holds until the next snapshot, which is what the
@@ -997,8 +1054,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   }
 
   async function reload() {
-    [holdings, snapshots, txns, bills] = await Promise.all([
-      model.holdings(), model.snapshots(), model.transactions(), model.recurring(),
+    [holdings, snapshots, txns, bills, kindOrder] = await Promise.all([
+      model.holdings(), model.snapshots(), model.transactions(), model.recurring(), model.kindOrder(),
     ]);
     if (alive) renderAll();
   }

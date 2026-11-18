@@ -259,6 +259,8 @@ await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5,
 await addHolding(page, "crypto", { Coin: "eth", Amount: "0.1", Name: "Ledger" });
 await waitForPrices(page);
 await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 6, { timeout: 10000 }, holdingRows);
+await new Promise((r) => setTimeout(r, 500));
+await waitForPrices(page);
 const walletState = () => page.evaluate(() => {
   const row = document.querySelector(".finance-wallet");
   if (!row) return null;
@@ -285,6 +287,83 @@ await page.screenshot({ path: `${SHOTS}/finances-390-wallet.png` });
 await page.click(".finance-wallet");
 check("wallet closes again", (await walletState())?.expanded === "false");
 await page.click(".finance-wallet");
+// Reordering: a mouse drag moves a coin inside its wallet, a coin past the
+// wallet, and a whole section by its heading. Each drop is saved and the
+// list is rebuilt from the store, so the order read back is the saved one.
+async function drag(page, from, to, position) {
+  const a = await from.boundingBox();
+  const b = await to.boundingBox();
+  const ty = position === "above" ? b.y + 2 : b.y + b.height - 2;
+  await page.mouse.move(a.x + a.width / 2, a.y + Math.min(a.height / 2, 20));
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i += 1) {
+    await page.mouse.move(a.x + a.width / 2, a.y + Math.min(a.height / 2, 20) + (ty - a.y - Math.min(a.height / 2, 20)) * (i / 12));
+    await new Promise((r) => setTimeout(r, 16));
+  }
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 600));
+}
+const coinOrder = () => page.$$eval(".finance-wallet-coins .finance-row-name", (ns) => ns.map((n) => n.textContent));
+const findRow = async (sel, text) => {
+  for (const n of await page.$$(sel)) if ((await n.evaluate((x) => x.textContent)).includes(text)) return n;
+  return null;
+};
+check("reorder hint shown", await page.$eval(".finance-hint", (n) => !n.hidden));
+await drag(page, await findRow(".finance-wallet-coins .finance-row", "ETH"), await findRow(".finance-wallet-coins .finance-row", "BTC"), "above");
+check("coin moves inside its wallet and stays", (await coinOrder()).join() === "Ethereum,Bitcoin", (await coinOrder()).join());
+check("wallet stays open after the drop", (await walletState())?.expanded === "true");
+// Touch: a long press lifts the row, then it follows the finger.
+{
+  const a = await (await findRow(".finance-wallet-coins .finance-row", "BTC")).boundingBox();
+  const b = await (await findRow(".finance-wallet-coins .finance-row", "ETH")).boundingBox();
+  const sx = a.x + a.width / 2, sy = a.y + a.height / 2, ty = b.y + 2;
+  const touch = await page.touchscreen.touchStart(sx, sy);
+  const move = (x, y) => (touch?.move ? touch.move(x, y) : page.touchscreen.touchMove(x, y));
+  await new Promise((r) => setTimeout(r, 400));
+  for (let i = 1; i <= 14; i += 1) { await move(sx, sy + (ty - sy) * (i / 14)); await new Promise((r) => setTimeout(r, 20)); }
+  await (touch?.end ? touch.end() : page.touchscreen.touchEnd());
+  await new Promise((r) => setTimeout(r, 600));
+}
+check("TOUCH: long press drags a coin and it stays", (await coinOrder()).join() === "Bitcoin,Ethereum", (await coinOrder()).join());
+check("TOUCH: the drag opened nothing", await page.$eval(".finance-form", (n) => n.hidden));
+{
+  const quick = await (await findRow(".finance-wallet-coins .finance-row", "ETH")).boundingBox();
+  const touch = await page.touchscreen.touchStart(quick.x + 40, quick.y + 20);
+  const move = (x, y) => (touch?.move ? touch.move(x, y) : page.touchscreen.touchMove(x, y));
+  for (let i = 1; i <= 6; i += 1) { await move(quick.x + 40, quick.y + 20 - i * 15); await new Promise((r) => setTimeout(r, 16)); }
+  await (touch?.end ? touch.end() : page.touchscreen.touchEnd());
+  await new Promise((r) => setTimeout(r, 400));
+}
+check("TOUCH: a quick swipe scrolls instead of dragging", (await coinOrder()).join() === "Bitcoin,Ethereum", (await coinOrder()).join());
+await addHolding(page, "crypto", { Coin: "sol", Amount: "1" });
+await waitForPrices(page);
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 7, { timeout: 10000 }, holdingRows);
+await new Promise((r) => setTimeout(r, 500));
+await waitForPrices(page);
+const cryptoEntries = () => page.$$eval('.finance-group[data-id="crypto"] .finance-entries > [data-id]', (ns) => ns.map((n) => n.dataset.id.startsWith("wallet:") ? "wallet" : n.textContent.slice(0, 6)));
+check("new coin lands after the wallet", (await cryptoEntries()).join() === "wallet,Solana", (await cryptoEntries()).join());
+await drag(page, await findRow('.finance-group[data-id="crypto"] .finance-entries > .finance-row', "SOL"), await page.$(".finance-wallet"), "above");
+check("coin moves above the wallet and stays", (await cryptoEntries()).join() === "Solana,wallet", (await cryptoEntries()).join());
+const sections = () => page.$$eval(".finance-groups > .finance-group", (ns) => ns.map((n) => n.dataset.id).join());
+const before = await sections();
+await page.$eval('.finance-group[data-id="bank"]', (n) => n.scrollIntoView({ block: "center" }));
+await drag(page, await page.$('.finance-group[data-id="cash"] .finance-group-head'), await page.$('.finance-group[data-id="bank"] .finance-group-head'), "above");
+check("section moves by its heading and stays", (await sections()) === "stock,crypto,metal,cash,bank", `${before} -> ${await sections()}`);
+check("dragging opened nothing", await page.$eval(".finance-form", (n) => n.hidden));
+await page.$eval('.finance-group[data-id="bank"]', (n) => n.scrollIntoView({ block: "center" }));
+await drag(page, await page.$('.finance-group[data-id="bank"] .finance-group-head'), await page.$('.finance-group[data-id="cash"] .finance-group-head'), "above");
+check("section moves back", (await sections()) === before, await sections());
+await (await findRow(holdingRows, "SOL")).evaluate((n) => n.scrollIntoView({ block: "center" }));
+await (await findRow(holdingRows, "SOL")).click();
+await page.click(".finance-remove");
+await page.click(".finance-remove");
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 6, { timeout: 5000 }, holdingRows);
+check("a click on a row still opens it", true);
+await (await findRow(holdingRows, "ETH")).focus();
+await page.keyboard.press("Enter");
+check("Enter opens a row", await page.$eval(".finance-form", (n) => !n.hidden));
+await page.click(".finance-form-actions .finance-button");
+
 for (const row of await page.$$(holdingRows)) {
   if ((await row.evaluate((n) => n.textContent)).includes("ETH")) { await row.click(); break; }
 }

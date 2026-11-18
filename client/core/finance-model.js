@@ -21,6 +21,8 @@ const HOLDING_TYPE = "finance_holding";
 const SNAPSHOT_TYPE = "finance_snapshot";
 const TXN_TYPE = "finance_txn";
 const RECURRING_TYPE = "finance_recurring";
+const PREFS_TYPE = "finance_prefs";
+const PREFS_ID = "finance-prefs";
 const MAX_AMOUNT = 1e12;
 const GRAMS_PER_TROY_OZ = 31.1034768;
 
@@ -94,6 +96,7 @@ export function normaliseHolding(fields = {}, existing = {}) {
     name,
     addedAt: Number.isFinite(existing.addedAt) ? existing.addedAt : Date.now(),
   };
+  if (Number.isFinite(merged.sortOrder)) body.sortOrder = merged.sortOrder;
   if (kind === "stock" || kind === "crypto") {
     body.symbol = cleanSymbol(merged.symbol);
     body.quantity = cleanAmount(merged.quantity, kind === "stock" ? "the number of shares" : "the amount");
@@ -317,11 +320,15 @@ export function localDate(ms = Date.now()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// Dragged holdings keep their place; ones never moved follow, oldest first.
+const place = (h) => (Number.isFinite(h.sortOrder) ? h.sortOrder : Number.MAX_SAFE_INTEGER);
+const byPlace = (a, b) => place(a) - place(b) || (a.addedAt ?? 0) - (b.addedAt ?? 0);
+
 export function createFinanceModel(store, { now = () => Date.now() } = {}) {
   async function rawHoldings() {
     return (await store.list(HOLDING_TYPE))
       .map(fromRow)
-      .sort((a, b) => (a.addedAt ?? 0) - (b.addedAt ?? 0));
+      .sort(byPlace);
   }
 
   // Newest first.
@@ -411,6 +418,39 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
     // A transfer's other side keeps its money: the amount moves into that
     // account's starting balance before the transfer is deleted. The
     // holding's other transactions and its recurring bills go with it.
+    // ids: every holding of one type, in the order they now appear. Only the
+    // ones whose place changed are written.
+    async reorder(ids) {
+      const all = await rawHoldings();
+      const byId = new Map(all.map((h) => [h.id, h]));
+      const kind = byId.get(ids[0])?.kind;
+      const expected = all.filter((h) => h.kind === kind);
+      if (!kind || ids.length !== expected.length || new Set(ids).size !== ids.length || ids.some((id) => byId.get(id)?.kind !== kind)) {
+        throw new FinanceValidationError("Couldn't reorder that list.");
+      }
+      await Promise.all(ids.map((id, sortOrder) => {
+        const { id: _id, updatedAt, ...body } = byId.get(id);
+        return body.sortOrder === sortOrder ? null : store.put(HOLDING_TYPE, id, { ...body, sortOrder });
+      }));
+    },
+
+    // The order of the type sections. Types missing from what was saved
+    // (new ones, or none saved yet) follow in their usual order.
+    async kindOrder() {
+      const saved = (await store.get(PREFS_ID))?.body?.kindOrder;
+      const known = Array.isArray(saved) ? saved.filter((k, i) => KINDS[k] && saved.indexOf(k) === i) : [];
+      return [...known, ...Object.keys(KINDS).filter((k) => !known.includes(k))];
+    },
+
+    async setKindOrder(order) {
+      const keys = Object.keys(KINDS);
+      if (order.length !== keys.length || keys.some((k) => !order.includes(k))) {
+        throw new FinanceValidationError("Couldn't reorder the sections.");
+      }
+      const row = await store.get(PREFS_ID);
+      await store.put(PREFS_TYPE, PREFS_ID, { ...(row?.body ?? {}), kindOrder: order });
+    },
+
     async remove(id) {
       const [txns, bills] = await Promise.all([transactions(), recurring()]);
       const keep = new Map();
