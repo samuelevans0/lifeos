@@ -1,11 +1,12 @@
-// Finances is a dock app: holdings entered by hand, net worth, liquid value
-// (bank and cash) and assets at the top, bills that have come due, a history
-// chart, transactions, recurring bills, and a hide switch that masks every
-// figure on this device.
+// Finances is a dock app. One + button adds a transaction, an account or
+// holding, or a recurring bill. The top is balances: net worth, liquid value
+// (bank and cash), assets with their gain, bills that have come due, and
+// each holding. Below is history: the chart, then every transaction. A hide
+// switch masks every figure on this device.
 
 import {
   createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
-  priceSymbol, displayName, valueHolding, totals, isLiquid,
+  priceSymbol, displayName, valueHolding, totals, isLiquid, gainOf,
 } from "../core/finance-model.js";
 
 const PRICES_KEY = "finance-prices";
@@ -13,7 +14,7 @@ const HIDDEN_KEY = "finance-hidden";
 const RANGES = [["1M", 31], ["3M", 92], ["1Y", 366], ["All", Infinity]];
 const DAY = 86400000;
 const MASK = "$••••••";
-const RECENT = 10;
+const RECENT = 20;
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const usdWhole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -157,8 +158,42 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   close.type = "button";
   close.setAttribute("aria-label", "Close Finances");
   close.addEventListener("click", () => { location.hash = ""; });
-  headActions.append(hideButton, close);
+  const plus = button("finance-primary finance-plus", "+");
+  plus.setAttribute("aria-label", "Add");
+  plus.setAttribute("aria-expanded", "false");
+  plus.setAttribute("aria-controls", "finance-add-menu");
+  headActions.append(hideButton, plus, close);
   head.append(heading, headActions);
+
+  const addMenu = el("div", "finance-add-menu");
+  addMenu.id = "finance-add-menu";
+  addMenu.hidden = true;
+  const choices = [
+    ["Transaction", "Deposit, withdrawal, transfer, buy or sell", () => txnForm.open(null)],
+    ["Account or holding", "Bank account, cash, stock, coin or metal", () => { closeForms(); form.open(null); }],
+    ["Recurring bill", "Rent, subscriptions, anything regular", () => billForm.open(null)],
+  ];
+  // Transactions and bills need an account to come from.
+  const needsAccount = [];
+  for (const [title, hint, run] of choices) {
+    const item = button("finance-add-choice");
+    const detail = el("span", "finance-row-detail", hint);
+    item.append(el("span", "finance-row-name", title), detail);
+    item.addEventListener("click", () => { setMenu(false); run(); });
+    if (title !== "Account or holding") needsAccount.push([item, detail, hint]);
+    addMenu.append(item);
+  }
+  function setMenu(open) {
+    addMenu.hidden = !open;
+    plus.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    for (const [item, detail, hint] of needsAccount) {
+      item.disabled = !holdings.length;
+      detail.textContent = holdings.length ? hint : "Add an account first";
+    }
+    addMenu.querySelector("button:not(:disabled)").focus();
+  }
+  plus.addEventListener("click", () => setMenu(addMenu.hidden));
 
   const body = el("div", "finance-body");
 
@@ -172,7 +207,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   liquidBox.append(el("p", "finance-label", "Liquid"), liquidValue);
   const assetsBox = el("div", "finance-figure");
   const assetsValue = el("output", "finance-figure-value");
-  assetsBox.append(el("p", "finance-label", "Assets"), assetsValue);
+  const assetsGain = el("p", "finance-gain");
+  assetsBox.append(el("p", "finance-label", "Assets"), assetsValue, assetsGain);
   const summaryMeta = el("div", "finance-summary-meta");
   const priceStatus = el("p", "finance-price-status");
   priceStatus.setAttribute("role", "status");
@@ -205,33 +241,40 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const chartBox = el("div", "finance-chart");
   history.append(historyHead, readout, chartBox);
 
-  // Holdings
-  const holdingsHead = el("div", "finance-holdings-head");
-  holdingsHead.append(el("h2", "finance-section-title", "Holdings"));
-  const addButton = el("button", "finance-primary", "Add");
-  addButton.type = "button";
-  holdingsHead.append(addButton);
+  // One line for recurring bills; it opens their list.
+  const billsToggle = button("finance-bills-toggle");
+  billsToggle.setAttribute("aria-expanded", "false");
+  billsToggle.setAttribute("aria-controls", "finance-bills");
+  const billList = el("div", "finance-list finance-bills");
+  billList.id = "finance-bills";
+  billList.hidden = true;
+  billsToggle.addEventListener("click", () => {
+    billList.hidden = !billList.hidden;
+    billsToggle.setAttribute("aria-expanded", String(!billList.hidden));
+  });
+
+  // Forms open here, under the totals, whichever + choice opened them.
   const form = buildForm();
+  const txnForm = buildTxnForm();
+  const billForm = buildBillForm();
+
+  const balancesHead = el("div", "finance-holdings-head");
+  balancesHead.append(el("h2", "finance-section-title", "Balances"));
   const list = el("div", "finance-groups");
 
-  const txnHead = el("div", "finance-holdings-head");
-  const txnAdd = button("finance-primary", "Add");
-  txnHead.append(el("h2", "finance-section-title", "Transactions"), txnAdd);
-  const txnForm = buildTxnForm();
-  const txnList = el("div", "finance-list");
-
-  const billHead = el("div", "finance-holdings-head");
-  const billAdd = button("finance-primary", "Add");
-  billHead.append(el("h2", "finance-section-title", "Recurring bills"), billAdd);
-  const billForm = buildBillForm();
-  const billList = el("div", "finance-list");
+  const historyTitle = el("div", "finance-holdings-head");
+  historyTitle.append(el("h2", "finance-section-title", "History"));
+  const txnList = el("div", "finance-list finance-txns");
 
   const forms = () => [form, txnForm, billForm];
   function closeForms() { forms().forEach((f) => f.close()); }
 
-  body.append(summary, dueSection, history, holdingsHead, form.node, list,
-    txnHead, txnForm.node, txnList, billHead, billForm.node, billList);
-  panel.append(head, body);
+  body.append(summary, dueSection, billsToggle, billList, form.node, txnForm.node, billForm.node,
+    balancesHead, list, historyTitle, history, txnList);
+  panel.append(head, addMenu, body);
+  panel.addEventListener("pointerdown", (e) => {
+    if (!addMenu.hidden && !addMenu.contains(e.target) && !plus.contains(e.target)) setMenu(false);
+  });
   overlay.append(panel);
   root.append(overlay);
 
@@ -272,6 +315,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const nameField = field("Name", name);
     const manualPrice = input("finance-input", { type: "number", min: "0", step: "any", inputMode: "decimal", placeholder: "Use live price" });
     const manualField = field("Your price", manualPrice);
+    const cost = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal", placeholder: "Optional, shows your gain" });
+    const costField = field("Total paid", cost);
     const error = el("p", "finance-form-error");
     error.setAttribute("role", "alert");
     const actions = el("div", "finance-form-actions");
@@ -284,7 +329,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const addTxn = button("finance-button", "Add transaction");
     actions.append(save, cancel, addTxn, remove);
     const fields = el("div", "finance-fields");
-    fields.append(symbolField, metalField, quantityField, balanceField, nameField, manualField);
+    fields.append(symbolField, metalField, quantityField, balanceField, costField, nameField, manualField);
     const own = el("div", "finance-list finance-own");
     node.append(kindGroup, fields, error, actions, own);
 
@@ -307,6 +352,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       name.placeholder = { stock: "Optional", crypto: "Optional", metal: "Optional, e.g. Coins in safe", bank: "e.g. Checking", cash: "Optional, e.g. Wallet" }[k];
       nameField.firstChild.textContent = k === "bank" ? "Account" : "Name";
       manualField.hidden = !KINDS[k].priced;
+      costField.hidden = !KINDS[k].priced;
       manualField.firstChild.textContent = k === "metal" ? "Your price per oz" : "Your price";
     }
     Object.values(kindInputs).forEach((radio) => radio.addEventListener("change", layout));
@@ -325,6 +371,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       balance.value = h.balance ?? "";
       name.value = h.name ?? "";
       manualPrice.value = h.manualPrice ?? "";
+      cost.value = h.cost ?? "";
       remove.hidden = !holding;
       addTxn.hidden = !holding;
       own.textContent = "";
@@ -337,14 +384,12 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       save.textContent = holding ? "Save" : "Add";
       layout();
       node.hidden = false;
-      addButton.hidden = true;
       (KINDS[h.kind].priced && h.kind !== "metal" ? symbol : h.kind === "bank" ? name : h.kind === "metal" ? quantity : balance).focus();
     }
 
     function closeForm() {
       editingId = null;
       node.hidden = true;
-      addButton.hidden = false;
     }
     addTxn.addEventListener("click", () => {
       const id = editingId;
@@ -358,7 +403,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       error.textContent = "";
       const fieldsIn = {
         kind: kind(), name: name.value, symbol: symbol.value, metal: metal.value, unit: unit.value,
-        quantity: quantity.value, balance: balance.value, manualPrice: manualPrice.value,
+        quantity: quantity.value, balance: balance.value, manualPrice: manualPrice.value, cost: cost.value,
       };
       try {
         if (editingId) await model.update(editingId, fieldsIn);
@@ -388,7 +433,6 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     return { node, open, close: closeForm };
   }
 
-  addButton.addEventListener("click", () => { closeForms(); form.open(null); });
 
   // Deposits, withdrawals and transfers for bank and cash; buys and sells
   // that change only how much of an investment is held.
@@ -412,10 +456,12 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const toField = field("To", to);
     const amount = input("finance-input", { type: "number", min: "0", step: "any", inputMode: "decimal" });
     const amountField = field("Amount", amount);
+    const paid = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal", placeholder: "Optional, shows your gain" });
+    const paidField = field("Total paid", paid);
     const date = input("finance-input", { type: "date" });
     const note = input("finance-input", { type: "text", autocomplete: "off", maxLength: 80, placeholder: "Optional, e.g. Paycheck" });
     const fields = el("div", "finance-fields");
-    fields.append(holdingField, toField, amountField, field("Date", date), field("Note", note));
+    fields.append(holdingField, toField, amountField, paidField, field("Date", date), field("Note", note));
     node.append(kindGroup, fields, shell.error, shell.actions);
 
     const kind = () => Object.keys(kindInputs).find((k) => kindInputs[k].checked) || "deposit";
@@ -427,6 +473,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       fillSelect(holding, choices.map((h) => [h.id, label(h)]));
       holdingField.firstChild.textContent = k === "transfer" ? "From" : liquidKind ? "Account" : "Holding";
       toField.hidden = k !== "transfer";
+      paidField.hidden = k !== "buy";
       fillSelect(to, holdings.filter((h) => isLiquid(h) && h.id !== holding.value).map((h) => [h.id, label(h)]));
       const h = choices.find((c) => c.id === holding.value);
       amountField.firstChild.textContent = liquidKind || !h ? "Amount"
@@ -453,24 +500,23 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       if (start) { holding.value = start.id; layout(); }
       if (txn?.to) to.value = txn.to;
       amount.value = txn?.amount ?? "";
+      paid.value = txn?.cost ?? "";
       date.value = txn?.date ?? model.today();
       note.value = txn?.note ?? "";
       node.hidden = false;
-      txnAdd.hidden = true;
       node.scrollIntoView({ block: "nearest" });
       amount.focus({ preventScroll: true });
     }
     function close() {
       editing = null;
       node.hidden = true;
-      txnAdd.hidden = false;
     }
 
     node.addEventListener("submit", async (event) => {
       event.preventDefault();
       shell.save.disabled = true;
       shell.error.textContent = "";
-      const fieldsIn = { kind: kind(), holding: holding.value, to: to.value, amount: amount.value, date: date.value, note: note.value };
+      const fieldsIn = { kind: kind(), holding: holding.value, to: to.value, amount: amount.value, cost: paid.value, date: date.value, note: note.value };
       try {
         if (editing) await model.updateTransaction(editing, fieldsIn);
         else await model.addTransaction(fieldsIn);
@@ -525,14 +571,12 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       every.value = bill?.every ?? "month";
       next.value = bill?.next ?? model.today();
       node.hidden = false;
-      billAdd.hidden = true;
       node.scrollIntoView({ block: "nearest" });
       name.focus({ preventScroll: true });
     }
     function close() {
       editing = null;
       node.hidden = true;
-      billAdd.hidden = false;
     }
 
     node.addEventListener("submit", async (event) => {
@@ -565,12 +609,18 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     return { node, open, close };
   }
 
-  txnAdd.addEventListener("click", () => txnForm.open(null));
-  billAdd.addEventListener("click", () => billForm.open(null));
 
   function dayLabel(key) {
     const d = dateFromKey(key);
     return d.getFullYear() === new Date().getFullYear() ? shortDate.format(d) : longDate.format(d);
+  }
+
+  // "+$155.20 (+17.3%)"; hidden mode keeps only the percent.
+  function gainText(gain, pct) {
+    const sign = (n) => (n >= 0 ? "+" : "−");
+    const percent = pct === null ? "" : `${sign(pct)}${Math.abs(pct).toFixed(1)}%`;
+    if (hidden) return percent;
+    return percent ? `${sign(gain)}${usd.format(Math.abs(gain))} (${percent})` : `${sign(gain)}${usd.format(Math.abs(gain))}`;
   }
 
   const holdingName = (id) => {
@@ -602,6 +652,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     netValue.textContent = money(t.net);
     liquidValue.textContent = money(t.liquid);
     assetsValue.textContent = money(t.assets);
+    const showGain = t.paid > 0;
+    assetsGain.textContent = showGain ? `${gainText(t.gain, (t.gain / t.paid) * 100)} gain` : "";
+    assetsGain.classList.toggle("finance-up", showGain && t.gain > 0);
+    assetsGain.classList.toggle("finance-down", showGain && t.gain < 0);
     hideButton.textContent = hidden ? "Show" : "Hide";
     hideButton.setAttribute("aria-pressed", String(hidden));
     hideButton.setAttribute("aria-label", hidden ? "Show balances" : "Hide balances");
@@ -629,7 +683,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   function renderHoldings() {
     list.textContent = "";
     if (!holdings.length) {
-      list.append(el("p", "finance-empty", "Nothing here yet. Add a stock, coin, metal, account or cash to start your totals."));
+      list.append(el("p", "finance-empty", "Nothing here yet. Tap + to add a bank account, cash, stock, coin or metal."));
       return;
     }
     for (const kind of Object.keys(KINDS)) {
@@ -654,7 +708,14 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
         if (v.source === "stale" && !refreshing) tags.append(el("span", "finance-tag finance-tag-warn", "Last known price"));
         if (v.source === "missing") tags.append(el("span", "finance-tag finance-tag-bad", "No price found"));
         if (tags.childElementCount) info.append(tags);
-        row.append(info, el("span", "finance-row-value", v.value === null ? "—" : money(v.value)));
+        const figure = el("span", "finance-row-figure");
+        figure.append(el("span", "finance-row-value", v.value === null ? "—" : money(v.value)));
+        const g = gainOf(h, prices);
+        if (g) {
+          const line = el("span", `finance-row-gain ${g.gain > 0 ? "finance-up" : g.gain < 0 ? "finance-down" : ""}`.trim(), gainText(g.gain, g.pct));
+          figure.append(line);
+        }
+        row.append(info, figure);
         row.addEventListener("click", () => { closeForms(); form.open(h); });
         section.append(row);
       }
@@ -798,10 +859,13 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
 
   function renderTxns() {
     txnList.textContent = "";
-    const show = !!holdings.length;
-    txnHead.hidden = billHead.hidden = !show;
-    if (!show) { billList.textContent = ""; return; }
-    if (!txns.length) {
+    billsToggle.hidden = !bills.length;
+    if (!bills.length) billList.hidden = true;
+    if (bills.length) {
+      const nextBill = bills[0];
+      billsToggle.textContent = `${bills.length === 1 ? "1 recurring bill" : `${bills.length} recurring bills`} · next ${nextBill.name}, ${dayLabel(nextBill.next)}`;
+    }
+    if (holdings.length && !txns.length) {
       txnList.append(el("p", "finance-empty", "Deposits, withdrawals, transfers, buys and sells show up here."));
     }
     for (const t of showAllTxns ? txns : txns.slice(0, RECENT)) txnList.append(txnRow(t));
@@ -812,7 +876,6 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     }
 
     billList.textContent = "";
-    if (!bills.length) billList.append(el("p", "finance-empty", "Rent, subscriptions and other regular bills. Each one asks you to confirm when it comes due."));
     for (const bill of bills) {
       const row = button("finance-row");
       row.setAttribute("aria-label", `Edit ${bill.name}`);
@@ -894,7 +957,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   function onKeydown(event) {
     if (event.key !== "Escape") return;
     const open = forms().find((f) => !f.node.hidden);
-    if (open) open.close();
+    if (!addMenu.hidden) { setMenu(false); plus.focus(); } else if (open) open.close();
     else location.hash = "";
   }
   function onSyncApplied() {

@@ -91,8 +91,12 @@ async function fill(page, values) {
   }
 }
 
-const openForm = (page, title) => page.evaluate((t) => [...document.querySelectorAll(".finance-holdings-head")]
-  .find((h) => h.querySelector("h2").textContent === t).querySelector(".finance-primary").click(), title);
+// Opens a form through the + menu.
+async function openForm(page, choice) {
+  await page.click(".finance-plus");
+  await page.evaluate((c) => [...document.querySelectorAll(".finance-add-choice")]
+    .find((b) => b.querySelector(".finance-row-name").textContent === c).click(), choice);
+}
 // Waits for the save to finish: the form closes, or it shows an error.
 async function submit(page) {
   await page.click(".finance-form:not([hidden]) .finance-primary");
@@ -105,14 +109,14 @@ const formError = (page) => page.$eval(".finance-form:not([hidden]) .finance-for
 const figure = async (page, n) => money(await page.$eval(`.finance-figure:nth-child(${n}) .finance-figure-value`, (x) => x.textContent));
 
 async function addHolding(page, kind, values) {
-  await openForm(page, "Holdings");
+  await openForm(page, "Account or holding");
   await page.click(`.finance-form:not([hidden]) .finance-kind-radio[value="${kind}"]`);
   await fill(page, values);
   await submit(page);
 }
 
 async function addTxn(page, kind, values) {
-  await openForm(page, "Transactions");
+  await openForm(page, "Transaction");
   await page.click(`.finance-form:not([hidden]) .finance-kind-radio[value="${kind}"]`);
   await fill(page, values);
   await submit(page);
@@ -145,15 +149,23 @@ check("seeded history draws a chart", !!(await page.$(".finance-svg")), scaleTex
 check("an empty app records no $0 day", !scaleText.includes("$0Oct") && !/\$0[A-Z]/.test(scaleText), scaleText);
 check("empty holdings message shown", (await page.$eval(".finance-groups", (n) => n.textContent)).includes("Nothing here yet"));
 
+// The + menu: transactions and bills wait for an account.
+await page.click(".finance-plus");
+const menuState = await page.$$eval(".finance-add-choice", (ns) => ns.map((n) => n.disabled));
+check("+ menu offers three choices, two waiting for an account", menuState.join() === "true,false,true", menuState.join());
+await page.screenshot({ path: `${SHOTS}/finances-390-menu.png` });
+await page.keyboard.press("Escape");
+check("Escape closes the + menu first", await page.$eval(".finance-add-menu", (n) => n.hidden) && !!(await page.$(".finance-panel")));
+
 // Validation.
-await page.click(".finance-holdings-head .finance-primary");
+await openForm(page, "Account or holding");
 await page.type(".finance-field:not([hidden]) input", "AAPL");
 await page.click(".finance-form .finance-primary");
 const err = await page.$eval(".finance-form-error", (n) => n.textContent);
 check("missing shares is rejected with a message", err === "Enter the number of shares.", err);
 await page.click(".finance-form-actions .finance-button");
 
-await addHolding(page, "stock", { Ticker: "AAPL", Shares: "2" });
+await addHolding(page, "stock", { Ticker: "AAPL", Shares: "2", "Total paid": "300" });
 await waitForPrices(page);
 await addHolding(page, "crypto", { Coin: "btc", Amount: "0.01" });
 await waitForPrices(page);
@@ -229,12 +241,21 @@ check("transfer leaves liquid unchanged", (await figure(page, 2)) === 1240);
 await addTxn(page, "withdraw", { Account: "Cash", Amount: "500" });
 check("overdraw refused", (await formError(page)) === "That would take Cash below zero.", await formError(page));
 await page.keyboard.press("Escape");
-await addTxn(page, "buy", { Holding: "Apple Inc.", Shares: "1" });
+await addTxn(page, "buy", { Holding: "Apple Inc.", Shares: "1", "Total paid": "150" });
 await page.waitForFunction(() => document.body.textContent.includes("AAPL · 3 shares"), { timeout: 5000 });
 check("buy raises the share count", true);
+const appleRow = await page.$$eval(holdingRows, (ns) => ns.find((n) => n.textContent.includes("AAPL")).querySelector(".finance-row-gain")?.textContent ?? "");
+check("holding shows gain in dollars and percent", /^[+−]\$[\d,]+\.\d\d \([+−]\d+\.\d%\)$/.test(appleRow), appleRow);
+const otherGains = await page.$$eval(holdingRows, (ns) => ns.filter((n) => n.querySelector(".finance-row-gain")).length);
+check("only holdings with a known cost show a gain", otherGains === 1, String(otherGains));
+const assetsGain = await page.$eval(".finance-gain", (n) => n.textContent);
+check("overall gain under assets", /^[+−]\$[\d,]+\.\d\d \([+−]\d+\.\d%\) gain$/.test(assetsGain), assetsGain);
+const appleValue = money(await page.$$eval(holdingRows, (ns) => ns.find((n) => n.textContent.includes("AAPL")).querySelector(".finance-row-value").textContent));
+const appleGain = (appleRow.startsWith("−") ? -1 : 1) * money(appleRow.split(" (")[0]);
+check("gain is value less the $450 paid", Math.abs(appleGain - (appleValue - 450)) < 0.02, `${appleGain} vs ${appleValue}`);
 
 // A recurring bill due today, recorded from the due list.
-await openForm(page, "Recurring bills");
+await openForm(page, "Recurring bill");
 await fill(page, { Name: "Rent", Amount: "100", "Paid from": "Checking" });
 await submit(page);
 await page.waitForFunction(() => document.querySelector(".finance-due:not([hidden])")?.textContent.includes("1 bill due"), { timeout: 5000 });
@@ -242,13 +263,19 @@ check("due bill shown at the top", true);
 await page.click(".finance-due .finance-primary");
 await page.waitForFunction(() => document.querySelector(".finance-due").hidden, { timeout: 5000 });
 check("recording the bill withdraws it", (await figure(page, 2)) === 1140, String(await figure(page, 2)));
-const billText = await page.evaluate(() => [...document.querySelectorAll(".finance-body > .finance-list")].at(-1).textContent);
+const toggleText = await page.$eval(".finance-bills-toggle", (n) => n.textContent);
+check("bills row names the next bill", /^1 recurring bill · next Rent, /.test(toggleText), toggleText);
+await page.click(".finance-bills-toggle");
+check("bills row opens the bill list", await page.$eval(".finance-bills", (n) => !n.hidden));
+const billText = await page.$eval(".finance-bills", (n) => n.textContent);
 check("bill moves to its next date", /Monthly · Checking · next/.test(billText), billText);
 const txnText = await page.$$eval(".finance-list .finance-row", (ns) => ns.map((n) => n.textContent).join(" | "));
 check("transactions listed newest first with notes", txnText.includes("Withdrawal") && txnText.includes("Rent") && txnText.includes("Paycheck"), txnText);
 await page.click(".finance-head-actions .finance-button");
 const maskedTxns = await page.$$eval(".finance-list .finance-row-value", (ns) => ns.map((n) => n.textContent).join(" "));
 check("hide masks transaction and bill amounts", !/\d/.test(maskedTxns), maskedTxns);
+const maskedGain = await page.$$eval(".finance-row-gain, .finance-gain", (ns) => ns.map((n) => n.textContent).join(" "));
+check("hide keeps only the gain percent", !maskedGain.includes("$") && /%/.test(maskedGain), maskedGain);
 await page.click(".finance-head-actions .finance-button");
 const overflowAfter = await page.evaluate(() => {
   const panel = document.querySelector(".finance-body");

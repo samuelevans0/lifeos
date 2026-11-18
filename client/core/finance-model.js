@@ -9,6 +9,11 @@
 // so two devices adding entries offline both survive sync; a stored running
 // balance would lose one of them under last-write-wins.
 //
+// What was paid for an investment is tracked the same way: a starting
+// total paid, plus what each buy cost, less a proportional share for each
+// sell (average cost). Without a known starting cost, or with a buy whose
+// cost was left blank, no gain is shown rather than a wrong one.
+//
 // Daily snapshots are records too, keyed by local date, so the history
 // syncs between devices and a day's last write wins.
 
@@ -93,12 +98,14 @@ export function normaliseHolding(fields = {}, existing = {}) {
     body.symbol = cleanSymbol(merged.symbol);
     body.quantity = cleanAmount(merged.quantity, kind === "stock" ? "the number of shares" : "the amount");
     body.manualPrice = cleanAmount(merged.manualPrice, "the price", { optional: true });
+    body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
   } else if (kind === "metal") {
     if (!METALS[merged.metal]) throw new FinanceValidationError("Pick a metal.");
     body.metal = merged.metal;
     body.unit = merged.unit === "g" ? "g" : "oz";
     body.quantity = cleanAmount(merged.quantity, "the weight");
     body.manualPrice = cleanAmount(merged.manualPrice, "the price", { optional: true });
+    body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
   } else {
     body.balance = cleanAmount(merged.balance, "the balance");
     if (kind === "bank" && !name) throw new FinanceValidationError("Name the account.");
@@ -150,6 +157,8 @@ export function totals(holdings, prices = {}) {
   let net = 0;
   let liquid = 0;
   let assets = 0;
+  let paid = 0;
+  let worth = 0;
   let missing = 0;
   let stale = 0;
   for (const holding of holdings) {
@@ -159,8 +168,10 @@ export function totals(holdings, prices = {}) {
     net += value;
     if (isLiquid(holding)) liquid += value;
     else assets += value;
+    if (!isLiquid(holding) && Number.isFinite(holding.cost)) { paid += holding.cost; worth += value; }
   }
-  return { net: cents(net), liquid: cents(liquid), assets: cents(assets), missing, stale };
+  // gain covers only the investments whose cost is known.
+  return { net: cents(net), liquid: cents(liquid), assets: cents(assets), paid: cents(paid), gain: cents(worth - paid), missing, stale };
 }
 
 function cleanDate(value) {
@@ -199,6 +210,7 @@ export function normaliseTransaction(fields, byId, existing = {}) {
     note: cleanText(merged.note, 80, "Notes can be up to 80 characters."),
     addedAt: Number.isFinite(existing.addedAt) ? existing.addedAt : Date.now(),
   };
+  if (merged.kind === "buy") body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
   if (merged.kind === "transfer") {
     const to = byId.get(merged.to);
     if (!to || !isLiquid(to)) throw new FinanceValidationError("Pick where the money goes.");
@@ -222,16 +234,49 @@ function sumsById(txns) {
   return sums;
 }
 
-// Current balances and quantities: each holding's starting figure plus its
-// transactions.
+const oldestFirst = (a, b) => a.date.localeCompare(b.date) || (a.addedAt ?? 0) - (b.addedAt ?? 0);
+
+// Walks a priced holding's buys and sells in date order from a starting
+// quantity and cost. Returns null when the cost cannot be known.
+function trackCost(id, quantity, startCost, chrono) {
+  let held = quantity ?? 0;
+  let cost = startCost ?? 0;
+  let known = Number.isFinite(startCost) || !held;
+  for (const t of chrono) {
+    if (t.holding !== id) continue;
+    if (t.kind === "buy") {
+      held += t.amount;
+      if (Number.isFinite(t.cost)) cost += t.cost;
+      else known = false;
+    } else if (t.kind === "sell") {
+      if (held > 0) cost -= cost * Math.min(1, t.amount / held);
+      held -= t.amount;
+    }
+  }
+  return known ? tidy(cost) : null;
+}
+
+// Current balances, quantities and costs: each holding's starting figures
+// plus its transactions.
 export function applyTransactions(holdings, txns) {
   const sums = sumsById(txns);
+  const chrono = [...txns].sort(oldestFirst);
   return holdings.map((holding) => {
     const delta = sums.get(holding.id);
-    if (!delta) return holding;
     const key = amountField(holding);
-    return { ...holding, [key]: tidy((holding[key] ?? 0) + delta) };
+    const out = delta ? { ...holding, [key]: tidy((holding[key] ?? 0) + delta) } : { ...holding };
+    if (!isLiquid(holding)) out.cost = trackCost(holding.id, holding.quantity, holding.cost, chrono);
+    return out;
   });
+}
+
+// { gain, pct } for an investment with a known cost and value, else null.
+export function gainOf(holding, prices = {}) {
+  if (isLiquid(holding) || !Number.isFinite(holding.cost)) return null;
+  const { value } = valueHolding(holding, prices);
+  if (value === null) return null;
+  const gain = value - holding.cost;
+  return { gain, pct: holding.cost > 0 ? (gain / holding.cost) * 100 : null };
 }
 
 export function normaliseRecurring(fields, byId, existing = {}) {
@@ -336,6 +381,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
       const row = await store.get(id);
       if (!row || row.type !== HOLDING_TYPE) return undefined;
       const body = normaliseHolding(fields, row.body);
+      if (!("cost" in fields) && "cost" in body) body.cost = row.body.cost ?? null;
       const own = (await transactions()).filter((t) => t.holding === id || t.to === id);
       if (own.length) {
         if (isLiquid(body) !== isLiquid(row.body)) {
@@ -346,6 +392,13 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
         }
         const key = amountField(body);
         body[key] = tidy(body[key] - (sumsById(own).get(id) ?? 0));
+        // The current cost is start * scale + offset; solve for the start.
+        if ("cost" in fields && Number.isFinite(body.cost)) {
+          const chrono = [...own].sort(oldestFirst).map((t) => (t.kind === "buy" ? { ...t, cost: t.cost ?? 0 } : t));
+          const offset = trackCost(id, body.quantity, 0, chrono);
+          const scale = trackCost(id, body.quantity, 1, chrono) - offset;
+          body.cost = scale > 1e-12 ? tidy((body.cost - offset) / scale) : 0;
+        }
       }
       await store.put(HOLDING_TYPE, id, body);
       return id;

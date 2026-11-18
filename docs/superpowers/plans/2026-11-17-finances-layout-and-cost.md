@@ -1,6 +1,6 @@
 # Finances one-button layout and cost basis, plan
 
-Status: awaiting approval (2026-11-17).
+Status: approved and built 2026-11-17.
 
 ## Decisions (Samuel, 2026-11-17)
 

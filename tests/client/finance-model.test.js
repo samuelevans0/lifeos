@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
 import {
-  createFinanceModel, FinanceValidationError, normaliseHolding, priceSymbol, valueHolding, totals, advanceDate,
+  createFinanceModel, FinanceValidationError, normaliseHolding, priceSymbol, valueHolding, totals, advanceDate, gainOf,
 } from "../../client/core/finance-model.js";
 
 let count = 0;
@@ -66,7 +66,7 @@ describe("valuation", () => {
       { kind: "stock", symbol: "MSFT", quantity: 3 },
       { kind: "stock", symbol: "AAPL", quantity: 1 },
     ];
-    expect(totals(holdings, prices)).toEqual({ net: 4360.45, liquid: 1050.1, assets: 3310.35, missing: 1, stale: 1 });
+    expect(totals(holdings, prices)).toEqual({ net: 4360.45, liquid: 1050.1, assets: 3310.35, paid: 0, gain: 0, missing: 1, stale: 1 });
   });
 });
 
@@ -191,5 +191,44 @@ describe("recurring expenses", () => {
     expect(advanceDate("2027-01-31", "month", 31)).toBe("2027-02-28");
     expect(advanceDate("2027-02-28", "month", 31)).toBe("2027-03-31");
     expect(advanceDate("2028-02-29", "year", 29)).toBe("2029-02-28");
+  });
+});
+
+describe("what was paid", () => {
+  const prices = { "BTC-USD": { price: 50000 } };
+
+  it("adds each buy's cost, removes a proportional share on each sell and shows the gain", async () => {
+    const finance = await fresh();
+    const coin = await finance.add({ kind: "crypto", symbol: "BTC", quantity: "1", cost: "30000" });
+    await finance.addTransaction({ kind: "buy", holding: coin, amount: "1", cost: "40000", date: "2026-11-02" });
+    await finance.addTransaction({ kind: "sell", holding: coin, amount: "0.5", date: "2026-11-03" });
+    const [h] = await finance.holdings();
+    expect(h).toMatchObject({ quantity: 1.5, cost: 52500 });
+    expect(gainOf(h, prices)).toEqual({ gain: 22500, pct: (22500 / 52500) * 100 });
+    expect(totals([h], prices)).toMatchObject({ paid: 52500, gain: 22500 });
+  });
+
+  it("shows no gain when a cost is unknown", async () => {
+    const finance = await fresh();
+    const coin = await finance.add({ kind: "crypto", symbol: "BTC", quantity: "1" });
+    expect(gainOf((await finance.holdings())[0], prices)).toBeNull();
+    const fresh0 = await finance.add({ kind: "crypto", symbol: "ETH", quantity: "0" });
+    await finance.addTransaction({ kind: "buy", holding: fresh0, amount: "2", cost: "6000", date: "2026-11-02" });
+    await finance.addTransaction({ kind: "buy", holding: coin, amount: "1", date: "2026-11-02" });
+    const byId = Object.fromEntries((await finance.holdings()).map((h) => [h.id, h]));
+    expect(byId[fresh0].cost).toBe(6000);
+    expect(byId[coin].cost).toBeNull();
+    expect(gainOf({ kind: "bank", balance: 5, cost: 1 })).toBeNull();
+  });
+
+  it("keeps the typed total paid when a holding with buys and sells is edited", async () => {
+    const finance = await fresh();
+    const coin = await finance.add({ kind: "crypto", symbol: "BTC", quantity: "2", cost: "20000" });
+    await finance.addTransaction({ kind: "sell", holding: coin, amount: "1", date: "2026-11-02" });
+    await finance.addTransaction({ kind: "buy", holding: coin, amount: "1", cost: "15000", date: "2026-11-03" });
+    await finance.update(coin, { quantity: "2", cost: "30000" });
+    expect((await finance.holdings())[0]).toMatchObject({ quantity: 2, cost: 30000 });
+    await finance.update(coin, { name: "Cold wallet" });
+    expect((await finance.holdings())[0]).toMatchObject({ name: "Cold wallet", cost: 30000 });
   });
 });
