@@ -2,7 +2,7 @@
 
 ## Finances wallets and numbered coin ids, 2026-11-18
 
-- Crypto holdings take an optional Wallet (40 chars, suggestions from wallets in use). Coins sharing one are listed under its name with a subtotal inside Crypto; unwalleted coins come first.
+- Wallets (Samuel, same day): no separate field. Two or more crypto holdings with the same Name (case-insensitive) collapse into one row with the total and a chevron; it opens to an indented list of the coins under their market names. Open state lasts for the session only. One coin with a name stays a plain row. Deployed `bdb8f280` (commit `f4dc07e`, rollback `39845ef5`).
 - `/api/prices`: when `XXX-USD` is not found, Yahoo search is asked for the top-ranked `XXX<digits>-USD` coin (Official Trump is `TRUMP35336-USD`). Only misses pay the extra request; successes stay edge-cached 15 minutes.
 - Verification: suite 1079/1079, `verify:finances` 49 checks incl. wallet grouping/subtotal/edit, `verify:mobile` 21/21, live Yahoo returns TRUMP. Harness ran against a throwaway `--persist-to` D1 because the default local vault rejects the harness password; puppeteer needs `PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome` (its pinned Chrome is not installed).
 - Deployed `39845ef5` (commit `007be41`; rollback `ac9fadfa`). Live app.js has the wallet code; health 200.
