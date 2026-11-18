@@ -15,31 +15,40 @@ function cacheKey(symbol) {
   return new Request(`https://prices.samuelos.internal/v1/${encodeURIComponent(symbol)}`);
 }
 
+const YAHOO_HEADERS = { "user-agent": "Mozilla/5.0", accept: "application/json" };
+
 // Yahoo lists coins whose ticker is shared by others under a numbered id
-// (the Official Trump coin is TRUMP35336-USD, not TRUMP-USD). When the plain
-// pair is not found, its search is asked for the top-ranked coin with that
-// ticker, which is the largest one.
-async function findCoin(symbol, fetchImpl) {
-  const base = symbol.slice(0, -4);
-  try {
-    const res = await fetchImpl(
-      `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(symbol)}&quotesCount=10&newsCount=0`,
-      { headers: { "user-agent": "Mozilla/5.0", accept: "application/json" } },
-    );
-    if (!res.ok) return null;
-    const quotes = (await res.json())?.quotes ?? [];
-    const numbered = new RegExp(`^${base}\\d+-USD$`);
-    return quotes.find((q) => q.quoteType === "CRYPTOCURRENCY" && numbered.test(q.symbol))?.symbol ?? null;
-  } catch {
-    return null;
+// (Daddy Tate is DADDY31830-USD; DADDY-USD is a different coin). Its search
+// answers "DADDY" and "DADDY-USD" differently, so both are asked and merged,
+// keeping the plain pair and numbered ids for that exact ticker, best first.
+export async function searchCoins(ticker, fetchImpl = fetch) {
+  const exact = new RegExp(`^${ticker}\\d*-USD$`);
+  const lists = await Promise.all([ticker, `${ticker}-USD`].map(async (q) => {
+    try {
+      const res = await fetchImpl(
+        `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0`,
+        { headers: YAHOO_HEADERS },
+      );
+      return res.ok ? (await res.json())?.quotes ?? [] : [];
+    } catch {
+      return [];
+    }
+  }));
+  const coins = new Map();
+  for (const q of lists.flat()) {
+    if (q?.quoteType !== "CRYPTOCURRENCY" || !exact.test(q.symbol) || coins.has(q.symbol)) continue;
+    coins.set(q.symbol, String(q.shortname || q.longname || q.symbol).replace(/ USD$/, ""));
   }
+  return [...coins].map(([symbol, name]) => ({ symbol, name }));
 }
 
 export async function fetchQuote(symbol, { fetchImpl = fetch } = {}) {
   const quote = await fetchChart(symbol, fetchImpl);
   if (quote.error !== "not found" || !/^[A-Z0-9]+-USD$/.test(symbol)) return quote;
-  const listed = await findCoin(symbol, fetchImpl);
-  return listed ? fetchChart(listed, fetchImpl) : quote;
+  // A coin saved before ids were picked (TRUMP-USD) takes the top numbered
+  // match for its ticker.
+  const listed = (await searchCoins(symbol.slice(0, -4), fetchImpl)).find((c) => c.symbol !== symbol);
+  return listed ? fetchChart(listed.symbol, fetchImpl) : quote;
 }
 
 async function fetchChart(symbol, fetchImpl) {
@@ -47,7 +56,7 @@ async function fetchChart(symbol, fetchImpl) {
   try {
     res = await fetchImpl(
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
-      { headers: { "user-agent": "Mozilla/5.0", accept: "application/json" } },
+      { headers: YAHOO_HEADERS },
     );
   } catch {
     return { error: "unavailable" };
@@ -89,4 +98,28 @@ export async function handlePrices(request, env, url, { fetchImpl = fetch, cache
     }
   }));
   return json({ prices, errors }, 200, { "cache-control": "no-store" });
+}
+
+// GET /api/coins?ticker=DADDY -- the coins Yahoo lists under that ticker, so
+// the app can ask which one is meant. The plain pair is included when Yahoo
+// prices it even if search left it out. Cached for a day.
+const COIN_TICKER = /^[A-Z0-9]{1,12}$/;
+const COINS_TTL_SECONDS = 24 * 60 * 60;
+
+export async function handleCoins(request, env, url, { fetchImpl = fetch, cache = globalThis.caches?.default } = {}) {
+  const ticker = String(url.searchParams.get("ticker") || "").trim().toUpperCase();
+  if (!COIN_TICKER.test(ticker)) throw new HttpError(400, "invalid ticker");
+  const key = new Request(`https://prices.samuelos.internal/coins/v1/${ticker}`);
+  const hit = cache && await cache.match(key);
+  if (hit) return json(await hit.json(), 200, { "cache-control": "no-store" });
+  const [found, plain] = await Promise.all([searchCoins(ticker, fetchImpl), fetchChart(`${ticker}-USD`, fetchImpl)]);
+  const coins = found.slice();
+  if (!plain.error && !coins.some((c) => c.symbol === `${ticker}-USD`)) {
+    coins.push({ symbol: `${ticker}-USD`, name: String(plain.name).replace(/ USD$/, "") });
+  }
+  const body = { coins: coins.map((c) => ({ id: c.symbol.slice(0, -4), name: c.name })) };
+  if (cache && coins.length) {
+    await cache.put(key, Response.json(body, { headers: { "cache-control": `max-age=${COINS_TTL_SECONDS}` } }));
+  }
+  return json(body, 200, { "cache-control": "no-store" });
 }

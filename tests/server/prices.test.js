@@ -1,7 +1,7 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import worker from "../../src/index.js";
-import { handlePrices, parseSymbols } from "../../src/api/prices.js";
+import { handlePrices, handleCoins, parseSymbols } from "../../src/api/prices.js";
 
 const ORIGIN = "https://os.test";
 
@@ -70,19 +70,39 @@ describe("/api/prices", () => {
   });
 
   it("finds a coin Yahoo lists under a numbered id", async () => {
-    const search = new Response(JSON.stringify({ quotes: [
+    const search = () => new Response(JSON.stringify({ quotes: [
       { symbol: "PDJT-USD", quoteType: "CRYPTOCURRENCY" },
       { symbol: "TRUMP35336-USD", quoteType: "CRYPTOCURRENCY" },
       { symbol: "TRUMP32835-USD", quoteType: "CRYPTOCURRENCY" },
     ] }), { status: 200 });
-    const { fetchImpl, calls } = stubFetch({
-      search,
+    const { fetchImpl: chartFetch, calls } = stubFetch({
       "TRUMP35336-USD": chart({ regularMarketPrice: 4.2, currency: "USD", shortName: "OFFICIAL TRUMP USD" }),
     });
+    let searches = 0;
+    const fetchImpl = (url) => (url.includes("/search?") ? (searches++, search()) : chartFetch(url));
     const body = await call("TRUMP-USD,AAPL", { fetchImpl, cache: memoryCache() });
     expect(body.prices["TRUMP-USD"]).toMatchObject({ price: 4.2, name: "OFFICIAL TRUMP USD" });
     expect(body.errors).toEqual({ AAPL: "not found" });
-    expect(calls.filter((c) => c === "search")).toHaveLength(1);
+    expect(searches).toBe(2);
+    expect(calls).toEqual(expect.arrayContaining(["TRUMP-USD", "TRUMP35336-USD", "AAPL"]));
+  });
+
+  it("lists every coin under a shared ticker, best first, plain pair included", async () => {
+    const search = () => new Response(JSON.stringify({ quotes: [
+      { symbol: "DADDY31830-USD", quoteType: "CRYPTOCURRENCY", shortname: "Daddy Tate USD" },
+      { symbol: "DADDYDOGE-USD", quoteType: "CRYPTOCURRENCY", shortname: "Daddy Doge USD" },
+      { symbol: "DADDY", quoteType: "EQUITY", shortname: "Some stock" },
+    ] }), { status: 200 });
+    let searches = 0;
+    const { fetchImpl: chartFetch } = stubFetch({ "DADDY-USD": chart({ regularMarketPrice: 0.01, currency: "USD", shortName: "Crypto Journey USD" }) });
+    const fetchImpl = (url) => (url.includes("/search?") ? (searches++, search()) : chartFetch(url));
+    const cache = memoryCache();
+    const get = () => handleCoins(null, env, new URL(`${ORIGIN}/api/coins?ticker=daddy`), { fetchImpl, cache }).then((r) => r.json());
+    expect(await get()).toEqual({ coins: [{ id: "DADDY31830", name: "Daddy Tate" }, { id: "DADDY", name: "Crypto Journey" }] });
+    expect(searches).toBe(2);
+    await get();
+    expect(searches).toBe(2);
+    await expect(handleCoins(null, env, new URL(`${ORIGIN}/api/coins?ticker=../x`), { fetchImpl, cache })).rejects.toThrow("invalid ticker");
   });
 
   it("rejects empty, oversized and malformed symbol lists", () => {

@@ -14,7 +14,7 @@ import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
 import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
-import { handlePrices } from "./api/prices.js";
+import { handlePrices, handleCoins } from "./api/prices.js";
 import { handleIngest } from "./tempmail/ingest.js";
 import { handleMailIngest } from "./mail/ingest.js";
 import { handleResendWebhook } from "./api/mail-webhooks.js";
@@ -165,6 +165,7 @@ async function route(request, env, ctx) {
   // absent from OPEN_PATHS, and tests/server/calendar-api.test.js enumerates
   // each method to pin that.
   if (path === "/api/prices" && method === "GET") return handlePrices(request, env, url);
+  if (path === "/api/coins" && method === "GET") return handleCoins(request, env, url);
   if (path === "/api/calendar-feed" && method === "GET") return handleCalendarFeedGet(request, env);
   if (path === "/api/calendar-feed" && method === "POST") return handleCalendarFeedPost(request, env);
   if (path === "/api/calendar-feed" && method === "DELETE") return handleCalendarFeedDelete(request, env);

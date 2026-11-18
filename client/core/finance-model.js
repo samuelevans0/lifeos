@@ -113,6 +113,10 @@ export function normaliseHolding(fields = {}, existing = {}) {
   return body;
 }
 
+// The ticker people know a coin by. Yahoo numbers coins that share a ticker
+// (DADDY31830), and that id is what gets saved.
+export const coinTicker = (symbol) => String(symbol ?? "").replace(/^([A-Z][A-Z0-9]*?)\d{4,}$/, "$1");
+
 // The symbol the price endpoint is asked for, or null when the holding has
 // no market price.
 export function priceSymbol(holding) {

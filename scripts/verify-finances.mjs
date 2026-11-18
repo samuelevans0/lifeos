@@ -228,6 +228,32 @@ await page.click(".finance-remove");
 await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
 check("removed holding is gone", true);
 
+// A ticker several coins share asks which one; the choice is what's priced.
+await openForm(page, "Account or holding");
+await page.click('.finance-form:not([hidden]) .finance-kind-radio[value="crypto"]');
+await fill(page, { Coin: "daddy", Amount: "100" });
+await page.waitForFunction(() => [...document.querySelectorAll(".finance-form:not([hidden]) .finance-field")]
+  .some((f) => !f.hidden && f.textContent.startsWith("Which coin") && f.querySelector("select").options.length > 1), { timeout: 15000 });
+const daddyOptions = await page.$$eval(".finance-form:not([hidden]) .finance-field:not([hidden]) select option", (ns) => ns.map((n) => n.value));
+check("shared ticker offers each coin", daddyOptions.includes("DADDY31830") && daddyOptions.includes("DADDY"), daddyOptions.join());
+await page.evaluate(() => {
+  const select = [...document.querySelectorAll(".finance-form:not([hidden]) .finance-field")].find((f) => f.textContent.startsWith("Which coin")).querySelector("select");
+  select.value = "DADDY31830";
+});
+await submit(page);
+await waitForPrices(page);
+await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((n) => n.textContent.startsWith("Daddy Tate")), { timeout: 15000 }, holdingRows);
+const daddyRow = await page.$$eval(holdingRows, (ns) => ns.map((n) => n.textContent).find((t) => t.startsWith("Daddy Tate")));
+check("chosen coin is priced and shows its plain ticker", /100 DADDY · \$/.test(daddyRow) && !daddyRow.includes("31830"), daddyRow);
+for (const row of await page.$$(holdingRows)) {
+  if ((await row.evaluate((n) => n.textContent)).startsWith("Daddy Tate")) { await row.click(); break; }
+}
+await page.waitForFunction(() => [...document.querySelectorAll(".finance-form:not([hidden]) .finance-field:not([hidden]) select")].some((s) => s.value === "DADDY31830"), { timeout: 15000 });
+check("editing keeps the chosen coin", true);
+await page.click(".finance-remove");
+await page.click(".finance-remove");
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
+
 // Coins sharing a name collapse into one wallet row with its total, opening to
 // an indented list of the coins.
 await addHolding(page, "crypto", { Coin: "eth", Amount: "0.1", Name: "Ledger" });

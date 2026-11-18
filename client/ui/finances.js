@@ -6,7 +6,7 @@
 
 import {
   createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
-  priceSymbol, displayName, valueHolding, totals, isLiquid, gainOf,
+  priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, gainOf,
 } from "../core/finance-model.js";
 
 const PRICES_KEY = "finance-prices";
@@ -116,10 +116,10 @@ function dateFromKey(key) {
 // Hidden mode keeps only what the holding is, since a quantity gives the
 // balance away as surely as the dollar figure does.
 function holdingDetail(holding, valuation, hidden) {
-  if (hidden) return holding.kind === "stock" || holding.kind === "crypto" ? holding.symbol : "";
+  if (hidden) return holding.kind === "stock" ? holding.symbol : holding.kind === "crypto" ? coinTicker(holding.symbol) : "";
   const parts = [];
   if (holding.kind === "stock") parts.push(`${holding.symbol} · ${qty.format(holding.quantity)} ${holding.quantity === 1 ? "share" : "shares"}`);
-  if (holding.kind === "crypto") parts.push(`${qty.format(holding.quantity)} ${holding.symbol}`);
+  if (holding.kind === "crypto") parts.push(`${qty.format(holding.quantity)} ${coinTicker(holding.symbol)}`);
   if (holding.kind === "metal") parts.push(`${qty.format(holding.quantity)} ${holding.unit} ${METALS[holding.metal].label.toLowerCase()}`);
   if (valuation.unitPrice !== null) {
     parts.push(`${usd.format(valuation.unitPrice)}${holding.kind === "metal" ? "/oz" : ""}`);
@@ -298,6 +298,44 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
 
     const symbol = input("finance-input", { type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: false, maxLength: 15 });
     const symbolField = field("Ticker", symbol);
+    // Several coins can share a ticker; Yahoo tells them apart by a numbered
+    // id. The choice appears only when the ticker is ambiguous.
+    const coinChoice = document.createElement("select");
+    coinChoice.className = "finance-input";
+    const coinField = field("Which coin", coinChoice);
+    coinField.hidden = true;
+    let coins = [];
+    let lookup = Promise.resolve();
+    let lookupSeq = 0;
+    let lookupTimer = null;
+    let lookedUp = null;
+    const typedTicker = () => coinTicker(symbol.value.trim().toUpperCase().replace(/^\$/, ""));
+    function findCoins(prefer) {
+      clearTimeout(lookupTimer);
+      const seq = ++lookupSeq;
+      const ticker = typedTicker();
+      lookedUp = ticker;
+      coins = [];
+      coinField.hidden = true;
+      if (kind() !== "crypto" || !/^[A-Z0-9]{1,12}$/.test(ticker)) { lookup = Promise.resolve(); return; }
+      lookup = fetchImpl(`/api/coins?ticker=${encodeURIComponent(ticker)}`)
+        .then((res) => (res.ok ? res.json() : { coins: [] }))
+        .catch(() => ({ coins: [] }))
+        .then((body) => {
+          if (seq !== lookupSeq) return;
+          coins = Array.isArray(body.coins) ? body.coins : [];
+          coinChoice.replaceChildren(...coins.map((c) => new Option(`${c.name} (${c.id})`, c.id)));
+          if (coins.some((c) => c.id === prefer)) coinChoice.value = prefer;
+          coinField.hidden = coins.length < 2;
+        });
+    }
+    symbol.addEventListener("input", () => {
+      clearTimeout(lookupTimer);
+      lookupTimer = setTimeout(() => findCoins(), 350);
+    });
+    // The id to save: the chosen coin, the only match, or what was typed.
+    const coinId = () => (coins.length ? coinChoice.value || coins[0].id : symbol.value);
+
     const metal = document.createElement("select");
     metal.className = "finance-input";
     for (const [key, { label }] of Object.entries(METALS)) metal.append(new Option(label, key));
@@ -335,7 +373,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const addTxn = button("finance-button", "Add transaction");
     actions.append(save, cancel, addTxn, remove);
     const fields = el("div", "finance-fields");
-    fields.append(symbolField, metalField, quantityField, balanceField, costField, nameField, manualField);
+    fields.append(symbolField, coinField, metalField, quantityField, balanceField, costField, nameField, manualField);
     const own = el("div", "finance-list finance-own");
     node.append(kindGroup, fields, error, actions, own);
 
@@ -363,7 +401,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       costField.hidden = !KINDS[k].priced;
       manualField.firstChild.textContent = k === "metal" ? "Your price per oz" : "Your price";
     }
-    Object.values(kindInputs).forEach((radio) => radio.addEventListener("change", layout));
+    Object.values(kindInputs).forEach((radio) => radio.addEventListener("change", () => { layout(); findCoins(); }));
 
     function open(holding) {
       editingId = holding?.id ?? null;
@@ -372,7 +410,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       error.textContent = "";
       const h = holding || { kind: "stock", unit: "oz", metal: "gold" };
       kindInputs[h.kind].checked = true;
-      symbol.value = h.symbol ?? "";
+      symbol.value = h.kind === "crypto" ? coinTicker(h.symbol) : h.symbol ?? "";
       metal.value = h.metal ?? "gold";
       unit.value = h.unit ?? "oz";
       quantity.value = h.quantity ?? "";
@@ -392,6 +430,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       remove.textContent = "Remove";
       save.textContent = holding ? "Save" : "Add";
       layout();
+      findCoins(h.symbol);
       node.hidden = false;
       (KINDS[h.kind].priced && h.kind !== "metal" ? symbol : h.kind === "bank" ? name : h.kind === "metal" ? quantity : balance).focus();
     }
@@ -410,8 +449,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       event.preventDefault();
       save.disabled = true;
       error.textContent = "";
+      if (kind() === "crypto" && typedTicker() !== lookedUp) findCoins();
+      await lookup;
       const fieldsIn = {
-        kind: kind(), name: name.value, symbol: symbol.value, metal: metal.value, unit: unit.value,
+        kind: kind(), name: name.value, symbol: kind() === "crypto" ? coinId() : symbol.value, metal: metal.value, unit: unit.value,
         quantity: quantity.value, balance: balance.value, manualPrice: manualPrice.value, cost: cost.value,
       };
       try {
@@ -727,7 +768,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     row.setAttribute("aria-expanded", String(open));
     row.setAttribute("aria-controls", coins.id);
     const info = el("span", "finance-row-info");
-    const symbols = [...new Set(items.map(({ h }) => h.symbol))].join(", ");
+    const symbols = [...new Set(items.map(({ h }) => coinTicker(h.symbol)))].join(", ");
     info.append(el("span", "finance-row-name", walletName),
       el("span", "finance-row-detail", hidden ? symbols : `${items.length} ${items.length === 1 ? "coin" : "coins"} · ${symbols}`));
     const total = items.reduce((sum, { v }) => sum + (v.value ?? 0), 0);
