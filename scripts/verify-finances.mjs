@@ -122,7 +122,7 @@ async function addTxn(page, kind, values) {
   await submit(page);
 }
 
-const holdingRows = ".finance-groups .finance-row";
+const holdingRows = ".finance-groups .finance-row:not(.finance-wallet)";
 
 async function waitForPrices(page) {
   await page.waitForFunction(() => !document.querySelector(".finance-price-status")?.textContent.includes("Updating"), { timeout: 20000 });
@@ -167,7 +167,7 @@ await page.click(".finance-form-actions .finance-button");
 
 await addHolding(page, "stock", { Ticker: "AAPL", Shares: "2", "Total paid": "300" });
 await waitForPrices(page);
-await addHolding(page, "crypto", { Coin: "btc", Amount: "0.01", Wallet: "Ledger" });
+await addHolding(page, "crypto", { Coin: "btc", Amount: "0.01", Name: "Ledger" });
 await waitForPrices(page);
 await addHolding(page, "metal", { Metal: "gold", Weight: "1" });
 await waitForPrices(page);
@@ -228,23 +228,37 @@ await page.click(".finance-remove");
 await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
 check("removed holding is gone", true);
 
-// Coins sharing a wallet sit together under its name and subtotal.
-await addHolding(page, "crypto", { Coin: "eth", Amount: "0.1", Wallet: "Ledger" });
+// Coins sharing a name collapse into one wallet row with its total, opening to
+// an indented list of the coins.
+await addHolding(page, "crypto", { Coin: "eth", Amount: "0.1", Name: "Ledger" });
 await waitForPrices(page);
 await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 6, { timeout: 10000 }, holdingRows);
-const ledger = await page.evaluate(() => {
-  const head = document.querySelector(".finance-wallet-head");
-  if (!head) return null;
-  const rows = [];
-  for (let n = head.nextElementSibling; n?.classList.contains("finance-row"); n = n.nextElementSibling) {
-    rows.push({ text: n.textContent, value: Number(n.querySelector(".finance-row-value").textContent.replace(/[^0-9.]/g, "")) });
-  }
-  return { title: head.querySelector(".finance-wallet-title").textContent, total: Number(head.querySelector(".finance-group-total").textContent.replace(/[^0-9.]/g, "")), rows };
+const walletState = () => page.evaluate(() => {
+  const row = document.querySelector(".finance-wallet");
+  if (!row) return null;
+  const coins = document.getElementById(row.getAttribute("aria-controls"));
+  const num = (t) => Number(t.replace(/[^0-9.]/g, ""));
+  return {
+    name: row.querySelector(".finance-row-name").textContent,
+    total: num(row.querySelector(".finance-row-value").textContent),
+    expanded: row.getAttribute("aria-expanded"),
+    visible: !coins.hidden && coins.getBoundingClientRect().height > 0,
+    indent: coins.querySelector(".finance-row").getBoundingClientRect().left - row.getBoundingClientRect().left,
+    rows: [...coins.querySelectorAll(".finance-row")].map((n) => ({ text: n.textContent, value: num(n.querySelector(".finance-row-value").textContent) })),
+  };
 });
-check("wallet heading lists both coins", ledger?.title === "Ledger" && ledger.rows.length === 2
-  && ledger.rows.some((r) => r.text.includes("BTC")) && ledger.rows.some((r) => r.text.includes("ETH")), JSON.stringify(ledger));
-check("wallet subtotal adds its coins", ledger && Math.abs(ledger.total - ledger.rows.reduce((s, r) => s + r.value, 0)) < 0.02, JSON.stringify(ledger));
+const closed = await walletState();
+check("wallet shows as one closed row with its total", closed?.name === "Ledger" && closed.expanded === "false" && !closed.visible, JSON.stringify(closed));
+check("wallet total adds its coins", closed && closed.rows.length === 2 && Math.abs(closed.total - closed.rows.reduce((s, r) => s + r.value, 0)) < 0.02, JSON.stringify(closed));
+await page.click(".finance-wallet");
+const opened = await walletState();
+check("coins in a wallet show their own names", opened.rows.some((r) => r.text.startsWith("Bitcoin")) && opened.rows.some((r) => r.text.startsWith("Ethereum")), JSON.stringify(opened.rows));
+check("wallet opens to its coins, indented", opened.expanded === "true" && opened.visible && opened.indent >= 12
+  && opened.rows.some((r) => r.text.includes("0.01 BTC")) && opened.rows.some((r) => r.text.includes("0.1 ETH")), JSON.stringify(opened));
 await page.screenshot({ path: `${SHOTS}/finances-390-wallet.png` });
+await page.click(".finance-wallet");
+check("wallet closes again", (await walletState())?.expanded === "false");
+await page.click(".finance-wallet");
 for (const row of await page.$$(holdingRows)) {
   if ((await row.evaluate((n) => n.textContent)).includes("ETH")) { await row.click(); break; }
 }
@@ -252,6 +266,8 @@ check("wallet name kept when editing", (await page.$eval(".finance-form:not([hid
 await page.click(".finance-remove");
 await page.click(".finance-remove");
 await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
+check("one coin left with the name is a plain row again", !(await page.$(".finance-wallet"))
+  && (await page.$$eval(holdingRows, (ns) => ns.some((n) => n.textContent.startsWith("Ledger0.01 BTC")))));
 
 // Transactions.
 await addTxn(page, "deposit", { Account: "Checking", Amount: "200", Note: "Paycheck" });

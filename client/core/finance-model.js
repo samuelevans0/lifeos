@@ -99,7 +99,6 @@ export function normaliseHolding(fields = {}, existing = {}) {
     body.quantity = cleanAmount(merged.quantity, kind === "stock" ? "the number of shares" : "the amount");
     body.manualPrice = cleanAmount(merged.manualPrice, "the price", { optional: true });
     body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
-    if (kind === "crypto") body.wallet = cleanText(merged.wallet, 40, "Wallet names can be up to 40 characters.");
   } else if (kind === "metal") {
     if (!METALS[merged.metal]) throw new FinanceValidationError("Pick a metal.");
     body.metal = merged.metal;

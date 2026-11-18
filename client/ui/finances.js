@@ -141,6 +141,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   let txns = [];
   let bills = [];
   let showAllTxns = false;
+  const openWallets = new Set();
   let alive = true;
 
   root.textContent = "";
@@ -313,13 +314,11 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const balanceField = field("Balance", balance);
     const name = input("finance-input", { type: "text", autocomplete: "off", maxLength: 80 });
     const nameField = field("Name", name);
-    // Coins sharing a wallet name are listed together under it.
-    const wallet = input("finance-input", { type: "text", autocomplete: "off", maxLength: 40, placeholder: "Optional, e.g. Ledger" });
+    // Coins given the same name are listed together as one wallet, so the
+    // names already in use are offered.
     const walletList = document.createElement("datalist");
     walletList.id = "finance-wallets";
-    wallet.setAttribute("list", walletList.id);
-    const walletField = field("Wallet", wallet);
-    walletField.append(walletList);
+    nameField.append(walletList);
     const manualPrice = input("finance-input", { type: "number", min: "0", step: "any", inputMode: "decimal", placeholder: "Use live price" });
     const manualField = field("Your price", manualPrice);
     const cost = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal", placeholder: "Optional, shows your gain" });
@@ -336,7 +335,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const addTxn = button("finance-button", "Add transaction");
     actions.append(save, cancel, addTxn, remove);
     const fields = el("div", "finance-fields");
-    fields.append(symbolField, metalField, quantityField, balanceField, costField, walletField, nameField, manualField);
+    fields.append(symbolField, metalField, quantityField, balanceField, costField, nameField, manualField);
     const own = el("div", "finance-list finance-own");
     node.append(kindGroup, fields, error, actions, own);
 
@@ -351,13 +350,14 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       symbolField.firstChild.textContent = k === "crypto" ? "Coin" : "Ticker";
       symbol.placeholder = k === "crypto" ? "BTC" : "AAPL";
       metalField.hidden = k !== "metal";
-      walletField.hidden = k !== "crypto";
+      if (k === "crypto") name.setAttribute("list", walletList.id);
+      else name.removeAttribute("list");
       quantityField.hidden = !KINDS[k].priced;
       quantityField.firstChild.textContent = k === "stock" ? "Shares" : k === "metal" ? "Weight" : "Amount";
       unit.hidden = k !== "metal";
       balanceField.hidden = KINDS[k].priced;
       balanceField.firstChild.textContent = k === "cash" ? "Amount" : "Balance";
-      name.placeholder = { stock: "Optional", crypto: "Optional", metal: "Optional, e.g. Coins in safe", bank: "e.g. Checking", cash: "Optional, e.g. Wallet" }[k];
+      name.placeholder = { stock: "Optional", crypto: "Optional, e.g. Coinbase", metal: "Optional, e.g. Coins in safe", bank: "e.g. Checking", cash: "Optional, e.g. Wallet" }[k];
       nameField.firstChild.textContent = k === "bank" ? "Account" : "Name";
       manualField.hidden = !KINDS[k].priced;
       costField.hidden = !KINDS[k].priced;
@@ -378,7 +378,6 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       quantity.value = h.quantity ?? "";
       balance.value = h.balance ?? "";
       name.value = h.name ?? "";
-      wallet.value = h.wallet ?? "";
       walletList.replaceChildren(...walletNames().map((w) => new Option(w)));
       manualPrice.value = h.manualPrice ?? "";
       cost.value = h.cost ?? "";
@@ -413,7 +412,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       error.textContent = "";
       const fieldsIn = {
         kind: kind(), name: name.value, symbol: symbol.value, metal: metal.value, unit: unit.value,
-        quantity: quantity.value, balance: balance.value, wallet: wallet.value, manualPrice: manualPrice.value, cost: cost.value,
+        quantity: quantity.value, balance: balance.value, manualPrice: manualPrice.value, cost: cost.value,
       };
       try {
         if (editingId) await model.update(editingId, fieldsIn);
@@ -690,12 +689,15 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     return displayName(holding);
   }
 
-  function holdingRow(h, v) {
+  // Inside a wallet the shared name is already the heading, so each coin
+  // shows its market name.
+  function holdingRow(h, v, inWallet = false) {
     const row = el("button", "finance-row");
     row.type = "button";
-    row.setAttribute("aria-label", `Edit ${label(h)}`);
+    const title = inWallet ? label({ ...h, name: "" }) : label(h);
+    row.setAttribute("aria-label", `Edit ${title}`);
     const info = el("span", "finance-row-info");
-    info.append(el("span", "finance-row-name", label(h)));
+    info.append(el("span", "finance-row-name", title));
     const detail = holdingDetail(h, v, hidden);
     if (detail) info.append(el("span", "finance-row-detail", detail));
     const tags = el("span", "finance-row-tags");
@@ -715,9 +717,37 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     return row;
   }
 
-  // Wallet names already in use, offered when typing a new coin's wallet.
+  function walletRows(walletName, items) {
+    const open = openWallets.has(walletName);
+    const coins = el("div", "finance-wallet-coins");
+    coins.id = `finance-wallet-${[...walletName].map((c) => c.charCodeAt(0).toString(36)).join("-")}`;
+    coins.hidden = !open;
+    for (const { h, v } of items) coins.append(holdingRow(h, v, true));
+    const row = button("finance-row finance-wallet");
+    row.setAttribute("aria-expanded", String(open));
+    row.setAttribute("aria-controls", coins.id);
+    const info = el("span", "finance-row-info");
+    const symbols = [...new Set(items.map(({ h }) => h.symbol))].join(", ");
+    info.append(el("span", "finance-row-name", walletName),
+      el("span", "finance-row-detail", hidden ? symbols : `${items.length} ${items.length === 1 ? "coin" : "coins"} · ${symbols}`));
+    const total = items.reduce((sum, { v }) => sum + (v.value ?? 0), 0);
+    const figure = el("span", "finance-row-figure");
+    figure.append(el("span", "finance-row-value", money(total)));
+    const chevron = el("span", "finance-chevron");
+    chevron.setAttribute("aria-hidden", "true");
+    row.append(info, figure, chevron);
+    row.addEventListener("click", () => {
+      const now = coins.hidden;
+      coins.hidden = !now;
+      row.setAttribute("aria-expanded", String(now));
+      if (now) openWallets.add(walletName); else openWallets.delete(walletName);
+    });
+    return [row, coins];
+  }
+
+  // Coin names already in use, offered when naming a coin.
   function walletNames() {
-    return [...new Set(holdings.map((h) => h.wallet).filter(Boolean))];
+    return [...new Set(holdings.filter((h) => h.kind === "crypto" && h.name).map((h) => h.name))];
   }
 
   function renderHoldings() {
@@ -735,22 +765,18 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       const groupHead = el("div", "finance-group-head");
       groupHead.append(el("h3", "finance-group-title", KINDS[kind].label), el("span", "finance-group-total", money(subtotal)));
       section.append(groupHead);
-      // Coins without a wallet come first, then each wallet under its own
-      // heading and subtotal, in the order the wallets were first added.
-      const wallets = new Map([["", []]]);
+      // Two or more coins with the same name (any case) are one wallet: a
+      // row with its total that opens to the coins. It sits where its first
+      // coin was added.
+      const entries = new Map();
       for (const item of valued) {
-        const key = item.h.wallet || "";
-        if (!wallets.has(key)) wallets.set(key, []);
-        wallets.get(key).push(item);
+        const key = kind === "crypto" && item.h.name ? item.h.name.toLowerCase() : item.h.id;
+        if (!entries.has(key)) entries.set(key, []);
+        entries.get(key).push(item);
       }
-      for (const [walletName, items] of wallets) {
-        if (walletName) {
-          const walletHead = el("div", "finance-wallet-head");
-          const walletTotal = items.reduce((sum, { v }) => sum + (v.value ?? 0), 0);
-          walletHead.append(el("h4", "finance-wallet-title", walletName), el("span", "finance-group-total", money(walletTotal)));
-          section.append(walletHead);
-        }
-        for (const { h, v } of items) section.append(holdingRow(h, v));
+      for (const items of entries.values()) {
+        if (items.length > 1) section.append(...walletRows(items[0].h.name, items));
+        else section.append(holdingRow(items[0].h, items[0].v));
       }
       list.append(section);
     }

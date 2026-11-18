@@ -22,9 +22,6 @@ describe("finance holdings", () => {
       kind: "bank", name: "Checking", balance: 1200.5,
     });
     expect(normaliseHolding({ kind: "bank", name: "Checking", balance: "1" }).symbol).toBeUndefined();
-    expect(normaliseHolding({ kind: "crypto", symbol: "btc", quantity: "1", wallet: " Ledger " }).wallet).toBe("Ledger");
-    expect(normaliseHolding({ kind: "stock", symbol: "AAPL", quantity: "1", wallet: "Ledger" }).wallet).toBeUndefined();
-    expect(() => normaliseHolding({ kind: "crypto", symbol: "btc", quantity: "1", wallet: "x".repeat(41) })).toThrow(FinanceValidationError);
     expect(normaliseHolding({ kind: "metal", metal: "silver", unit: "g", quantity: "100" })).toMatchObject({
       metal: "silver", unit: "g", quantity: 100,
     });
