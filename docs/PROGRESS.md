@@ -1,5 +1,20 @@
 # Build log
 
+## Finances layout and gain, 2026-11-17
+
+- One + button (header) opens a chooser: Transaction, Account or holding,
+  Recurring bill. Transaction and bill are disabled until an account exists.
+  Escape closes the menu, then a form, then the app.
+- Order: totals (gain under Assets), due bills, a one-line bills row that opens
+  the bill list, Balances by type, then History: chart, then all transactions.
+- "Total paid" on stock, crypto and metal holdings and on each buy. Sells
+  remove cost proportionally (average cost). A blank buy cost or a missing
+  starting cost means no gain is shown. Rows show "+$X (+Y%)"; hide mode keeps
+  only the percent.
+- Tests 1078/1078, `verify-finances` 46/46, `verify:mobile` 21/21. Deployed
+  `ac9fadfa` (rollback `7bdfcab6`); live health 200, `app.js` and `app.css`
+  hashes match. Live Yahoo prices still need a logged-in check.
+
 ## Finances transactions and recurring bills, 2026-11-17
 
 - Liquid is now bank and cash only (the per-holding checkbox is gone); a new
