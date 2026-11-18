@@ -69,6 +69,22 @@ describe("/api/prices", () => {
     expect((await call("AAPL", { fetchImpl: retry.fetchImpl, cache })).prices.AAPL.price).toBe(1);
   });
 
+  it("finds a coin Yahoo lists under a numbered id", async () => {
+    const search = new Response(JSON.stringify({ quotes: [
+      { symbol: "PDJT-USD", quoteType: "CRYPTOCURRENCY" },
+      { symbol: "TRUMP35336-USD", quoteType: "CRYPTOCURRENCY" },
+      { symbol: "TRUMP32835-USD", quoteType: "CRYPTOCURRENCY" },
+    ] }), { status: 200 });
+    const { fetchImpl, calls } = stubFetch({
+      search,
+      "TRUMP35336-USD": chart({ regularMarketPrice: 4.2, currency: "USD", shortName: "OFFICIAL TRUMP USD" }),
+    });
+    const body = await call("TRUMP-USD,AAPL", { fetchImpl, cache: memoryCache() });
+    expect(body.prices["TRUMP-USD"]).toMatchObject({ price: 4.2, name: "OFFICIAL TRUMP USD" });
+    expect(body.errors).toEqual({ AAPL: "not found" });
+    expect(calls.filter((c) => c === "search")).toHaveLength(1);
+  });
+
   it("rejects empty, oversized and malformed symbol lists", () => {
     expect(() => parseSymbols("")).toThrow("symbols required");
     expect(() => parseSymbols(Array.from({ length: 41 }, (_, i) => `S${i}`).join(","))).toThrow("too many symbols");

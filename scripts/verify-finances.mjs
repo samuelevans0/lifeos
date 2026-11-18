@@ -167,7 +167,7 @@ await page.click(".finance-form-actions .finance-button");
 
 await addHolding(page, "stock", { Ticker: "AAPL", Shares: "2", "Total paid": "300" });
 await waitForPrices(page);
-await addHolding(page, "crypto", { Coin: "btc", Amount: "0.01" });
+await addHolding(page, "crypto", { Coin: "btc", Amount: "0.01", Wallet: "Ledger" });
 await waitForPrices(page);
 await addHolding(page, "metal", { Metal: "gold", Weight: "1" });
 await waitForPrices(page);
@@ -227,6 +227,31 @@ check("remove asks once more", (await page.$eval(".finance-remove", (n) => n.tex
 await page.click(".finance-remove");
 await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
 check("removed holding is gone", true);
+
+// Coins sharing a wallet sit together under its name and subtotal.
+await addHolding(page, "crypto", { Coin: "eth", Amount: "0.1", Wallet: "Ledger" });
+await waitForPrices(page);
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 6, { timeout: 10000 }, holdingRows);
+const ledger = await page.evaluate(() => {
+  const head = document.querySelector(".finance-wallet-head");
+  if (!head) return null;
+  const rows = [];
+  for (let n = head.nextElementSibling; n?.classList.contains("finance-row"); n = n.nextElementSibling) {
+    rows.push({ text: n.textContent, value: Number(n.querySelector(".finance-row-value").textContent.replace(/[^0-9.]/g, "")) });
+  }
+  return { title: head.querySelector(".finance-wallet-title").textContent, total: Number(head.querySelector(".finance-group-total").textContent.replace(/[^0-9.]/g, "")), rows };
+});
+check("wallet heading lists both coins", ledger?.title === "Ledger" && ledger.rows.length === 2
+  && ledger.rows.some((r) => r.text.includes("BTC")) && ledger.rows.some((r) => r.text.includes("ETH")), JSON.stringify(ledger));
+check("wallet subtotal adds its coins", ledger && Math.abs(ledger.total - ledger.rows.reduce((s, r) => s + r.value, 0)) < 0.02, JSON.stringify(ledger));
+await page.screenshot({ path: `${SHOTS}/finances-390-wallet.png` });
+for (const row of await page.$$(holdingRows)) {
+  if ((await row.evaluate((n) => n.textContent)).includes("ETH")) { await row.click(); break; }
+}
+check("wallet name kept when editing", (await page.$eval(".finance-form:not([hidden]) #finance-wallets", (n) => n.parentElement.querySelector("input").value)) === "Ledger");
+await page.click(".finance-remove");
+await page.click(".finance-remove");
+await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, { timeout: 5000 }, holdingRows);
 
 // Transactions.
 await addTxn(page, "deposit", { Account: "Checking", Amount: "200", Note: "Paycheck" });

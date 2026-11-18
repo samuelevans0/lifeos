@@ -2095,6 +2095,8 @@ body.dnd-active {
 .finance-due-actions { display: flex; gap: 0.35rem; }
 .finance-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--line); }
 .finance-group-title { color: var(--dim); font-size: 0.63rem; font-weight: 400; }
+.finance-wallet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.8rem 0.35rem 0.1rem; }
+.finance-wallet-title { font-size: 0.82rem; font-weight: 500; overflow-wrap: anywhere; }
 .finance-group-total { color: var(--dim); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
 .finance-row {
   width: 100%;

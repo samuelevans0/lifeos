@@ -15,7 +15,34 @@ function cacheKey(symbol) {
   return new Request(`https://prices.samuelos.internal/v1/${encodeURIComponent(symbol)}`);
 }
 
+// Yahoo lists coins whose ticker is shared by others under a numbered id
+// (the Official Trump coin is TRUMP35336-USD, not TRUMP-USD). When the plain
+// pair is not found, its search is asked for the top-ranked coin with that
+// ticker, which is the largest one.
+async function findCoin(symbol, fetchImpl) {
+  const base = symbol.slice(0, -4);
+  try {
+    const res = await fetchImpl(
+      `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(symbol)}&quotesCount=10&newsCount=0`,
+      { headers: { "user-agent": "Mozilla/5.0", accept: "application/json" } },
+    );
+    if (!res.ok) return null;
+    const quotes = (await res.json())?.quotes ?? [];
+    const numbered = new RegExp(`^${base}\\d+-USD$`);
+    return quotes.find((q) => q.quoteType === "CRYPTOCURRENCY" && numbered.test(q.symbol))?.symbol ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchQuote(symbol, { fetchImpl = fetch } = {}) {
+  const quote = await fetchChart(symbol, fetchImpl);
+  if (quote.error !== "not found" || !/^[A-Z0-9]+-USD$/.test(symbol)) return quote;
+  const listed = await findCoin(symbol, fetchImpl);
+  return listed ? fetchChart(listed, fetchImpl) : quote;
+}
+
+async function fetchChart(symbol, fetchImpl) {
   let res;
   try {
     res = await fetchImpl(
