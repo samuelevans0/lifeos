@@ -1,5 +1,12 @@
 # Build log
 
+## Calendar removed, To-do card and Omarchy widgets, 2026-11-25
+
+- Calendar removed entirely (card, app, feeds, event alerts, brief events, MCP calendar tools); D1 rows left untouched. The repeating "History LL" event was dropped at Samuel's request.
+- To-do card replaces it: tasks with `todo: true` (row menu "Move to To-do", "Back" returns them with project and order) plus reminders grouped overdue/today, next 7 days, "Show all". Reminder add/edit is a sheet on the card. Logic in `client/core/todo-groups.js`.
+- Suite 781/781, verify-mobile 21/21, phone-width journey checked. Deployed `ba91e276` and the MCP worker; rollback is the previous Pages deployment.
+- `omarchy/`: `sos.js` (bundled to `dist/sos.mjs` by `build.mjs`, with `file-idb.js` standing in for IndexedDB) runs the app's own models from the bar; To-do and Habits widgets (`todo/`, `habits/`); `install.sh [host]` copies them to the laptop. Helper tested against local dev (login, add/tick/back, repeating reminder roll, habits, offline cache, bad cookie). Widgets not yet installed or rendered: laptop unreachable over SSH.
+
 ## Notes app removed, 2026-11-25
 
 - Samuel moved his notes to the Obsidian LiveSync vault and asked to drop the Notes app. One-off export: `scripts/export-notes.py` turns a `wrangler d1 execute --json` dump of `note`/`note_folder` rows into a Markdown ZIP by folder (26 notes, 1 folder exported on the PC). `wrangler.toml` has `database_id = "local"`, so remote D1 queries need a config with the real id.
