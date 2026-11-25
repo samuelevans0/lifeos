@@ -5,7 +5,7 @@ Usage: export-notes.py notes.json out.zip"""
 import json, os, re, sys, zipfile
 from datetime import datetime, timezone
 
-rows = json.load(open(sys.argv[1]))[0]["results"]
+rows = json.load(open(sys.argv[1], encoding="utf-8"))[0]["results"]
 live = [r for r in rows if not r["deleted"]]
 body = lambda r: json.loads(r["body"]) if isinstance(r["body"], str) else r["body"]
 folders = {r["id"]: body(r) for r in live if r["type"] == "note_folder" and not body(r).get("archived")}
