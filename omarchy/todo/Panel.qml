@@ -77,7 +77,7 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "󰝖"
+    text: "󰄲"
     opacity: root.count > 0 || root.opened ? 1 : 0.6
     tooltipText: !root.state.signedIn ? "To-do: sign in to SamuelOS"
       : root.count + " to-do" + (root.count === 1 ? "" : "s")
