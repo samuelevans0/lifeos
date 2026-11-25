@@ -84,7 +84,18 @@ function makeFetch(session) {
 }
 
 async function login() {
-  const input = fs.readFileSync(0, "utf8");
+  // The widget writes one line and leaves stdin open, so stop at the newline
+  // rather than waiting for end of input.
+  const input = await new Promise((resolve) => {
+    let buf = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      buf += chunk;
+      if (buf.includes("\n")) { process.stdin.pause(); resolve(buf.split("\n")[0]); }
+    });
+    process.stdin.on("end", () => resolve(buf));
+  });
+  process.stdin.destroy();
   let password = "";
   try { password = JSON.parse(input).password || ""; } catch {}
   if (!password) return out({ ok: false, error: "Enter your SamuelOS password" });
