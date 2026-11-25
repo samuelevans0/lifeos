@@ -11,4 +11,4 @@ for w in todo habits; do
   scp -q "$here/$w/manifest.json" "$here/$w/Panel.qml" "$here/dist/sos.mjs" "$host:$dest/"
 done
 ssh "$host" 'command -v node >/dev/null || echo "WARNING: node is not installed on this machine"'
-echo "Installed. Add To-do and Habits to the bar in Omarchy's bar settings if they are not showing."
+echo "Installed. If the bar shows an old version, run: omarchy restart shell"

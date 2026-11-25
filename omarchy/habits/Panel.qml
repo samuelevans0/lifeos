@@ -121,7 +121,8 @@ Panel {
             Plain { text: "Habits"; font.pixelSize: Style.font.title; font.bold: true }
             Plain {
               width: parent.width
-              text: !root.loaded ? "Loading..."
+              text: !root.state.signedIn ? "Signed out"
+                : !root.loaded ? "Loading..."
                 : root.state.offline ? "Offline. Showing what was last synced."
                 : root.remaining === 0 ? "All done today."
                 : root.remaining + " left today"

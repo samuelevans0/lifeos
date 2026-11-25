@@ -121,7 +121,8 @@ Panel {
             Plain { text: "To-do"; font.pixelSize: Style.font.title; font.bold: true }
             Plain {
               width: parent.width
-              text: !root.loaded ? "Loading..."
+              text: !root.state.signedIn ? "Signed out"
+                : !root.loaded ? "Loading..."
                 : root.state.offline ? "Offline. Showing what was last synced."
                 : root.todos.length + " to-do" + (root.todos.length === 1 ? "" : "s") + ", "
                   + root.reminders.length + " reminder" + (root.reminders.length === 1 ? "" : "s") + " this week"
