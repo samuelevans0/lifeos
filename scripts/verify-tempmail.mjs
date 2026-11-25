@@ -1,6 +1,6 @@
 // scripts/verify-tempmail.mjs
 // Live end-to-end check against a running `wrangler dev`. Mirrors
-// scripts/verify-calendar.mjs's structure: Puppeteer drives the real app,
+// the (since removed) calendar harness's structure: Puppeteer drives the real app,
 // with one addition -- a raw fetch() POST to /ingest, signed the same way
 // the relay Worker signs it, to prove the ingest pipeline independent of a
 // real inbound email (the same technique My Email's hub already documents

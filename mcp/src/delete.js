@@ -6,7 +6,7 @@ import { createMcpStore } from "./records.js";
 
 const TTL_SECONDS = 10 * 60;
 const TYPES = new Set([
-  "task", "project", "reminder", "event", "wishlist_item",
+  "task", "project", "reminder", "wishlist_item",
   "gym_exercise", "bodyweight_exercise", "tempmail_address", "tempmail_message",
 ]);
 

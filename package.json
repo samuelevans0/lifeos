@@ -15,7 +15,6 @@
     "deploy:pages": "npm run build && wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true",
     "vapid": "node scripts/generate-vapid.mjs",
     "verify:drag": "node scripts/verify-drag.mjs",
-    "verify:calendar": "node scripts/verify-calendar.mjs",
     "verify:mobile": "node scripts/verify-mobile.mjs",
     "verify:tempmail": "node scripts/verify-tempmail.mjs",
     "verify:mail": "node scripts/verify-mail.mjs",

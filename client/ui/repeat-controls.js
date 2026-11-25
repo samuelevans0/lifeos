@@ -323,7 +323,7 @@ export function buildRepeatControls({
   applyValues(repeatFormValues(initial));
 
   // The exact object repeatFromFormValues consumes. Exposed because
-  // event-form.js's eventFromFormValues is a PURE function that takes these
+  // reminder-form.js's reminderFromFormValues is a PURE function that takes these
   // raw values rather than a built rule -- that is what lets a
   // populate-then-submit round trip be tested with no DOM at all. read() is
   // the same thing already parsed, for callers that just want the rule.

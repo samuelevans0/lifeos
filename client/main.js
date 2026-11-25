@@ -13,9 +13,8 @@ import { createHabitsModel } from "./core/habits-model.js";
 import { mountHabits } from "./ui/habits.js";
 import { createTasksModel } from "./core/tasks-model.js";
 import { mountTasks } from "./ui/tasks.js";
+import { mountTodo } from "./ui/todo.js";
 import { mountSettings } from "./ui/settings.js";
-import { mountCalendar } from "./ui/calendar.js";
-import { mountCalendarCard } from "./ui/calendar-card.js";
 import { mountGym } from "./ui/gym.js";
 import { mountWishlist } from "./ui/wishlist.js";
 import { mountFinances } from "./ui/finances.js";
@@ -199,21 +198,22 @@ function tasksCard() {
   };
 }
 
-function calendarCard() {
+// Where the Calendar card was (removed 2026-11-25): first on a phone.
+function todoCard() {
   return {
-    id: "calendar",
-    title: "Calendar",
+    id: "todo",
+    title: "To-do",
     mount(el) {
       // Same rejection-handling shape as the two cards above.
       getStore()
-        .then((store) => mountCalendarCard(el, { store }))
-        .then((card) => cardRefreshers.set("calendar", card.refresh))
+        .then((store) => mountTodo(el, { store, tasksModel: createTasksModel(store) }))
+        .then((card) => cardRefreshers.set("todo", card.refresh))
         .catch((err) => {
-          console.error("calendar card failed to mount:", err);
+          console.error("to-do card failed to mount:", err);
           el.textContent = "";
           const message = document.createElement("p");
-          message.className = "calendar-card-empty";
-          message.textContent = "Couldn't load the calendar. Reload to try again.";
+          message.className = "todo-empty";
+          message.textContent = "Couldn't load to-do. Reload to try again.";
           el.append(message);
         });
     },
@@ -221,12 +221,12 @@ function calendarCard() {
 }
 
 // renderShell sets --cards from cards.length and .grid is already
-// repeat(var(--cards, 2), minmax(0, 1fr)), so a third column needs no layout
-// change here.
+// repeat(var(--cards, 2), minmax(0, 1fr)), so adding or removing a card needs
+// no layout change here.
 const CARDS = [
   habitsCard(),
   tasksCard(),
-  calendarCard(),
+  todoCard(),
 ];
 
 // Eight slots. "mail" replaces the never-built "timer" placeholder --
@@ -238,7 +238,6 @@ const CARDS = [
 // not hidden behind Settings or folded into another app. Finances (2026-11-17)
 // follows the same reasoning.
 const DOCK = [
-  { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
   { id: "mail", label: "Mail", icon: "EM", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
   { id: "gym", label: "Gym", icon: "GY", enabled: true },
@@ -272,7 +271,7 @@ function setOverlayOpen(open) {
 
 let settingsMount = null;
 let settingsWired = false;
-// Mirrors calendarOpen below, and exists for the same reason plus one more:
+// Set synchronously so two opens in one tick cannot both mount, plus one more:
 // syncOverlaysWithHash's fall-through branch calls closeSettings() on EVERY
 // hash change to "#", so without this the counter above would decrement once
 // per navigation whether or not Settings was ever open.
@@ -329,83 +328,11 @@ function closeSettings() {
   if (settingsMount) settingsMount.textContent = "";
 }
 
-// Phase 3's Calendar overlay, deliberately the same shape as Settings above:
-// one lazily-created persistent mount node, and an unmount() the caller must
-// invoke rather than just clearing textContent -- mountCalendar owns a
-// document-level Escape listener that clearing children cannot reach, which
-// is exactly the leak closeSettings() was fixed for.
-let calendarMount = null;
-let calendarUnmount = null;
-// Set SYNCHRONOUSLY, unlike calendarUnmount, which only lands once getStore()
-// resolves. Two calls in the same tick would both get past a
-// `if (calendarUnmount) return` guard and mount two overlays, leaking the
-// first one's document-level Escape listener.
-let calendarOpen = false;
-
 // The live shell handle, kept so syncOverlaysWithHash can mark the open app in
 // the dock. enterShell() can run a second time after a mid-session 401 forces
 // a relogin, which replaces this rather than adding to it -- the same reason
 // cardRefreshers is keyed rather than pushed.
 let shellHandle = null;
-
-function ensureCalendarMount() {
-  if (!calendarMount) {
-    calendarMount = document.createElement("div");
-    document.body.append(calendarMount);
-  }
-  return calendarMount;
-}
-
-function openCalendar() {
-  if (calendarOpen) return;
-  calendarOpen = true;
-  setOverlayOpen(true);
-  const mountEl = ensureCalendarMount();
-  getStore()
-    .then((store) => {
-      calendarUnmount = mountCalendar(mountEl, { store });
-    })
-    .catch((err) => {
-      // Same rejection-handling shape as habitsCard()/tasksCard(): a failure
-      // here must not be a silent no-op with a permanently blank overlay.
-      console.error("calendar failed to mount:", err);
-      calendarUnmount = null;
-      mountEl.textContent = "";
-      const message = document.createElement("p");
-      message.className = "settings-error";
-      message.textContent = "Couldn't load the calendar. Reload to try again.";
-      mountEl.append(message);
-    });
-}
-
-function closeCalendar() {
-  const wasOpen = calendarOpen;
-  calendarOpen = false;
-  if (wasOpen) setOverlayOpen(false);
-  if (calendarUnmount) {
-    calendarUnmount();
-    calendarUnmount = null;
-  }
-  if (calendarMount) calendarMount.textContent = "";
-
-  // The Calendar app is the FIRST surface in this app that mutates data
-  // another surface is already displaying. Habits and Tasks only ever edit
-  // their own card, so their internal refresh() covers them; an event added,
-  // renamed or deleted in the overlay left the dashboard card showing the old
-  // list until the next sync pull happened to fire.
-  //
-  // Caught by scripts/verify-calendar.mjs, which renamed an event and deleted
-  // another and then read the card -- not by any unit test, because nothing
-  // about either surface is wrong in isolation.
-  if (wasOpen) {
-    const refresh = cardRefreshers.get("calendar");
-    if (refresh) {
-      Promise.resolve()
-        .then(refresh)
-        .catch((err) => console.error("calendar card failed to refresh after an edit:", err));
-    }
-  }
-}
 
 // Gym follows the shared overlay lifecycle: it is local-first and owns one
 // document-level Escape listener, so a synchronous open flag and explicit
@@ -535,7 +462,7 @@ function closeFinances() {
 
 // Temp Mail's overlay, same lazily-created mount pattern as Gym above.
 // mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
-// involved, per the design doc -- so this follows the Settings/Calendar
+// involved, per the design doc -- so this follows the Settings
 // try/catch shape rather than the Habits/Tasks .then().catch() shape
 // those cards use for their async getStore() chain.
 let tempmailMount = null;
@@ -581,7 +508,7 @@ function closeTempmail() {
 
 // Mail's overlay, same lazily-created mount pattern as Temp Mail above.
 // mountMail is synchronous and DOM-only -- Mail's data is server-owned via
-// /api/mail/*, never IndexedDB -- so this follows the Settings/Calendar/
+// /api/mail/*, never IndexedDB -- so this follows the Settings/
 // Temp Mail try/catch shape, not the Habits/Tasks .then().catch()
 // shape those cards use for their async getStore() chain.
 let mailMount = null;
@@ -637,43 +564,36 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings();
+    closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
-  if (location.hash === "#/calendar") {
-    closeSettings(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openCalendar();
-    if (shellHandle) shellHandle.setActiveApp("calendar");
-    return;
-  }
   if (location.hash === "#/tempmail") {
-    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
+    closeSettings(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
     if (shellHandle) shellHandle.setActiveApp("tempmail");
     return;
   }
   if (location.hash === "#/mail") {
-    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeFinances(); openMail();
+    closeSettings(); closeGym(); closeWishlist(); closeTempmail(); closeFinances(); openMail();
     if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   if (location.hash === "#/gym") {
-    closeSettings(); closeCalendar(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openGym();
+    closeSettings(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openGym();
     if (shellHandle) shellHandle.setActiveApp("gym");
     return;
   }
   if (location.hash === "#/wishlist") {
-    closeSettings(); closeCalendar(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
+    closeSettings(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
     if (shellHandle) shellHandle.setActiveApp("wishlist");
     return;
   }
   if (location.hash === "#/finances") {
-    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openFinances();
+    closeSettings(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openFinances();
     if (shellHandle) shellHandle.setActiveApp("finances");
     return;
   }
   closeSettings();
-  closeCalendar();
- 
   closeGym();
   closeWishlist();
   closeTempmail();
@@ -691,7 +611,6 @@ function onIntent(id) {
 
 function onNavigate(id) {
   if (id === "settings") location.hash = "#/settings";
-  if (id === "calendar") location.hash = "#/calendar";
   if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";
   if (id === "gym") location.hash = "#/gym";

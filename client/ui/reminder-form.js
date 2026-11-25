@@ -1,5 +1,5 @@
-// Add/edit a reminder. Sibling of event-form.js and deliberately the same
-// shape: two pure functions that are the single source of truth for what the
+// Add/edit a reminder. Deliberately the same shape the (since removed) event
+// form had: two pure functions that are the single source of truth for what the
 // controls mean, tested directly, and a DOM builder that only wires them up --
 // so a populate-then-submit round trip is testable with no DOM at all.
 //

@@ -1,12 +1,9 @@
 import { createTasksModel } from "../../client/core/tasks-model.js";
 import { createRemindersModel } from "../../client/core/reminders-model.js";
-import { createEventsModel } from "../../client/core/events-model.js";
 import { createHabitsModel } from "../../client/core/habits-model.js";
 import { createGymModel, createBodyweightModel } from "../../client/core/gym-model.js";
 import { createWishlistModel } from "../../client/core/wishlist-model.js";
-import { buildAgendaIndex } from "../../client/core/expand.js";
-import { addDays, diffDays, todayCivil } from "../../shared/civil.js";
-import { getFeed } from "../../src/db/calendar.js";
+import { todayCivil } from "../../shared/civil.js";
 import { getDebriefState } from "../../src/db/debrief.js";
 import { createMcpStore } from "./records.js";
 
@@ -96,45 +93,6 @@ export async function saveReminder(env, input) {
   }
   const id = await model.add(values);
   return { reminder: await model.get(id) };
-}
-
-export async function listCalendar(env, { from, to } = {}) {
-  const first = from || await today(env);
-  const last = to || addDays(first, 30);
-  const span = diffDays(last, first);
-  if (span < 0 || span > 93) throw new Error("Choose a calendar range of 1 to 94 days.");
-  const storeApi = store(env);
-  const [events, reminders, feed] = await Promise.all([
-    createEventsModel(storeApi).list(), createRemindersModel(storeApi).list(), getFeed(env.DB),
-  ]);
-  const agenda = buildAgendaIndex({
-    from: first, to: last, events, feedEvents: feed?.events || [], reminders,
-    expandReminders: true,
-  });
-  return {
-    from: first, to: last,
-    days: [...agenda].map(([date, items]) => ({ date, items })),
-    subscribedFeed: feed ? { label: feed.label, lastSuccessAt: feed.lastSuccessAt, lastError: feed.lastError } : null,
-  };
-}
-
-export async function getCalendarEvent(env, id) {
-  const event = await createEventsModel(store(env)).get(id);
-  if (!event) throw new Error("That SamuelOS event does not exist. Subscribed events are read-only.");
-  return { event };
-}
-
-export async function saveCalendarEvent(env, input) {
-  const storeApi = store(env);
-  const model = createEventsModel(storeApi);
-  const values = fields(input, ["title", "notes", "date", "endDate", "start", "end", "location", "repeat", "alerts"]);
-  if (input.id) {
-    await expected(storeApi, "event", input.id);
-    const id = await model.update(input.id, values);
-    return { event: await model.get(id) };
-  }
-  const id = await model.add(values);
-  return { event: await model.get(id) };
 }
 
 export async function listHabits(env, date) {

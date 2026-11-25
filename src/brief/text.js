@@ -1,7 +1,5 @@
-// Shared by debrief.js and reminders.js. Both put text on a lock screen that
-// the owner did not necessarily write -- a subscribed calendar's SUMMARY is
-// written by whoever creates events in it -- and there must not be two
-// versions of the rule for handling it.
+// Shared by debrief.js and reminders.js. Both put titles on a lock screen,
+// and there must not be two versions of the rule for handling them.
 
 const MAX_TITLE = 48;
 

@@ -130,6 +130,9 @@ export function createTasksModel(store) {
         // their own group.
         order: fields.order ?? (await nextOrderIn(fields.project ?? null, parentId)),
         repeat,
+        // On the To-do card rather than the Tasks list. Subtasks follow their
+        // parent and never carry the flag themselves.
+        todo: parentId ? false : Boolean(fields.todo),
         completedAt: null,
         createdAt: Date.now(),
       });
@@ -155,6 +158,21 @@ export function createTasksModel(store) {
       // repeating task depended on) must both be caught, and neither is
       // visible from `fields` alone.
       await store.put("task", id, merged);
+    },
+
+    // Moves a top-level task between the Tasks list and the To-do card. It
+    // keeps its project and order, so sending it back puts it where it was.
+    async setTodo(id, todo) {
+      const row = await store.get(id);
+      if (!row || row.type !== "task" || row.body.parentId) return;
+      await store.put("task", id, { ...row.body, todo: Boolean(todo) });
+    },
+
+    // The To-do card's list: open, top-level, flagged.
+    async todos() {
+      return (await readTasks())
+        .filter((t) => t.todo && !t.parentId && !t.completedAt)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
     },
 
     // Completion cascades DOWN, never up, and never un-cascades:

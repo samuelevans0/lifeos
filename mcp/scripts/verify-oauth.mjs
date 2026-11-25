@@ -105,7 +105,7 @@ async function main() {
   assert.match(body, /mail_save_draft/, "mail_save_draft was not advertised");
   assert.match(body, /mail_prepare_send/, "mail_prepare_send was not advertised");
   assert.match(body, /mail_confirm_send/, "mail_confirm_send was not advertised");
-  for (const name of ["tasks_save", "calendar_agenda", "habits_save", "training_save_set", "wishlist_save", "tempmail_read_message"]) {
+  for (const name of ["tasks_save", "reminders_list", "habits_save", "training_save_set", "wishlist_save", "tempmail_read_message"]) {
     assert.match(body, new RegExp(`"name":"${name}"`), `${name} was not advertised`);
   }
   assert.doesNotMatch(body, /"name":"(?:notes_|tasks_complete|reminders_complete|habits_toggle|wishlist_toggle)/,

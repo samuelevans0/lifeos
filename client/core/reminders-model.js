@@ -6,7 +6,7 @@
 // itself: miss it and it goes overdue and sits there. Time passing is what
 // MAKES it overdue; it is never what clears it.
 //
-// Store-backed but DOM-free, the same split events-model.js and habits-model.js
+// Store-backed but DOM-free, the same split habits-model.js
 // use. Recurrence comes from repeat.js and alert offsets from reminders.js --
 // neither is reimplemented here.
 

@@ -12,12 +12,10 @@ import { sendPush } from "../lib/webpush.js";
 // From shared/, not client/core/ -- Phase 3 moved the module there and left a
 // re-export behind. Server code should reach for the real home.
 import { todayCivil } from "../../shared/civil.js";
-import { getFeed } from "../db/calendar.js";
 import { dueReminders } from "../brief/reminders.js";
 import { badgeCount, remindersDueNow } from "../../client/core/reminders-model.js";
 import { combinedBadgeCount } from "../../client/core/badge.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
-import { refreshFeed } from "./calendar.js";
 import { sweepTempmail } from "../db/tempmail.js";
 import { listDueScheduledMessages, sweepMailTrash, unreadInboxCount } from "../db/mail.js";
 import { dispatch as dispatchOutboundMail } from "./mail-compose.js";
@@ -27,35 +25,12 @@ function errMsg(err) {
   return err && err.message ? err.message : String(err);
 }
 
-// How stale a subscribed calendar has to be before a tick bothers refetching
-// it. The tick fires every minute; this is what keeps that from becoming 1440
-// requests a day to someone else's calendar server.
-const FEED_STALE_MS = 30 * 60 * 1000;
-
-// Opportunistic, and run through ctx.waitUntil so it cannot delay the response
-// to a pinger firing once a minute. The tick's actual job is the 9 AM push,
-// and a calendar feed that hangs or 500s must never be able to stop it.
-//
-// refreshFeed records its own failures into calendar_feeds.last_error, where
-// Settings surfaces them -- so the catch here has somewhere to point rather
-// than being the empty catch that hides a failure entirely.
-async function refreshStaleFeed(env) {
-  try {
-    const feed = await getFeed(env.DB);
-    if (!feed) return;
-    if (feed.lastAttemptAt && Date.now() - feed.lastAttemptAt <= FEED_STALE_MS) return;
-    await refreshFeed(env);
-  } catch (err) {
-    console.error("calendar feed refresh failed during tick:", errMsg(err));
-  }
-}
-
-// Opportunistic, same failure-isolation shape as refreshStaleFeed: a sweep
+// Opportunistic, and run through ctx.waitUntil: a sweep
 // bug must never stop the 9 AM push. `now` is passed in (rather than read
 // fresh here) so it agrees with the rest of the tick's notion of "now".
 //
-// Runs every tick, unlike the calendar refresh above -- per-address expiry
-// wants reasonably precise timing, not a once-a-day pass.
+// Runs every tick -- per-address expiry wants reasonably precise timing, not
+// a once-a-day pass.
 async function sweepTempmailOnTick(env, now) {
   try {
     await sweepTempmail(env.DB, Math.floor(now.getTime() / 1000));
@@ -207,29 +182,20 @@ let lastPruneAt = 0;
 // it hands them straight to src/brief/ without looking in.
 async function loadRemindables(db) {
   const { results } = await db
-    .prepare("SELECT id, type, body FROM records WHERE type IN (?, ?, ?) AND deleted = 0")
-    .bind("event", "reminder", "feed_reminder")
+    .prepare("SELECT id, body FROM records WHERE type = ? AND deleted = 0")
+    .bind("reminder")
     .all();
 
-  const events = [];
   const reminders = [];
-  const feedReminders = new Map();
-
   for (const row of results) {
-    let body;
     try {
-      body = JSON.parse(row.body);
+      reminders.push({ id: row.id, ...JSON.parse(row.body) });
     } catch {
       // A malformed row must not stop every OTHER reminder going out --
       // the same rule composeDebrief applies.
-      continue;
     }
-    if (row.type === "event") events.push({ id: row.id, ...body });
-    else if (row.type === "reminder") reminders.push({ id: row.id, ...body });
-    else if (body && body.uid) feedReminders.set(body.uid, body.reminders);
   }
-
-  return { events, reminders, feedReminders };
+  return reminders;
 }
 
 // Reminders. Deliberately NOT part of the morning brief and gated by none of
@@ -237,7 +203,7 @@ async function loadRemindables(db) {
 // the whole correctness question for this feature.
 //
 // Wrapped entirely: a bug in here must never stop the 9 AM push, the same
-// rule refreshStaleFeed follows.
+// rule the tempmail sweep follows.
 async function runReminders(env, now) {
   try {
     const state = await getDebriefState(env.DB);
@@ -246,9 +212,8 @@ async function runReminders(env, now) {
     // brief must not silently turn off every reminder he has set -- they are
     // separate features that happen to share a timer. The timezone is read
     // from this row only because that is where the column lives.
-    const [{ events, reminders, feedReminders }, feed, unreadMail] = await Promise.all([
+    const [reminders, unreadMail] = await Promise.all([
       loadRemindables(env.DB),
-      getFeed(env.DB).catch(() => null),
       unreadInboxCount(env.DB),
     ]);
 
@@ -263,10 +228,7 @@ async function runReminders(env, now) {
       now: now.getTime(),
       timezone: state.timezone,
       sent: new Set(),
-      events,
       reminders,
-      feedEvents: feed ? feed.events : [],
-      feedReminders,
     });
     if (candidates.length === 0) return;
 
@@ -330,7 +292,7 @@ async function clearDailyDebriefWhenSettled(env, now) {
     const sentDay = todayCivil(new Date(state.lastSentAt), state.timezone);
     const yesterdayDebrief = sentDay !== today;
     let remindersCleared = false;
-    const [{ reminders }, unreadMail] = await Promise.all([
+    const [reminders, unreadMail] = await Promise.all([
       loadRemindables(env.DB), unreadInboxCount(env.DB),
     ]);
     const badge = combinedBadgeCount(badgeCount(reminders, today, now.getTime(), state.timezone), unreadMail);
@@ -392,12 +354,8 @@ export async function handleTick(request, env, ctx) {
   // this next to last_result.
   await recordTick(env.DB, now.getTime());
 
-  // Placed here, not at the end: every branch below can return 204 early, and
-  // hanging the feed refresh off one of them would mean it almost never ran.
-  ctx.waitUntil(refreshStaleFeed(env));
-
-  // Same reasoning as the line above, and it matters more here. Reminders
-  // are NOT part of the morning brief and must inherit NONE of its gates:
+  // Placed here, not at the end: every branch below can return 204 early.
+  // Reminders are NOT part of the morning brief and must inherit NONE of its gates:
   // not debrief_enabled, not "it is before 09:00", not "today's brief
   // already went out". An afternoon reminder fires on an afternoon tick --
   // which is a tick that returns 204 within the next thirty lines.

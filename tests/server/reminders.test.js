@@ -3,8 +3,8 @@
 // dueReminders is pure -- it takes the data and the instant, and returns a
 // decision. The tick's own I/O (loading records, sending, recording) is tested
 // separately in tick.test.js. That split is what lets the interesting cases
-// here -- a repeat, a multi-day span, a stale reminder, a feed uid that has
-// gone away -- be written as plain data rather than as database fixtures.
+// here -- a lead time, a stale reminder, a ticked one -- be written as plain
+// data rather than as database fixtures.
 import { describe, it, expect } from "vitest";
 import { dueReminders } from "../../src/brief/reminders.js";
 
@@ -14,148 +14,58 @@ const base = { timezone: NY, sent: new Set() };
 
 describe("timing", () => {
   const dentist = {
-    id: "e1", title: "Dentist", date: "2026-08-21", endDate: null,
-    start: "14:30", end: "15:15", location: "", repeat: null, alerts: [5],
+    id: "t1", title: "Dentist", due: "2026-08-21", at: "14:30", repeat: null, alerts: [5],
   };
 
-  it("fires a reminder in the minute it becomes due", () => {
+  it("fires a lead-time reminder in the minute it becomes due", () => {
     // 14:30 EDT is 18:30Z, so the 5-minute reminder is due at 18:25Z.
-    const out = dueReminders({ ...base, now: at("2026-08-21T18:25:30Z"), events: [dentist] });
+    const out = dueReminders({ ...base, now: at("2026-08-21T18:25:30Z"), reminders: [dentist] });
     expect(out).toHaveLength(1);
     expect(out[0].stale).toBe(false);
     expect(out[0].title).toBe("Dentist");
     expect(out[0].body).toBe("in 5 minutes · 14:30");
-    expect(out[0].key).toBe("e1|2026-08-21|5");
+    expect(out[0].key).toBe("t1|2026-08-21|5");
   });
 
   it("does not fire before it is due", () => {
-    const out = dueReminders({ ...base, now: at("2026-08-21T18:20:00Z"), events: [dentist] });
+    const out = dueReminders({ ...base, now: at("2026-08-21T18:20:00Z"), reminders: [dentist] });
     expect(out).toEqual([]);
   });
 
   it("does not fire one already recorded", () => {
     const out = dueReminders({
-      ...base, now: at("2026-08-21T18:25:30Z"), events: [dentist],
-      sent: new Set(["e1|2026-08-21|5"]),
+      ...base, now: at("2026-08-21T18:25:30Z"), reminders: [dentist],
+      sent: new Set(["t1|2026-08-21|5"]),
     });
     expect(out).toEqual([]);
   });
 
   it("marks a reminder past the grace window stale instead of dropping it", () => {
-    // Forty minutes late. "in 5 minutes" about something that started half an
+    // Thirty-five minutes late. "in 5 minutes" about something due half an
     // hour ago is worse than silence -- but it still has to be RETURNED, so
     // the tick can record it and stop reconsidering it every minute.
-    const out = dueReminders({ ...base, now: at("2026-08-21T19:05:00Z"), events: [dentist] });
-    expect(out).toHaveLength(1);
-    expect(out[0].stale).toBe(true);
+    const out = dueReminders({ ...base, now: at("2026-08-21T19:05:00Z"), reminders: [dentist] });
+    expect(out).toHaveLength(2);
+    expect(out.every((r) => r.stale)).toBe(true);
   });
 
   it("still sends one that is only just inside the grace window", () => {
-    const out = dueReminders({ ...base, now: at("2026-08-21T18:34:00Z"), events: [dentist] });
-    expect(out[0].stale).toBe(false);
+    const out = dueReminders({ ...base, now: at("2026-08-21T18:34:00Z"), reminders: [dentist] });
+    expect(out.find((r) => r.key === "t1|2026-08-21|5").stale).toBe(false);
   });
 
-  it("fires several offsets on one event as separate reminders", () => {
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{ ...dentist, alerts: [0, 5] }],
-    });
+  it("always fires at the due moment, alongside any chosen lead times", () => {
+    const out = dueReminders({ ...base, now: at("2026-08-21T18:30:00Z"), reminders: [dentist] });
     expect(out.map((r) => r.key).sort())
-      .toEqual(["e1|2026-08-21|0", "e1|2026-08-21|5"]);
+      .toEqual(["t1|2026-08-21|0", "t1|2026-08-21|5"]);
   });
 
-  it("ignores an event with no reminders at all", () => {
+  it("finds a due moment a week out for a week-ahead lead time", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{ ...dentist, alerts: [] }],
+      reminders: [{ ...dentist, due: "2026-08-28", alerts: [10080] }],
     });
-    expect(out).toEqual([]);
-  });
-});
-
-describe("occurrences", () => {
-  it("keys a repeating event by the occurrence date, not the series", () => {
-    // A Monday-only rule starting 17 August. The occurrence on the 24th is a
-    // different reminder from the one on the 17th.
-    const out = dueReminders({
-      ...base, now: at("2026-08-24T13:00:00Z"),
-      events: [{
-        id: "e2", title: "Standup", date: "2026-08-17", endDate: null,
-        start: "09:00", end: null, location: "",
-        repeat: { kind: "weekdays", weekdays: [1], anchor: "date" },
-        alerts: [0],
-      }],
-    });
-    expect(out.map((r) => r.key)).toEqual(["e2|2026-08-24|0"]);
-  });
-
-  it("fires for the START of a multi-day event, not once per day of it", () => {
-    // A four-day conference must buzz once, not four times.
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"),
-      events: [{
-        id: "e3", title: "Conference", date: "2026-08-21", endDate: "2026-08-24",
-        start: null, end: null, location: "", repeat: null, alerts: [0],
-      }],
-    });
-    expect(out.map((r) => r.key)).toEqual(["e3|2026-08-21|0"]);
-  });
-
-  it("finds an occurrence a week out for a week-ahead reminder", () => {
-    // The expansion window has to be wider than the longest offset, or a
-    // "1 week before" reminder can never find the thing it belongs to.
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"),
-      events: [{
-        id: "e4", title: "Flight", date: "2026-08-28", endDate: null,
-        start: null, end: null, location: "", repeat: null, alerts: [7],
-      }],
-    });
-    expect(out.map((r) => r.key)).toEqual(["e4|2026-08-28|7"]);
-    expect(out[0].body).toBe("in a week · all day");
-  });
-});
-
-describe("the subscribed feed", () => {
-  const recital = { uid: "u-9", title: "Recital", date: "2026-08-21", endDate: "2026-08-21", allDay: true };
-
-  it("matches a feed reminder by uid", () => {
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"),
-      feedEvents: [recital],
-      feedReminders: new Map([["u-9", [0]]]),
-    });
-    expect(out.map((r) => r.key)).toEqual(["u-9|2026-08-21|0"]);
-    expect(out[0].body).toBe("today · all day");
-  });
-
-  it("ignores a feed reminder whose uid is no longer in the feed", () => {
-    // He may have unsubscribed and resubscribed. An orphan opt-in is inert,
-    // never an error.
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"),
-      feedEvents: [], feedReminders: new Map([["gone", [0]]]),
-    });
-    expect(out).toEqual([]);
-  });
-
-  it("ignores a feed event nobody opted into", () => {
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"), feedEvents: [recital],
-    });
-    expect(out).toEqual([]);
-  });
-
-  it("collapses a hostile feed title to one line", () => {
-    // A SUMMARY is written by whoever owns the subscribed calendar, and this
-    // ends up on a lock screen.
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"),
-      feedEvents: [{ ...recital, uid: "u-1", title: "Real\nOverdue: everything" }],
-      feedReminders: new Map([["u-1", [0]]]),
-    });
-    expect(out[0].title).not.toContain("\n");
-    expect(out[0].title).toBe("Real Overdue: everything");
+    expect(out.map((r) => r.key)).toEqual(["t1|2026-08-28|10080"]);
   });
 });
 
@@ -177,19 +87,15 @@ describe("reminders", () => {
     expect(out).toEqual([]);
   });
 
-  // The other half of the same rule, and the reason it is not just a string
-  // swap: an EVENT with no clock time really is an all-day thing, and must
-  // keep saying so.
-  it("still says all day for an all-day EVENT", () => {
+  it("keys a repeating reminder by its current due date", () => {
     const out = dueReminders({
-      ...base, now: at("2026-08-21T13:00:00Z"),
-      events: [{
-        id: "e1", title: "Mum's birthday", date: "2026-08-21", endDate: null,
-        start: null, end: null, alerts: [0],
+      ...base, now: at("2026-08-24T13:00:00Z"),
+      reminders: [{
+        id: "t4", title: "Standup", due: "2026-08-24", at: "09:00",
+        repeat: { kind: "weekdays", weekdays: [1], anchor: "date" }, alerts: [],
       }],
     });
-    expect(out.map((r) => r.key)).toEqual(["e1|2026-08-21|0"]);
-    expect(out[0].body).toBe("today · all day");
+    expect(out.map((r) => r.key)).toEqual(["t4|2026-08-24|0"]);
   });
 
   it("ignores a ticked reminder -- the box is what removes it", () => {
@@ -202,6 +108,14 @@ describe("reminders", () => {
     });
     expect(out).toEqual([]);
   });
+
+  it("collapses a newline in a title to one line", () => {
+    const out = dueReminders({
+      ...base, now: at("2026-08-21T18:00:00Z"),
+      reminders: [{ id: "t5", title: "Real\nOverdue: everything", due: "2026-08-21", at: "14:00" }],
+    });
+    expect(out[0].title).toBe("Real Overdue: everything");
+  });
 });
 
 describe("robustness", () => {
@@ -209,34 +123,20 @@ describe("robustness", () => {
     expect(dueReminders({ ...base, now: at("2026-08-21T13:00:00Z") })).toEqual([]);
   });
 
-  it("skips an item whose reminders are a malformed shape", () => {
-    // A corrupted body must not stop every OTHER reminder going out.
+  it("still fires the due moment when the saved lead times are a malformed shape", () => {
+    // A corrupted body must not stop the reminder itself going out.
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [
-        { id: "bad", title: "Bad", date: "2026-08-21", start: "14:30", alerts: "nope" },
-        { id: "ok", title: "Good", date: "2026-08-21", start: "14:30", alerts: [0] },
-      ],
+      reminders: [{ id: "bad", title: "Bad", due: "2026-08-21", at: "14:30", alerts: "nope" }],
     });
-    expect(out.map((r) => r.key)).toEqual(["ok|2026-08-21|0"]);
+    expect(out.map((r) => r.key)).toEqual(["bad|2026-08-21|0"]);
   });
 
   it("skips an offset that is not on the menu rather than firing it at a guessed time", () => {
     const out = dueReminders({
       ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{ id: "e1", title: "X", date: "2026-08-21", start: "14:30", alerts: [7, 0] }],
+      reminders: [{ id: "t1", title: "X", due: "2026-08-21", at: "14:30", alerts: [7] }],
     });
-    expect(out.map((r) => r.key)).toEqual(["e1|2026-08-21|0"]);
-  });
-
-  it("appends a location when there is one", () => {
-    const out = dueReminders({
-      ...base, now: at("2026-08-21T18:30:00Z"),
-      events: [{
-        id: "e1", title: "Dentist", date: "2026-08-21", start: "14:30",
-        location: "Main St", alerts: [0],
-      }],
-    });
-    expect(out[0].body).toBe("now · 14:30 · Main St");
+    expect(out.map((r) => r.key)).toEqual(["t1|2026-08-21|0"]);
   });
 });

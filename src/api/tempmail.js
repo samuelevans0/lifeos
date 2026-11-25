@@ -1,6 +1,6 @@
 // The Temp Mail REST API. No checkOrigin/requireSession calls here on
 // purpose -- src/index.js gates the whole /api/* namespace centrally, the
-// same pattern src/api/calendar.js documents and follows.
+// same pattern the other src/api/ handlers follow.
 import { json, readJson, HttpError } from "../lib/http.js";
 import { isLocalPart } from "../lib/validate.js";
 import { revealImages } from "../lib/reveal-images.js";

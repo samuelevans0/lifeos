@@ -104,6 +104,13 @@ async function openDetail(task, ctx, { edit = false } = {}) {
   if (edit) handle.edit();
 }
 
+// The Tasks card and the To-do card (todo.js) list the same records. Each
+// tells the other when it moves one across, through this window event.
+export const TASKS_CHANGE = "samuelos:tasks-change";
+export function announceTasksChange() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(TASKS_CHANGE));
+}
+
 function buildRow(task, ctx) {
   const { model, today, projectsById, refresh, sectionKey } = ctx;
 
@@ -257,6 +264,15 @@ function buildRow(task, ctx) {
     // long note -- one wide surface for both, instead of a cramped one for
     // editing and no surface at all for reading.
     addItem("Edit", () => openDetail(task, ctx, { edit: true }));
+
+    // Top-level only: a subtask belongs to its parent's checklist.
+    if (!task.parentId) {
+      addItem("Move to To-do", async () => {
+        await model.setTodo(task.id, true);
+        await refresh();
+        announceTasksChange();
+      });
+    }
 
     addItem("Delete", async () => {
       await model.remove(task.id);
@@ -761,6 +777,11 @@ export async function mountTasks(el, model) {
   el.append(wrap);
 
   await refresh();
+  if (typeof window !== "undefined") {
+    window.addEventListener(TASKS_CHANGE, () => {
+      refresh().catch((err) => console.error("tasks card refresh failed:", err));
+    });
+  }
 
   // Same contract as mountHabits: a handle for callers outside this card, so
   // a sync pull that writes rows can re-render it. Nothing in here can tell

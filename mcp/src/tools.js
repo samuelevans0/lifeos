@@ -1,8 +1,8 @@
 import { getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import {
-  getCalendarEvent, listCalendar, listHabits, listReminders, listTasks, listTraining,
-  listWishlist, saveCalendarEvent, saveHabit, saveProject, saveReminder, saveTask,
+  listHabits, listReminders, listTasks, listTraining,
+  listWishlist, saveHabit, saveProject, saveReminder, saveTask,
   saveTrainingExercise, saveTrainingSet, saveWishlistItem,
 } from "./os.js";
 import {
@@ -19,7 +19,7 @@ export const EXTRA_SCOPES = [OS_READ_SCOPE, OS_WRITE_SCOPE, TEMPMAIL_READ_SCOPE,
 
 export const EXTRA_TOOL_NAMES = [
   "tasks_list", "tasks_save", "tasks_save_project",
-  "reminders_list", "reminders_save", "calendar_agenda", "calendar_get_event", "calendar_save_event",
+  "reminders_list", "reminders_save",
   "habits_list", "habits_save", "training_list", "training_save_exercise", "training_save_set",
   "wishlist_list", "wishlist_save", "tempmail_list_addresses", "tempmail_save_address",
   "tempmail_list_messages", "tempmail_read_message", "tempmail_set_read",
@@ -86,17 +86,6 @@ export function registerSamuelOsTools(server, env) {
     due: date.optional(), at: time.nullable().optional(), repeat: repeat.nullable().optional(), alerts: alerts.optional(),
   }, OS_WRITE_SCOPE, (input) => saveReminder(env, input));
 
-  add("calendar_agenda", "Read the calendar agenda", "Read own events, subscribed calendar occurrences, and reminders in a date range. Subscribed events are read-only.", {
-    from: date.optional(), to: date.optional(),
-  }, OS_READ_SCOPE, (input) => listCalendar(env, input));
-  add("calendar_get_event", "Read one calendar event", "Read all editable details for an own-calendar event by id.", {
-    id,
-  }, OS_READ_SCOPE, ({ id: eventId }) => getCalendarEvent(env, eventId));
-  add("calendar_save_event", "Create or edit a calendar event", "Create or edit an own-calendar event. Dates and repeat rules use SamuelOS validation. Subscribed events cannot be edited.", {
-    id: id.optional(), title: z.string().trim().min(1).max(200).optional(), notes: z.string().max(10_000).optional(),
-    date: date.optional(), endDate: date.nullable().optional(), start: time.nullable().optional(), end: time.nullable().optional(),
-    location: z.string().max(500).optional(), repeat: repeat.nullable().optional(), alerts: alerts.optional(),
-  }, OS_WRITE_SCOPE, (input) => saveCalendarEvent(env, input));
 
   add("habits_list", "Read habits and streaks", "Read active and archived habits, current values, streaks, and recent history. This never logs a completion.", {
     date: date.optional(),
@@ -144,7 +133,7 @@ export function registerSamuelOsTools(server, env) {
   }, TEMPMAIL_WRITE_SCOPE, ({ id: messageId, read }) => setTempmailRead(env, messageId, read));
 
   const deleteTypes = z.enum([
-    "task", "project", "reminder", "event", "wishlist_item",
+    "task", "project", "reminder", "wishlist_item",
     "gym_exercise", "bodyweight_exercise", "tempmail_address", "tempmail_message",
   ]);
   function requireDeleteScope(type) {
@@ -152,7 +141,7 @@ export function registerSamuelOsTools(server, env) {
   }
   server.registerTool("samuelos_prepare_delete", {
     title: "Preview deletion of a SamuelOS item",
-    description: "Preview the exact task, project, reminder, event, Wishlist item, exercise, or Temp Mail address/message that would be removed. This does not delete it. Show the preview and ask for explicit approval.",
+    description: "Preview the exact task, project, reminder, Wishlist item, exercise, or Temp Mail address/message that would be removed. This does not delete it. Show the preview and ask for explicit approval.",
     inputSchema: z.object({ type: deleteTypes, id }),
   }, async ({ type, id: itemId }) => {
     requireDeleteScope(type);

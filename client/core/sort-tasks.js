@@ -24,6 +24,8 @@ export function sectionTasks(tasks) {
     // only under their parent. Do not "fix" this.
     if (task.parentId) continue;
     if (task.completedAt) continue;
+    // Moved to the To-do card (client/ui/todo.js), which lists it instead.
+    if (task.todo) continue;
     out.projects.push(task);
   }
 

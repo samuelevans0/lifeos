@@ -1,5 +1,4 @@
-// The 9 AM brief. Lists today's events and every reminder that wants
-// attention, all by name.
+// The 9 AM brief. Lists every reminder that wants attention, by name.
 //
 // This directory is the ONLY server-side code permitted to read inside a
 // record body -- see src/brief/README.md.
@@ -14,18 +13,16 @@
 // ticked, which is exactly what a morning brief is for. The owner asked for
 // ALL of the day's reminders here, not only the overdue ones.
 //
-// The body carries titles from a SUBSCRIBED calendar, which is text he did
-// not write. Hence cleanTitle(), shared with reminders.js.
+// The calendar (own events and the subscribed feed) was removed 2026-11-25,
+// so the brief no longer lists events.
 import { sectionReminders, remindersDueNow } from "../../client/core/reminders-model.js";
-import { buildAgendaIndex } from "../../client/core/expand.js";
 import { todayCivil } from "../../shared/civil.js";
 import { cleanTitle } from "./text.js";
 // A push body is not a tweet -- iOS collapses it to a few lines and expands on
 // long-press -- but it is not unbounded either. 600 is roughly a dozen lines,
-// which is more than any real day, and the cap exists so one absurd feed title
+// which is more than any real day, and the cap exists so one absurd title
 // cannot eat the whole notification.
 const MAX_BODY = 600;
-const MAX_EVENTS = 8;
 const MAX_REMINDERS = 8;
 
 async function loadByType(db, type) {
@@ -43,24 +40,6 @@ async function loadByType(db, type) {
     }
   }
   return out;
-}
-
-// Not a record read: the subscribed feed lives in its own plaintext table
-// precisely because the Worker has to be able to read it. Wrapped because a
-// database that has not had the Phase 3 migration applied has no such table,
-// and a missing calendar must never stop the 9 AM push -- the same rule
-// src/api/tick.js applies to refreshing it.
-async function loadFeedEvents(db) {
-  try {
-    const row = await db
-      .prepare("SELECT events_json FROM calendar_feeds ORDER BY created_at ASC LIMIT 1")
-      .first();
-    if (!row) return [];
-    const parsed = JSON.parse(row.events_json);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 // Lists up to `max` names, then says how many it left out. Returns null for an
@@ -86,36 +65,13 @@ function namedList(label, titles, max = MAX_REMINDERS) {
 export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" }) {
   const today = todayCivil(now, timezone, dayBoundary);
 
-  const [reminders, events, feedEvents] = await Promise.all([
-    loadByType(db, "reminder"),
-    loadByType(db, "event"),
-    loadFeedEvents(db),
-  ]);
+  const reminders = await loadByType(db, "reminder");
 
   const sections = sectionReminders(reminders, today);
   const due = remindersDueNow(reminders, today, now.getTime(), timezone);
   const dueIds = new Set(due.map((reminder) => reminder.id));
 
-  // The same function the Calendar app and card use, over a one-day window --
-  // so the push agrees with what he sees when he opens it, including repeat
-  // expansion and multi-day spans. Reminders are passed empty on purpose: they
-  // are listed below under their own labels, and appearing twice would make the
-  // brief read as though there were more to do than there is.
-  const index = buildAgendaIndex({
-    from: today, to: today, events, feedEvents, reminders: [],
-  });
-  const dayRows = index.get(today) || [];
-
   const lines = [];
-
-  for (const row of dayRows.slice(0, MAX_EVENTS)) {
-    lines.push(row.allDay
-      ? `${cleanTitle(row.title)}, all day`
-      : `${cleanTitle(row.title)} at ${row.start}`);
-  }
-  if (dayRows.length > MAX_EVENTS) {
-    lines.push(`+${dayRows.length - MAX_EVENTS} more`);
-  }
 
   // Timed reminders appear when their moment arrives, never earlier in the
   // morning brief or its notification bubble. Untimed reminders still appear

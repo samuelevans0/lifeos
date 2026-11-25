@@ -3,11 +3,11 @@ import { upsertMany } from "../../src/db/records.js";
 // These are the app records the connector may inspect. Notes, settings, and
 // backup/auth data never pass through this adapter.
 const READ_TYPES = new Set([
-  "task", "project", "reminder", "event", "habit", "habit_entry", "habit_pause",
+  "task", "project", "reminder", "habit", "habit_entry", "habit_pause",
   "gym_exercise", "gym_log", "bodyweight_exercise", "bodyweight_log", "wishlist_item",
 ]);
 const WRITE_TYPES = new Set([
-  "task", "project", "reminder", "event", "habit",
+  "task", "project", "reminder", "habit",
   "gym_exercise", "gym_log", "bodyweight_exercise", "bodyweight_log", "wishlist_item",
 ]);
 const DEVICE_ID = "samuelos-mcp";

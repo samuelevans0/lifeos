@@ -3,7 +3,7 @@ import { todayCivil } from "../core/civil.js";
 const DAY_BOUNDARY = "00:00";
 
 // The current civil date in the browser's own timezone. Still exported and
-// still used -- calendar.js and calendar-card.js both import it -- even
+// still used -- tasks.js imports it -- even
 // though the task form itself no longer has a date to compare against.
 export function currentToday(now = new Date()) {
   return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);

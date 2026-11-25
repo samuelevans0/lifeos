@@ -384,15 +384,14 @@ try {
   // inside a form that has to be opened -- and those carry the classes that
   // out-specify a bare element selector, so they are precisely the ones a
   // specificity mistake misses.
-  await page.evaluate(() => document.querySelector('.tile[data-app="calendar"]').click());
-  await page.waitForSelector(".calendar-panel", { timeout: 15000 });
-  await page.evaluate(() => document.querySelector(".calendar-add").click());
-  await page.waitForSelector(".calendar-sheet", { timeout: 15000 });
+  await page.waitForSelector(".todo-heading .todo-small", { timeout: 15000 });
+  await page.evaluate(() => document.querySelector(".todo-heading .todo-small").click());
+  await page.waitForSelector(".todo-sheet", { timeout: 15000 });
 
   const inForm = await page.evaluate(() => {
     const bad = [];
     let n = 0;
-    const sel = ".calendar-sheet input, .calendar-sheet select, .calendar-sheet textarea";
+    const sel = ".todo-sheet input, .todo-sheet select, .todo-sheet textarea";
     for (const el of document.querySelectorAll(sel)) {
       if (el.type === "checkbox" || el.type === "radio") continue;
       n += 1;

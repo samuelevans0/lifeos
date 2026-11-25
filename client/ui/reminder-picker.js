@@ -12,8 +12,8 @@ export function buildReminderPicker({
   initial = [],
   allDay = false,
   classes,
-  // The three seams a REMINDER uses and an event does not. Defaulted to the
-  // event behaviour, so event-form.js and the feed bell are untouched.
+  // The three seams a REMINDER uses. Defaulted to the old calendar-event
+  // behaviour; the calendar was removed 2026-11-25.
   //
   //   options -- the clickable menu.
   //   locked  -- offsets that are ALWAYS on: drawn pressed, not clickable,

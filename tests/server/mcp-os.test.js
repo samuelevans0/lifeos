@@ -2,8 +2,8 @@ import { beforeEach, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { createMcpStore } from "../../mcp/src/records.js";
 import {
-  listTasks, saveTask, saveProject, listReminders, saveReminder, listCalendar, saveCalendarEvent,
-  getCalendarEvent, listHabits, saveHabit, listTraining, saveTrainingExercise,
+  listTasks, saveTask, saveProject, listReminders, saveReminder,
+  listHabits, saveHabit, listTraining, saveTrainingExercise,
   saveTrainingSet, listWishlist, saveWishlistItem,
 } from "../../mcp/src/os.js";
 import {
@@ -21,7 +21,7 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM tm_addresses").run();
 });
 
-it("creates and edits Tasks, Projects, Reminders, Calendar, Habits, Gym, and Wishlist without check-off actions", async () => {
+it("creates and edits Tasks, Projects, Reminders, Habits, Gym, and Wishlist without check-off actions", async () => {
   const app = connectorEnv();
   const project = (await saveProject(app, { name: "Work" })).project;
   const task = (await saveTask(app, { title: "Review", projectId: project.id })).task;
@@ -33,14 +33,6 @@ it("creates and edits Tasks, Projects, Reminders, Calendar, Habits, Gym, and Wis
   expect(reminder.completedAt).toBeNull();
   expect((await saveReminder(app, { id: reminder.id, notes: "Morning" })).reminder.notes).toBe("Morning");
   expect((await listReminders(app)).items).toEqual([expect.objectContaining({ id: reminder.id })]);
-
-  const event = (await saveCalendarEvent(app, { title: "Meeting", date: "2026-09-25" })).event;
-  expect((await getCalendarEvent(app, event.id)).event.title).toBe("Meeting");
-  const agenda = await listCalendar(app, { from: "2026-09-24", to: "2026-09-26" });
-  expect(agenda.days.flatMap((day) => day.items)).toEqual(expect.arrayContaining([
-    expect.objectContaining({ kind: "event", id: event.id }),
-    expect.objectContaining({ kind: "reminder", id: reminder.id }),
-  ]));
 
   const habit = await saveHabit(app, { name: "Stretch", kind: "check" });
   expect((await listHabits(app)).habits).toEqual([expect.objectContaining({ id: habit.id, done: false })]);

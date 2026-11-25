@@ -5,9 +5,8 @@
 //
 // PURE. It takes the data and the instant and returns a decision; the tick
 // (src/api/tick.js) does the loading, the sending and the recording. That
-// split is what lets the interesting cases -- a repeat, a multi-day span, a
-// stale reminder, a feed uid that has gone away -- be tested as plain data
-// rather than as database fixtures.
+// split is what lets the interesting cases -- a repeat or a stale reminder --
+// be tested as plain data rather than as database fixtures.
 
 import { buildAgendaIndex } from "../../client/core/expand.js";
 import { addDays, todayCivil } from "../../shared/civil.js";
@@ -23,41 +22,27 @@ import { cleanTitle } from "./text.js";
 // passed is handled by the grace window below, not by looking backwards.
 const WINDOW_DAYS = 8;
 
-// buildAgendaIndex builds its own row shape and deliberately carries only what
-// a calendar needs to DRAW -- kind, title, times, span. `reminders` is not on
-// it, so the offsets have to be looked up by id against the records the rows
-// came from. Reading row.reminders directly returns undefined for every row,
-// which looks exactly like "nothing is due" and is silent.
+// buildAgendaIndex builds its own row shape and does not carry `reminders`,
+// so the offsets have to be looked up by id against the records the rows came
+// from. Reading row.reminders directly returns undefined for every row, which
+// looks exactly like "nothing is due" and is silent.
 //
-// Own records share one map -- their ids are UUIDs this app generated. Feed
-// opt-ins stay in their own, because a feed uid is not a UUID at all and comes
-// from someone else's calendar; mixing the two namespaces would let a chosen
-// uid shadow one of his own records.
-function makeLookup(events, reminders) {
+// A reminder alerts at its own due moment, not only at its offsets -- the due
+// moment IS the thing being announced. Offset 0 means "at the time", so it is
+// always present whatever the record says.
+//
+// AN UNTIMED ONE GETS NO INDIVIDUAL PUSH: it is already named in the daily
+// debrief, so a second 09:00 notification only repeats the same list. The
+// forms do not offer lead times for these; this guard also retires any old
+// saved offsets without a migration across every device's local copy.
+function makeLookup(reminders) {
   const own = new Map();
-  for (const record of events) {
-    if (record && record.id) own.set(record.id, record.alerts);
-  }
-  // A REMINDER also alerts at its own due moment, not only at its offsets --
-  // the due moment IS the thing being announced. Offset 0 means "at the time"
-  // for a timed one and "on the day" for an untimed one, which is exactly
-  // right in both cases, so it is always present whatever the record says.
-  //
-  // AN UNTIMED ONE GETS NO INDIVIDUAL PUSH: it is already named in the daily
-  // debrief, so a second 09:00 notification only repeats the same list. The
-  // forms do not offer lead times for these; this guard also retires any old
-  // saved offsets without a migration across every device's local copy.
   for (const record of reminders) {
     if (!record || !record.id) continue;
     const chosen = Array.isArray(record.alerts) ? record.alerts : [];
     own.set(record.id, record.at ? [0, ...chosen.filter((v) => v !== 0)] : []);
   }
   return own;
-}
-
-function offsetsOn(row, own, feedReminders) {
-  const chosen = row.kind === "feed" ? feedReminders.get(row.id) : own.get(row.id);
-  return Array.isArray(chosen) ? chosen : [];
 }
 
 // The notification. Title is the thing's name; body is when it is and where.
@@ -68,18 +53,10 @@ function offsetsOn(row, own, feedReminders) {
 function compose(row, offset) {
   const lead = describeLead(offset, row.allDay);
 
-  // "all day" is an EVENT word. It means a thing that occupies the whole day
-  // -- a birthday, a holiday, a flight day -- and for an event with no clock
-  // time that is exactly right. A REMINDER with no time is not all-day, it is
-  // untimed: "Wash my sleepmask · today · all day" reads as a job that runs
-  // until midnight rather than one to do at some point. Say when it is due and
-  // stop there.
-  const untimed = row.kind === "reminder" && row.allDay;
-
-  const parts = untimed
-    ? [`Due ${lead}`]
-    : [lead, row.allDay ? "all day" : row.start];
-  if (row.location) parts.push(cleanTitle(row.location));
+  // A reminder with no time is untimed, not all-day: "Wash my sleepmask ·
+  // today · all day" reads as a job that runs until midnight. Say when it is
+  // due and stop there.
+  const parts = row.allDay ? [`Due ${lead}`] : [lead, row.start];
   return { title: cleanTitle(row.title), body: parts.join(" · ") };
 }
 
@@ -87,37 +64,22 @@ export function dueReminders({
   now,
   timezone,
   sent = new Set(),
-  events = [],
   reminders = [],
-  feedEvents = [],
-  feedReminders = new Map(),
 }) {
   const today = todayCivil(new Date(now), timezone);
 
-  // The same function the Calendar app and the dashboard card use, so what
-  // buzzes matches what he sees when he opens it -- repeat expansion,
-  // multi-day spans and all. A second implementation here would be a second
-  // opinion about when things are, with nothing on screen to explain the
-  // difference.
   const index = buildAgendaIndex({
     from: today,
     to: addDays(today, WINDOW_DAYS),
-    events,
     reminders,
-    feedEvents,
   });
 
-  const own = makeLookup(events, reminders);
+  const own = makeLookup(reminders);
   const out = [];
 
   for (const [date, rows] of index) {
     for (const row of rows) {
-      // A multi-day event appears on every day it covers. Only its FIRST day
-      // is an occurrence -- reminding once per day of a four-day conference is
-      // not what "remind me" means.
-      if (row.spanStart !== date) continue;
-
-      const offsets = offsetsOn(row, own, feedReminders);
+      const offsets = own.get(row.id) || [];
       if (offsets.length === 0) continue;
 
       // Whatever is stored has to be on the menu for this row's unit. An

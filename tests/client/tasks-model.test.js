@@ -404,3 +404,42 @@ describe("deleting a parent", () => {
     expect(rows.find((r) => r.id === child)).toBeUndefined();
   });
 });
+
+describe("to-do flag", () => {
+  it("moves a task off the Tasks list and onto the To-do list, and back", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ title: "Renew passport" });
+    await model.setTodo(id, true);
+    expect((await model.sections(TODAY)).projects.map((t) => t.id)).not.toContain(id);
+    expect((await model.todos()).map((t) => t.id)).toEqual([id]);
+
+    await model.setTodo(id, false);
+    expect((await model.sections(TODAY)).projects.map((t) => t.id)).toContain(id);
+    expect(await model.todos()).toEqual([]);
+  });
+
+  it("keeps the project when sent back", async () => {
+    const { model } = await freshModel();
+    const project = await model.addProject("Home");
+    const id = await model.add({ title: "Fix gutter", project });
+    await model.setTodo(id, true);
+    await model.setTodo(id, false);
+    expect((await model.load()).find((t) => t.id === id).project).toBe(project);
+  });
+
+  it("adds straight to To-do, and a ticked one leaves it", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ title: "Call bank", todo: true });
+    expect((await model.todos()).map((t) => t.id)).toEqual([id]);
+    await model.complete(id, TODAY);
+    expect(await model.todos()).toEqual([]);
+  });
+
+  it("never flags a subtask", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "Move house" });
+    const child = await model.add({ title: "Book van", parentId: parent, todo: true });
+    await model.setTodo(child, true);
+    expect((await model.load()).find((t) => t.id === child).todo).toBe(false);
+  });
+});

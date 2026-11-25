@@ -11,8 +11,6 @@ Mail connections can reconnect to request the expanded scopes.
 - Tasks and projects: read, create, rename, and edit task text and project
   assignment. New subtasks are supported.
 - Reminders: read, create, and edit dates, text, recurrence, and alerts.
-- Calendar: read own events, subscribed feed events, and reminders; create and
-  edit own events. Subscribed feed events remain read-only.
 - Habits: read current state, streaks, and history; create and rename habits.
 - Gym and Bodyweight: read exercises and workout sets, create/edit exercises,
   and log sets.

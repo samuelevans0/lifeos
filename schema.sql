@@ -60,6 +60,9 @@ CREATE TABLE debrief_state (
                             -- due today" are indistinguishable from outside.
 );
 
+-- UNUSED since 2026-11-25, when the calendar was removed. Kept so this file
+-- still matches the live database; nothing reads or writes it now.
+--
 -- Phase 3. Plaintext columns, NOT a record, for the same reason debrief_state
 -- exists: the Worker itself has to read this to fetch the feed, and
 -- records.body is opaque to the server everywhere except src/debrief.js. A

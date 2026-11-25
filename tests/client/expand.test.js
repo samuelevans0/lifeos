@@ -57,49 +57,14 @@ describe("expandOwn", () => {
 describe("buildAgendaIndex", () => {
   const window = { from: "2026-08-10", to: "2026-08-16" };
 
-  it("places an own event on its day", () => {
-    const idx = buildAgendaIndex({ ...window, events: [ev({ start: "09:00" })] });
-    expect(idx.get("2026-08-10").map((r) => r.kind)).toEqual(["event"]);
-    expect(idx.get("2026-08-10")[0].title).toBe("Thing");
-  });
-
-  it("spreads a multi-day event across every day it covers", () => {
-    const idx = buildAgendaIndex({
-      ...window,
-      events: [ev({ date: "2026-08-11", endDate: "2026-08-13" })],
-    });
-    expect(idx.has("2026-08-10")).toBe(false);
-    expect(idx.get("2026-08-11")).toHaveLength(1);
-    expect(idx.get("2026-08-12")).toHaveLength(1);
-    expect(idx.get("2026-08-13")).toHaveLength(1);
-    expect(idx.has("2026-08-14")).toBe(false);
-  });
-
-  it("clips a multi-day event to the window", () => {
-    const idx = buildAgendaIndex({
-      ...window,
-      events: [ev({ date: "2026-08-01", endDate: "2026-08-11" })],
-    });
-    expect(idx.get("2026-08-10")).toHaveLength(1);
-    expect(idx.get("2026-08-11")).toHaveLength(1);
-  });
-
-  it("marks feed events as kind feed", () => {
-    const idx = buildAgendaIndex({
-      ...window,
-      feedEvents: [{ uid: "u1", title: "Standup", date: "2026-08-10", start: "09:30", allDay: false }],
-    });
-    expect(idx.get("2026-08-10")[0]).toMatchObject({ kind: "feed", title: "Standup" });
-  });
-
   it("sorts all-day first, then by start time, then by title", () => {
     const idx = buildAgendaIndex({
       ...window,
-      events: [
-        ev({ id: "a", title: "Late", start: "17:00" }),
-        ev({ id: "b", title: "Early", start: "08:00" }),
-        ev({ id: "c", title: "Zulu allday" }),
-        ev({ id: "d", title: "Alpha allday" }),
+      reminders: [
+        { id: "a", title: "Late", due: "2026-08-10", at: "17:00" },
+        { id: "b", title: "Early", due: "2026-08-10", at: "08:00" },
+        { id: "c", title: "Zulu allday", due: "2026-08-10" },
+        { id: "d", title: "Alpha allday", due: "2026-08-10" },
       ],
     });
     expect(idx.get("2026-08-10").map((r) => r.title))
@@ -111,9 +76,7 @@ describe("buildAgendaIndex", () => {
   });
 });
 
-// Reminders replaced tasks on the calendar in Phase 5: a task has no date any
-// more, so it is not on a calendar at all. A reminder is.
-describe("reminders on the calendar", () => {
+describe("reminders in the index", () => {
   const window = { from: "2026-08-21", to: "2026-08-23" };
 
   it("places a reminder on its due date as a timed row when it has a time", () => {
@@ -151,15 +114,6 @@ describe("reminders on the calendar", () => {
       reminders: [{ id: "r4", title: "Missed it", due: "2026-08-02", at: "09:00" }],
     });
     expect(index.get("2026-08-02").map((r) => r.title)).toEqual(["Missed it"]);
-  });
-
-  it("sorts a timed reminder among the day's timed rows", () => {
-    const index = buildAgendaIndex({
-      ...window,
-      events: [ev({ id: "e1", title: "Standup", date: "2026-08-21", start: "09:30" })],
-      reminders: [{ id: "r5", title: "Crock pot", due: "2026-08-21", at: "07:30" }],
-    });
-    expect(index.get("2026-08-21").map((r) => r.title)).toEqual(["Crock pot", "Standup"]);
   });
 
   it("ignores one outside the window", () => {

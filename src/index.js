@@ -19,12 +19,6 @@ import { handleIngest } from "./tempmail/ingest.js";
 import { handleMailIngest } from "./mail/ingest.js";
 import { handleResendWebhook } from "./api/mail-webhooks.js";
 import {
-  handleCalendarFeedGet,
-  handleCalendarFeedPost,
-  handleCalendarFeedDelete,
-  handleCalendarFeedRefresh,
-} from "./api/calendar.js";
-import {
   handleListAddresses, handleCreateAddress, handleRelabelAddress, handleDeleteAddress,
   handleInbox, handleGetMessage, handleMessageBody as handleTempmailMessageBody, handleDeleteMessage, handleMarkUnread,
   handleGetTempmailSettings, handleSetTempmailSettings,
@@ -161,15 +155,8 @@ async function route(request, env, ctx) {
   if (path === "/api/debrief-settings" && method === "POST") return handleDebriefSettingsPost(request, env);
   if (path === "/api/push/subscribe" && method === "POST") return handlePushSubscribe(request, env);
   if (path === "/api/push/vapid-key" && method === "GET") return handleVapidPublicKey(request, env);
-  // Phase 3. All four are session-gated by the block above -- deliberately
-  // absent from OPEN_PATHS, and tests/server/calendar-api.test.js enumerates
-  // each method to pin that.
   if (path === "/api/prices" && method === "GET") return handlePrices(request, env, url);
   if (path === "/api/coins" && method === "GET") return handleCoins(request, env, url);
-  if (path === "/api/calendar-feed" && method === "GET") return handleCalendarFeedGet(request, env);
-  if (path === "/api/calendar-feed" && method === "POST") return handleCalendarFeedPost(request, env);
-  if (path === "/api/calendar-feed" && method === "DELETE") return handleCalendarFeedDelete(request, env);
-  if (path === "/api/calendar-feed/refresh" && method === "POST") return handleCalendarFeedRefresh(request, env);
   // Phase 5a. All ten session-gated by the block above -- deliberately
   // absent from OPEN_PATHS, and tests/server/tempmail-api.test.js enumerates
   // each route to pin that.
