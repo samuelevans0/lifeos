@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "samuelevans.habits",
+  "name": "Habits",
+  "version": "1.0.0",
+  "author": "samuelevans",
+  "description": "Tick today's SamuelOS habits.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Habits",
+    "description": "Tick today's SamuelOS habits.",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
