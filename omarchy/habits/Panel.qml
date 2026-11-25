@@ -95,7 +95,7 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    focusTarget: root.state.signedIn ? null : passwordField
+    focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(340))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
@@ -158,6 +158,7 @@ Panel {
           TextField {
             id: passwordField
             width: parent.width
+            focus: !root.state.signedIn
             password: true
             placeholderText: "SamuelOS password"
             foreground: root.fg

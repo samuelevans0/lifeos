@@ -48,16 +48,28 @@ function writeSession(session) {
 }
 
 // The two widgets can run at the same moment, and both rewrite the cache.
+// The lock file holds its owner's pid, so a helper killed mid-run (a shell
+// restart does that) does not leave the widgets locked out.
+function lockIsStale() {
+  try {
+    const pid = Number(fs.readFileSync(LOCK, "utf8"));
+    if (!pid) return Date.now() - fs.statSync(LOCK).mtimeMs > 30000;
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === "ESRCH";
+  }
+}
+
 async function withLock(fn) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  try { if (fs.statSync(LOCK).isDirectory()) fs.rmdirSync(LOCK); } catch {}
   for (let i = 0; ; i += 1) {
     try {
-      fs.mkdirSync(LOCK);
+      fs.writeFileSync(LOCK, String(process.pid), { flag: "wx", mode: 0o600 });
       break;
     } catch {
-      try {
-        if (Date.now() - fs.statSync(LOCK).mtimeMs > 30000) fs.rmdirSync(LOCK);
-      } catch {}
+      if (lockIsStale()) { try { fs.unlinkSync(LOCK); } catch {} continue; }
       if (i > 100) throw new Error("cache is busy");
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -65,7 +77,7 @@ async function withLock(fn) {
   try {
     return await fn();
   } finally {
-    try { fs.rmdirSync(LOCK); } catch {}
+    try { fs.unlinkSync(LOCK); } catch {}
   }
 }
 

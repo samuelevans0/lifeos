@@ -93,7 +93,7 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    focusTarget: root.state.signedIn ? addField : passwordField
+    focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
@@ -155,6 +155,7 @@ Panel {
           TextField {
             id: passwordField
             width: parent.width
+            focus: !root.state.signedIn
             password: true
             placeholderText: "SamuelOS password"
             foreground: root.fg
@@ -174,6 +175,7 @@ Panel {
           id: addField
           width: parent.width
           visible: root.state.signedIn
+          focus: root.state.signedIn
           placeholderText: "Add a to-do"
           foreground: root.fg
           Keys.onReturnPressed: { if (text.trim() !== "") { root.act(["todo-add", text.trim()]); text = "" } }
