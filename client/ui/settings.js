@@ -46,8 +46,6 @@
 // file uses classes exclusively), every handler wired with addEventListener.
 import { createHabitsModel, HabitValidationError } from "../core/habits-model.js";
 import { createBodyweightModel, createGymModel, GymValidationError } from "../core/gym-model.js";
-import { createNotesModel } from "../core/notes-model.js";
-import { importNoteSources, NotesImportError, readNoteSources } from "../core/notes-import.js";
 import { buildBackupSection } from "./backup.js";
 import { clearCachedInboxes } from "./mail-cache.js";
 import { changePassword } from "../core/auth.js";
@@ -958,47 +956,6 @@ function buildBodyweightExercisesSection(store) {
   return buildExercisesSection(store, "bodyweight");
 }
 
-function buildNotesImportSection(store) {
-  const wrap = section("Import Obsidian notes");
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = "Choose Markdown files or a full vault ZIP from Files. Folder paths come with the notes, and you can move notes between folders afterward. Attachments and Obsidian settings are skipped; up to 2,500 notes import at once. The originals stay unchanged.";
-  const chooser = document.createElement("input");
-  chooser.type = "file";
-  chooser.accept = ".md,.markdown,.zip,text/markdown,application/zip";
-  chooser.multiple = true;
-  chooser.className = "settings-file-input";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "settings-submit";
-  button.textContent = "Choose notes or ZIP";
-  const status = statusLine("settings-hint");
-  const model = createNotesModel(store);
-  button.addEventListener("click", () => chooser.click());
-  chooser.addEventListener("change", async () => {
-    if (!chooser.files?.length) return;
-    button.disabled = true;
-    status.className = "settings-hint";
-    status.textContent = "Importing notes…";
-    try {
-      const sources = await readNoteSources(chooser.files);
-      const { imported, alreadyThere } = await importNoteSources(model, sources);
-      status.className = "settings-success";
-      status.textContent = alreadyThere
-        ? `${imported} new note${imported === 1 ? "" : "s"} imported; ${alreadyThere} already there.`
-        : `${imported} note${imported === 1 ? "" : "s"} imported.`;
-    } catch (error) {
-      status.className = "settings-error";
-      status.textContent = error instanceof NotesImportError ? error.message : "Couldn’t import those notes. Try again.";
-    } finally {
-      chooser.value = "";
-      button.disabled = false;
-    }
-  });
-  wrap.append(hint, chooser, button, status);
-  return wrap;
-}
-
 // ---------------------------------------------------------------------------
 // Backup export/import -- Task 17. buildBackupSection (client/ui/backup.js)
 // owns the whole section, including the `dataset.section = "backup"` mount
@@ -1682,7 +1639,6 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
     buildHabitsSection(store),
     buildGymExercisesSection(store),
     buildBodyweightExercisesSection(store),
-    buildNotesImportSection(store),
     buildBackupSection(store),
     buildSessionsSection(fetchImpl),
   );

@@ -4,7 +4,6 @@
 // need a browser to prove.
 
 import puppeteer from "puppeteer";
-import path from "node:path";
 import { addDays, todayCivil } from "../client/core/civil.js";
 import { getAuthenticatedCookie } from "./shot.mjs";
 
@@ -80,20 +79,10 @@ async function main() {
     await page.goto(`${ORIGIN}/#/settings`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => [...document.querySelectorAll(".settings-section-heading")]
       .some((heading) => heading.textContent === "Gym exercises"), { timeout: 10000 });
-    const importHeading = await page.evaluate(() => [...document.querySelectorAll(".settings-section-heading")]
-      .find((heading) => heading.textContent === "Import Obsidian notes"));
     const bodyweightHeading = await page.evaluate(() => [...document.querySelectorAll(".settings-section-heading")]
       .find((heading) => heading.textContent === "Bodyweight exercises"));
-    if (!importHeading || !bodyweightHeading) throw new Error("Settings did not show the exercise lists and Obsidian import section.");
-    await page.$eval(".settings-section-heading", () => {}); // Ensure the Settings panel is mounted before finding its file control.
-    const chooser = await page.$(".settings-file-input");
-    await chooser.uploadFile(path.resolve("tests/fixtures/obsidian-phone-note.md"));
-    await page.waitForFunction(() => [...document.querySelectorAll(".settings-success")]
-      .some((message) => message.textContent === "1 note imported."), { timeout: 10000 });
-    await page.evaluate((heading) => [...document.querySelectorAll(".settings-section-heading")]
-      .find((node) => node.textContent === heading)?.scrollIntoView({ block: "start" }), "Import Obsidian notes");
-    await page.screenshot({ path: "work/settings-import-desktop.png" });
-    console.log("PASS Settings: Gym and Bodyweight lists plus Markdown import are present; selected Markdown imports as a note");
+    if (!bodyweightHeading) throw new Error("Settings did not show the exercise lists.");
+    console.log("PASS Settings: Gym and Bodyweight lists are present");
   } finally {
     await browser.close();
   }

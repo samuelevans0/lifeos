@@ -16,7 +16,6 @@ import { mountTasks } from "./ui/tasks.js";
 import { mountSettings } from "./ui/settings.js";
 import { mountCalendar } from "./ui/calendar.js";
 import { mountCalendarCard } from "./ui/calendar-card.js";
-import { mountNotes } from "./ui/notes.js";
 import { mountGym } from "./ui/gym.js";
 import { mountWishlist } from "./ui/wishlist.js";
 import { mountFinances } from "./ui/finances.js";
@@ -239,7 +238,6 @@ const CARDS = [
 // not hidden behind Settings or folded into another app. Finances (2026-11-17)
 // follows the same reasoning.
 const DOCK = [
-  { id: "notes", label: "Notes", icon: "NT", enabled: true },
   { id: "calendar", label: "Calendar", icon: "CA", enabled: true },
   { id: "mail", label: "Mail", icon: "EM", enabled: true },
   { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
@@ -409,53 +407,7 @@ function closeCalendar() {
   }
 }
 
-// Notes uses the same lazily-created overlay mount as Calendar and Settings.
-// The synchronous flag prevents two hash changes in one tick from mounting
-// two copies before getStore() resolves.
-let notesMount = null;
-let notesUnmount = null;
-let notesOpen = false;
-
-function ensureNotesMount() {
-  if (!notesMount) {
-    notesMount = document.createElement("div");
-    document.body.append(notesMount);
-  }
-  return notesMount;
-}
-
-function openNotes() {
-  if (notesOpen) return;
-  notesOpen = true;
-  setOverlayOpen(true);
-  const mountEl = ensureNotesMount();
-  getStore()
-    .then((store) => {
-      notesUnmount = mountNotes(mountEl, { store });
-    })
-    .catch((err) => {
-      console.error("notes failed to mount:", err);
-      notesUnmount = null;
-      mountEl.textContent = "";
-      const message = document.createElement("p");
-      message.className = "settings-error";
-      message.textContent = "Couldn't load notes. Reload to try again.";
-      mountEl.append(message);
-    });
-}
-
-function closeNotes() {
-  if (!notesOpen) return;
-  notesOpen = false;
-  setOverlayOpen(false);
-  if (notesUnmount) {
-    notesUnmount();
-    notesUnmount = null;
-  }
-  if (notesMount) notesMount.textContent = "";
-}
-
-// Gym follows the Notes overlay lifecycle: it is local-first and owns one
+// Gym follows the shared overlay lifecycle: it is local-first and owns one
 // document-level Escape listener, so a synchronous open flag and explicit
 // unmount prevent duplicate panels and listener leaks during fast hash changes.
 let gymMount = null;
@@ -581,10 +533,10 @@ function closeFinances() {
   if (financesMount) financesMount.textContent = "";
 }
 
-// Temp Mail's overlay, same lazily-created mount pattern as Notes above.
+// Temp Mail's overlay, same lazily-created mount pattern as Gym above.
 // mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
 // involved, per the design doc -- so this follows the Settings/Calendar
-// try/catch shape rather than the Habits/Tasks/Notes .then().catch() shape
+// try/catch shape rather than the Habits/Tasks .then().catch() shape
 // those cards use for their async getStore() chain.
 let tempmailMount = null;
 let tempmailUnmount = null;
@@ -630,7 +582,7 @@ function closeTempmail() {
 // Mail's overlay, same lazily-created mount pattern as Temp Mail above.
 // mountMail is synchronous and DOM-only -- Mail's data is server-owned via
 // /api/mail/*, never IndexedDB -- so this follows the Settings/Calendar/
-// Temp Mail try/catch shape, not the Habits/Tasks/Notes .then().catch()
+// Temp Mail try/catch shape, not the Habits/Tasks .then().catch()
 // shape those cards use for their async getStore() chain.
 let mailMount = null;
 let mailUnmount = null;
@@ -685,48 +637,43 @@ function syncOverlaysWithHash() {
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
   if (location.hash === "#/settings") {
-    closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings();
+    closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings();
     if (shellHandle) shellHandle.setActiveApp("settings");
     return;
   }
   if (location.hash === "#/calendar") {
-    closeSettings(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openCalendar();
+    closeSettings(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openCalendar();
     if (shellHandle) shellHandle.setActiveApp("calendar");
     return;
   }
-  if (location.hash === "#/notes") {
-    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openNotes();
-    if (shellHandle) shellHandle.setActiveApp("notes");
-    return;
-  }
   if (location.hash === "#/tempmail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
+    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
     if (shellHandle) shellHandle.setActiveApp("tempmail");
     return;
   }
   if (location.hash === "#/mail") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeFinances(); openMail();
+    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeFinances(); openMail();
     if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   if (location.hash === "#/gym") {
-    closeSettings(); closeCalendar(); closeNotes(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openGym();
+    closeSettings(); closeCalendar(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openGym();
     if (shellHandle) shellHandle.setActiveApp("gym");
     return;
   }
   if (location.hash === "#/wishlist") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
+    closeSettings(); closeCalendar(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
     if (shellHandle) shellHandle.setActiveApp("wishlist");
     return;
   }
   if (location.hash === "#/finances") {
-    closeSettings(); closeCalendar(); closeNotes(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openFinances();
+    closeSettings(); closeCalendar(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openFinances();
     if (shellHandle) shellHandle.setActiveApp("finances");
     return;
   }
   closeSettings();
   closeCalendar();
-  closeNotes();
+ 
   closeGym();
   closeWishlist();
   closeTempmail();
@@ -745,7 +692,6 @@ function onIntent(id) {
 function onNavigate(id) {
   if (id === "settings") location.hash = "#/settings";
   if (id === "calendar") location.hash = "#/calendar";
-  if (id === "notes") location.hash = "#/notes";
   if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";
   if (id === "gym") location.hash = "#/gym";
