@@ -1,5 +1,11 @@
 # Build log
 
+## To-do list as one ordered list, 2026-11-25
+
+- Recurring items (still reminder records, so alerts and the brief keep working) share one draggable list with to-dos; the UI never says "reminder". Shared `todoOrder` on both record kinds; `todoList`/`placeTodo` in `client/core/todo-groups.js`. Anything due over a week out sits under "Show all". Overdue items show no date. Phone app badge removed (`applyBadge(0)`; push only clears it).
+- Omarchy widgets: no counts on the bar icons; lock file holds the owner PID so a killed helper can't leave "cache is busy"; panels use `focusTarget: panel.loadedContent` (a null focus target made Habits close itself).
+- Suite 786/786, verify-mobile 21/21, drag-reorder journey checked at phone width. Deployed `f7d2c01e`. Both signed-in panels screenshot-checked on the laptop.
+
 ## Calendar removed, To-do card and Omarchy widgets, 2026-11-25
 
 - Calendar removed entirely (card, app, feeds, event alerts, brief events, MCP calendar tools); D1 rows left untouched. The repeating "History LL" event was dropped at Samuel's request.
