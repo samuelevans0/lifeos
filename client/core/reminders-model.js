@@ -89,6 +89,8 @@ function normalise(fields) {
     alerts,
     completedAt: fields.completedAt ?? null,
     createdAt: fields.createdAt ?? Date.now(),
+    // Its place in the To-do card's list, once he has dragged it there.
+    ...(Number.isFinite(fields.todoOrder) ? { todoOrder: fields.todoOrder } : {}),
   };
 }
 

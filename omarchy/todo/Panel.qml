@@ -5,8 +5,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// SamuelOS To-do in the bar: the To-do card's items and this week's
-// reminders. Tick, add, or send an item back to Tasks. All work goes through
+// SamuelOS To-do in the bar: the To-do card's one list, in the order he set
+// in the app, recurring tasks included. Tick, add, or send a to-do back. All work goes through
 // sos.mjs, which runs the app's own models and syncs with os.374585.xyz.
 Panel {
   id: root
@@ -17,14 +17,13 @@ Panel {
   readonly property color fg: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  property var state: ({ signedIn: true, todos: [], reminders: [], later: 0, dueNow: 0 })
+  property var state: ({ signedIn: true, items: [], later: 0 })
   property bool loaded: false
   property string error: ""
   property string loginPayload: ""
 
-  readonly property var todos: state.todos || []
-  readonly property var reminders: state.reminders || []
-  readonly property int count: todos.length + (state.dueNow || 0)
+  readonly property var items: state.items || []
+  readonly property int count: items.length
 
   function run(proc, args) {
     if (proc.running) return false
@@ -79,11 +78,9 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: "󰄲"
-    labelText: root.count > 0 ? String(root.count) : ""
     opacity: root.count > 0 || root.opened ? 1 : 0.6
     tooltipText: !root.state.signedIn ? "To-do: sign in to SamuelOS"
-      : root.todos.length + " to-do" + (root.todos.length === 1 ? "" : "s")
-        + (root.state.dueNow ? ", " + root.state.dueNow + " reminder" + (root.state.dueNow === 1 ? "" : "s") + " due" : "")
+      : root.count + " to-do" + (root.count === 1 ? "" : "s")
     onPressed: function(b) {
       if (b === Qt.MiddleButton) root.openApp()
       else root.toggle()
@@ -124,8 +121,7 @@ Panel {
               text: !root.state.signedIn ? "Signed out"
                 : !root.loaded ? "Loading..."
                 : root.state.offline ? "Offline. Showing what was last synced."
-                : root.todos.length + " to-do" + (root.todos.length === 1 ? "" : "s") + ", "
-                  + root.reminders.length + " reminder" + (root.reminders.length === 1 ? "" : "s") + " this week"
+                : root.count + " to-do" + (root.count === 1 ? "" : "s")
               opacity: 0.7
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
@@ -186,7 +182,7 @@ Panel {
         }
 
         Plain {
-          visible: root.state.signedIn && root.loaded && root.todos.length === 0
+          visible: root.state.signedIn && root.loaded && root.items.length === 0
           text: "Nothing on the list. Move a task over in SamuelOS, or add one above."
           width: parent.width
           wrapMode: Text.Wrap
@@ -199,56 +195,22 @@ Panel {
           spacing: Style.space(2)
           visible: root.state.signedIn
           Repeater {
-            model: root.todos
+            model: root.items
             delegate: ItemRow {
               required property var modelData
               title: modelData.title
-              trailing: modelData.progress
-              backVisible: true
-              onTicked: root.act(["todo-done", modelData.id])
+              when: modelData.kind === "task" ? "" : modelData.note
+              trailing: modelData.kind === "task" ? modelData.note : (modelData.repeats ? "󰑖" : "")
+              backVisible: modelData.kind === "task"
+              onTicked: root.act([modelData.kind === "task" ? "todo-done" : "recurring-done", modelData.id])
               onSentBack: root.act(["todo-back", modelData.id])
-            }
-          }
-        }
-
-        PanelSeparator { foreground: root.fg; visible: root.state.signedIn }
-
-        Plain {
-          visible: root.state.signedIn
-          text: "REMINDERS"
-          opacity: 0.55
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          font.letterSpacing: 1.2
-        }
-
-        Plain {
-          visible: root.state.signedIn && root.loaded && root.reminders.length === 0
-          text: "Nothing due this week."
-          opacity: 0.6
-          font.pixelSize: Style.font.bodySmall
-        }
-
-        Column {
-          width: parent.width
-          spacing: Style.space(2)
-          visible: root.state.signedIn
-          Repeater {
-            model: root.reminders
-            delegate: ItemRow {
-              required property var modelData
-              title: modelData.title
-              when: modelData.when
-              overdue: modelData.overdue
-              trailing: modelData.repeats ? "󰑖" : ""
-              onTicked: root.act(["reminder-done", modelData.id])
             }
           }
         }
 
         Plain {
           visible: root.state.signedIn && (root.state.later || 0) > 0
-          text: root.state.later + " more later. Open SamuelOS to see them."
+          text: root.state.later + " recurring later. Open SamuelOS to see them."
           opacity: 0.55
           font.pixelSize: Style.font.caption
         }
@@ -263,7 +225,6 @@ Panel {
     property string title: ""
     property string when: ""
     property string trailing: ""
-    property bool overdue: false
     property bool backVisible: false
     property bool busy: false
     signal ticked()
@@ -282,7 +243,6 @@ Panel {
       anchors.leftMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
       text: row.busy ? "󰄲" : "󰄱"
-      color: row.overdue ? Commons.Color.urgent : root.fg
       font.pixelSize: Style.font.body
       MouseArea {
         anchors.fill: parent
@@ -299,8 +259,7 @@ Panel {
       anchors.verticalCenter: parent.verticalCenter
       visible: row.when !== ""
       text: row.when
-      color: row.overdue ? Commons.Color.urgent : root.fg
-      opacity: row.overdue ? 1 : 0.55
+      opacity: 0.55
       font.pixelSize: Style.font.caption
     }
     Plain {

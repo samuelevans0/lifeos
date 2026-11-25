@@ -1,24 +1,27 @@
-// The To-do card: what he wants done soon, plus his reminders. It took the
-// Calendar card's place on 2026-11-25.
+// The To-do card: what he wants done soon, as one list he can drag into any
+// order. It took the Calendar card's place on 2026-11-25.
 //
-// Two kinds of row, kept apart:
-//   - to-do items are ordinary task records with `todo: true`. They leave the
-//     Tasks list while flagged and go back to it, project and all, when sent
-//     back (tasks-model.js setTodo).
-//   - reminders are the reminder records the Calendar used to show. Ticking
-//     one is still the only thing that clears it, and a repeating one rolls to
-//     its next date (reminders-model.js complete).
+// One list, two kinds of record underneath:
+//   - to-dos are ordinary task records with `todo: true`. They leave the Tasks
+//     list while flagged and go back to it, project and all, when sent back
+//     (tasks-model.js setTodo).
+//   - recurring tasks are the reminder records the Calendar used to show, so
+//     their alerts and the morning brief keep working. Ticking one rolls it to
+//     its next date (reminders-model.js complete). He calls them tasks, so the
+//     card never says "reminder".
+// Both carry `todoOrder`, the position he dragged them to.
 //
-// Same split as the other cards: the grouping lives in core/todo-groups.js,
-// pure and tested; this file only turns it into DOM.
+// Same split as the other cards: ordering lives in core/todo-groups.js, pure
+// and tested; this file only turns it into DOM.
 
-import { createRemindersModel, badgeCount } from "../core/reminders-model.js";
-import { reminderGroups, whenLabel } from "../core/todo-groups.js";
-import { applyBadge, combinedBadgeCount } from "../core/badge.js";
+import { createRemindersModel } from "../core/reminders-model.js";
+import { todoList, placeTodo, whenLabel } from "../core/todo-groups.js";
+import { applyBadge } from "../core/badge.js";
 import { currentToday } from "./task-form.js";
 import { openTaskDetail } from "./task-detail.js";
 import { buildReminderForm } from "./reminder-form.js";
 import { TASKS_CHANGE, announceTasksChange } from "./tasks.js";
+import { makeSortable } from "./dnd.js";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -44,29 +47,13 @@ export async function mountTodo(root, { store, tasksModel }) {
   let showAll = false;
   let sheet = null;
 
-  // Mail is server-backed while reminders are local-first; the icon badge
-  // adds the two. A failed mail request keeps the last known count.
-  let unreadMailCount = 0;
-  async function readUnreadMailCount() {
-    try {
-      const res = await fetch("/api/mail/folders");
-      if (!res.ok) return unreadMailCount;
-      const { folders } = await res.json();
-      const inbox = Array.isArray(folders) && folders.find((folder) => folder.id === "inbox");
-      unreadMailCount = Number.isFinite(inbox?.unreadCount) ? Math.max(0, inbox.unreadCount) : 0;
-    } catch {
-      // Offline keeps the last badge rather than erasing unread mail.
-    }
-    return unreadMailCount;
-  }
-
   function closeSheet() {
     sheet?.remove();
     sheet = null;
   }
 
-  // Add or edit a reminder, as a sheet over the dashboard. Same form the
-  // Calendar used, so repeats and alerts work exactly as before.
+  // Add or edit a recurring task, as a sheet over the dashboard. Same form
+  // the Calendar used, so repeats and alerts work exactly as before.
   function openReminderSheet(reminder) {
     if (sheet) return;
     const today = currentToday();
@@ -76,10 +63,11 @@ export async function mountTodo(root, { store, tasksModel }) {
     const panel = el("div", "todo-sheet-panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
-    panel.setAttribute("aria-label", reminder ? "Edit reminder" : "New reminder");
+    const heading = reminder ? "Edit task" : "New recurring task";
+    panel.setAttribute("aria-label", heading);
 
     const head = el("div", "todo-sheet-head");
-    head.append(el("h3", "todo-sheet-title", reminder ? "Edit reminder" : "New reminder"));
+    head.append(el("h3", "todo-sheet-title", heading));
     const actions = el("div", "todo-sheet-actions");
     if (reminder) {
       const del = el("button", "todo-small todo-delete", "Delete");
@@ -99,7 +87,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     head.append(actions);
 
     const built = buildReminderForm({
-      initial: reminder || { due: today },
+      initial: reminder || { due: today, repeat: { kind: "weeks", n: 1 } },
       submitLabel: reminder ? "Save" : "Add",
       onCancel: closeSheet,
       onDone: async (body) => {
@@ -122,6 +110,26 @@ export async function mountTodo(root, { store, tasksModel }) {
     if (event.key === "Escape" && sheet) closeSheet();
   }
 
+  // The title opens the row. A span, not a button: dnd.js will not start a
+  // drag from a button, and the title is the natural place to grab a row.
+  // Movement past 5px means the press was a drag, not a tap.
+  function titleOf(text, label, onOpen) {
+    const title = el("span", "todo-title", text);
+    title.tabIndex = 0;
+    title.setAttribute("role", "button");
+    title.setAttribute("aria-label", label);
+    let downAt = null;
+    title.addEventListener("pointerdown", (event) => { downAt = { x: event.clientX, y: event.clientY }; });
+    title.addEventListener("click", (event) => {
+      if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 5) return;
+      onOpen();
+    });
+    title.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); }
+    });
+    return title;
+  }
+
   function taskRow(task, subtasks) {
     const item = el("li", "todo-row");
     item.dataset.id = task.id;
@@ -129,11 +137,7 @@ export async function mountTodo(root, { store, tasksModel }) {
       await tasksModel.complete(task.id, currentToday());
       await refresh();
     }));
-
-    const title = el("button", "todo-title", task.title);
-    title.type = "button";
-    title.addEventListener("click", () => openTask(task));
-    item.append(title);
+    item.append(titleOf(task.title, `Open ${task.title}`, () => openTask(task)));
 
     if (subtasks.length) {
       const done = subtasks.filter((c) => c.completedAt).length;
@@ -173,22 +177,28 @@ export async function mountTodo(root, { store, tasksModel }) {
     });
   }
 
-  function reminderRow(reminder, today) {
-    const item = el("li", "todo-row todo-row-reminder");
-    if (reminder.due < today) item.classList.add("todo-row-overdue");
+  function recurringRow(reminder, today) {
+    const item = el("li", "todo-row");
+    item.dataset.id = reminder.id;
     item.append(check(`Done: ${reminder.title}`, async () => {
       await remindersModel.complete(reminder.id, today);
       await refresh();
     }));
+    item.append(titleOf(reminder.title, `Edit ${reminder.title}`, () => openReminderSheet(reminder)));
     const when = whenLabel(reminder, today);
     if (when) item.append(el("span", "todo-when", when));
-    const title = el("button", "todo-title", reminder.title);
-    title.type = "button";
-    title.setAttribute("aria-label", `Edit reminder: ${reminder.title}`);
-    title.addEventListener("click", () => openReminderSheet(reminder));
-    item.append(title);
     if (reminder.repeat) item.append(el("span", "todo-repeat", "Repeats"));
     return item;
+  }
+
+  // Writes the drag's new position(s). The ids are rows in `items`, so each
+  // write knows which model owns the record.
+  async function place(items, movedId, beforeId, afterId) {
+    const kindOf = new Map(items.map((item) => [item.id, item.kind]));
+    for (const { id, todoOrder } of placeTodo(items, movedId, beforeId, afterId)) {
+      if (kindOf.get(id) === "task") await tasksModel.update(id, { todoOrder });
+      else await remindersModel.update(id, { todoOrder });
+    }
   }
 
   function addForm() {
@@ -230,88 +240,69 @@ export async function mountTodo(root, { store, tasksModel }) {
       tasksModel.load(),
       remindersModel.list(),
     ]);
-
-    applyBadge(combinedBadgeCount(
-      badgeCount(reminders, today, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone),
-      unreadMailCount,
-    ));
+    const all = todoList(todos, reminders, today);
+    const laterCount = all.filter((item) => item.later).length;
+    const shown = showAll ? all : all.filter((item) => !item.later);
 
     content.textContent = "";
-
-    if (todos.length) {
+    if (shown.length) {
       const list = el("ul", "todo-rows");
-      for (const task of todos) {
-        const subtasks = allTasks.filter((t) => t.parentId === task.id);
-        list.append(taskRow(task, subtasks));
+      for (const item of shown) {
+        if (item.kind === "task") {
+          list.append(taskRow(item.record, allTasks.filter((t) => t.parentId === item.id)));
+        } else {
+          list.append(recurringRow(item.record, today));
+        }
       }
+      // Neighbours are rows in the full list, hidden "later" ones included,
+      // so a drop between two shown rows lands between them in his order.
+      makeSortable(list, {
+        group: "todo",
+        onReorder: async (movedId, beforeId, afterId) => {
+          await place(all, movedId, beforeId, afterId);
+          await refresh();
+        },
+      });
       content.append(list);
     } else {
       content.append(el("p", "todo-empty", "Nothing here. Move a task over from Tasks, or add one above."));
     }
 
-    const groups = reminderGroups(reminders, today);
-    const head = el("div", "todo-heading");
-    head.append(el("h3", "todo-heading-text", "Reminders"));
-    const add = el("button", "todo-small", "New");
-    add.type = "button";
-    add.setAttribute("aria-label", "New reminder");
-    add.addEventListener("click", () => openReminderSheet(null));
-    head.append(add);
-    content.append(head);
-
-    const sections = [
-      [null, groups.now],
-      ["Next 7 days", groups.week],
-    ];
-    if (showAll) sections.push(["Later", groups.later]);
-
-    let drew = false;
-    for (const [label, rows] of sections) {
-      if (!rows.length) continue;
-      if (label) content.append(el("p", "todo-subheading", label));
-      const list = el("ul", "todo-rows");
-      for (const reminder of rows) list.append(reminderRow(reminder, today));
-      content.append(list);
-      drew = true;
-    }
-    if (!drew) {
-      content.append(el("p", "todo-empty", groups.later.length ? "Nothing due this week." : "No reminders."));
-    }
-
-    if (groups.later.length) {
-      const more = el("button", "todo-more", showAll ? "Show less" : `Show all (${groups.later.length} more)`);
+    const foot = el("div", "todo-foot");
+    if (laterCount) {
+      const more = el("button", "todo-more", showAll ? "Show less" : `Show all (${laterCount} more)`);
       more.type = "button";
       more.setAttribute("aria-expanded", String(showAll));
       more.addEventListener("click", () => {
         showAll = !showAll;
         refresh().catch((err) => console.error("to-do card failed:", err));
       });
-      content.append(more);
+      foot.append(more);
     }
+    const add = el("button", "todo-more todo-new-recurring", "New recurring task");
+    add.type = "button";
+    add.addEventListener("click", () => openReminderSheet(null));
+    foot.append(add);
+    content.append(foot);
   }
 
-  // Mail changes only move the badge; the card itself does not show mail.
-  const onMailChange = async () => {
-    await readUnreadMailCount();
-    refresh().catch((err) => console.error("to-do card mail refresh failed:", err));
-  };
   const onTasksChange = () => {
     refresh().catch((err) => console.error("to-do card refresh failed:", err));
   };
   if (typeof window !== "undefined") {
-    window.addEventListener("samuelos:mail-change", onMailChange);
     window.addEventListener(TASKS_CHANGE, onTasksChange);
     window.addEventListener("keydown", onKey);
   }
 
+  // He asked for no dot on the app icon (2026-11-25). Clearing on open also
+  // removes one left from before.
+  applyBadge(0);
   await refresh();
-  readUnreadMailCount().then(() => refresh()).catch(() => {});
 
   return {
     refresh,
     destroy() {
       if (typeof window === "undefined") return;
-      window.removeEventListener("samuelos:mail-change", onMailChange);
       window.removeEventListener(TASKS_CHANGE, onTasksChange);
       window.removeEventListener("keydown", onKey);
     },

@@ -384,8 +384,8 @@ try {
   // inside a form that has to be opened -- and those carry the classes that
   // out-specify a bare element selector, so they are precisely the ones a
   // specificity mistake misses.
-  await page.waitForSelector(".todo-heading .todo-small", { timeout: 15000 });
-  await page.evaluate(() => document.querySelector(".todo-heading .todo-small").click());
+  await page.waitForSelector(".todo-new-recurring", { timeout: 15000 });
+  await page.evaluate(() => document.querySelector(".todo-new-recurring").click());
   await page.waitForSelector(".todo-sheet", { timeout: 15000 });
 
   const inForm = await page.evaluate(() => {

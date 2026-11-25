@@ -221,18 +221,12 @@ if (typeof self !== "undefined") {
             // setBadge below.
             badge: "/icons/icon-192.png",
           }),
-        // The red count on the home-screen icon. self.navigator exists in a
-        // service worker but setAppBadge is iOS 16.4+ and only for an app
-        // added to the home screen, so every hop is feature-checked. Zero
-        // clears rather than drawing a "0", which is what the Badging API
-        // asks for and what every native app does.
-        setBadge: (count) => {
+        // The red count on the home-screen icon. He asked for no dot
+        // (2026-11-25), so whatever count a push carries, this only clears.
+        // Feature-checked: clearAppBadge is iOS 16.4+ and home-screen only.
+        setBadge: () => {
           const nav = self.navigator;
-          if (!nav) return Promise.resolve();
-          if (count > 0) {
-            return typeof nav.setAppBadge === "function" ? nav.setAppBadge(count) : Promise.resolve();
-          }
-          return typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : Promise.resolve();
+          return nav && typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : Promise.resolve();
         },
         closeNotifications: async (tag) => {
           const notifications = await self.registration.getNotifications({ tag });

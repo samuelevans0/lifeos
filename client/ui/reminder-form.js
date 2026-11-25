@@ -86,7 +86,7 @@ export function buildReminderForm({ initial = {}, submitLabel = "Save", onDone, 
   const form = document.createElement("form");
   form.className = "event-form";
 
-  const titleField = fieldWrap("Remind me to");
+  const titleField = fieldWrap("Task");
   const titleInput = document.createElement("input");
   titleInput.type = "text";
   titleInput.className = "event-input";
@@ -96,7 +96,7 @@ export function buildReminderForm({ initial = {}, submitLabel = "Save", onDone, 
   titleInput.placeholder = "Wash the sleepmask";
   titleField.append(titleInput);
 
-  const dueField = fieldWrap("On");
+  const dueField = fieldWrap("Next due");
   const dueInput = document.createElement("input");
   dueInput.type = "date";
   dueInput.className = "event-input";

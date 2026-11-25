@@ -1015,17 +1015,19 @@ body.dnd-active {
    iOS's own selection/callout gesture on the same press -- and the callout
    fires pointercancel, which aborts the drag. Losing text selection on a
    task title costs nothing; losing the drag was the whole feature. */
-.task-row, .habit-row, .project-group {
+.task-row, .habit-row, .project-group, .todo-row {
   -webkit-touch-callout: none;
 }
 @media (hover: none) {
-  .task-row, .habit-row, .projects-group-name { -webkit-user-select: none; user-select: none; }
+  .task-row, .habit-row, .projects-group-name, .todo-row { -webkit-user-select: none; user-select: none; }
 }
 
 [data-dnd-group] > .task-row,
-[data-dnd-group] > .habit-row { cursor: grab; }
+[data-dnd-group] > .habit-row,
+[data-dnd-group] > .todo-row { cursor: grab; }
 [data-dnd-group] > .task-row:active,
-[data-dnd-group] > .habit-row:active { cursor: grabbing; }
+[data-dnd-group] > .habit-row:active,
+[data-dnd-group] > .todo-row:active { cursor: grabbing; }
 
 /* Subtasks, nested under their parent row. The left rule is what carries
    the hierarchy -- indentation alone reads as an accident at this row
@@ -2276,7 +2278,7 @@ body.dnd-active {
   flex: 1; min-width: 0; text-align: left;
   background: none; border: 0; padding: 0.35rem 0; margin: 0;
   color: var(--ink); font: inherit; font-size: 0.85rem;
-  overflow-wrap: anywhere; cursor: pointer;
+  overflow-wrap: anywhere; cursor: inherit;
 }
 .todo-title:hover { color: var(--accent); }
 .todo-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 0.2rem; }
@@ -2286,19 +2288,6 @@ body.dnd-active {
   font-variant-numeric: tabular-nums; color: var(--dim);
 }
 .todo-repeat { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.1em; }
-.todo-row-overdue .todo-when { color: var(--bad); }
-.todo-row-overdue .todo-check:checked { background: var(--bad); border-color: var(--bad); }
-.todo-heading {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
-  margin: 1rem 0 0.3rem; padding-bottom: 0.25rem;
-  border-bottom: 1px solid var(--line);
-}
-.todo-heading-text, .todo-subheading {
-  font-family: var(--mono); font-size: 0.6rem; font-weight: 400;
-  text-transform: uppercase; letter-spacing: 0.14em; color: var(--dim);
-  line-height: 1.4; margin: 0;
-}
-.todo-subheading { margin: 0.6rem 0 0.1rem; }
 .todo-small, .todo-more {
   flex: none;
   font-family: var(--mono); font-size: 0.62rem;
@@ -2311,7 +2300,7 @@ body.dnd-active {
 .todo-small:focus-visible, .todo-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .todo-small:disabled { opacity: 0.5; cursor: default; }
 .todo-delete:hover { color: var(--bad); border-color: var(--bad); }
-.todo-more { margin-top: 0.5rem; }
+.todo-foot { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
 .todo-empty { font-family: var(--mono); font-size: 0.68rem; color: var(--dim); padding: 0.3rem 0; margin: 0; }
 
 /* Add or edit a reminder: a sheet over the whole dashboard. */

@@ -1,31 +1,69 @@
-// The To-do card's reminder grouping and row labels (client/core/todo-groups.js).
+// The To-do card's one list, its drag placement and row labels
+// (client/core/todo-groups.js).
 import { describe, it, expect } from "vitest";
-import { reminderGroups, whenLabel } from "../../client/core/todo-groups.js";
+import { todoList, placeTodo, whenLabel } from "../../client/core/todo-groups.js";
 
 const TODAY = "2026-11-25"; // a Wednesday
 
 const r = (id, due, extra = {}) => ({ id, title: id, due, ...extra });
+const t = (id, extra = {}) => ({ id, title: id, ...extra });
+const ids = (items) => items.map((x) => x.id);
 
-describe("reminderGroups", () => {
-  it("puts overdue and today first, then the next seven days, then later", () => {
-    const g = reminderGroups([
+describe("todoList", () => {
+  it("puts unordered to-dos first, then recurring tasks by due date", () => {
+    const list = todoList([t("a"), t("b")], [
       r("later", "2026-12-03"),
-      r("week-end", "2026-12-02"),
       r("tomorrow", "2026-11-26"),
-      r("today", TODAY),
       r("overdue", "2026-11-20"),
     ], TODAY);
-    expect(g.now.map((x) => x.id)).toEqual(["overdue", "today"]);
-    expect(g.week.map((x) => x.id)).toEqual(["tomorrow", "week-end"]);
-    expect(g.later.map((x) => x.id)).toEqual(["later"]);
+    expect(ids(list)).toEqual(["a", "b", "overdue", "tomorrow", "later"]);
+    expect(list.map((x) => x.kind)).toEqual(["task", "task", "reminder", "reminder", "reminder"]);
   });
 
-  it("drops ticked and undated reminders", () => {
-    const g = reminderGroups([
-      r("done", TODAY, { completedAt: 1 }),
-      { id: "nodate", title: "x" },
-    ], TODAY);
-    expect([...g.now, ...g.week, ...g.later]).toEqual([]);
+  it("marks recurring tasks more than a week out as later", () => {
+    const list = todoList([], [r("week-end", "2026-12-02"), r("later", "2026-12-03")], TODAY);
+    expect(list.map((x) => x.later)).toEqual([false, true]);
+  });
+
+  it("follows todoOrder across both kinds, with unordered rows after", () => {
+    const list = todoList(
+      [t("a", { todoOrder: 2 }), t("b")],
+      [r("rem", TODAY, { todoOrder: 1 }), r("rem2", TODAY)],
+      TODAY,
+    );
+    expect(ids(list)).toEqual(["rem", "a", "b", "rem2"]);
+  });
+
+  it("drops ticked and undated recurring tasks", () => {
+    const list = todoList([], [r("done", TODAY, { completedAt: 1 }), { id: "nodate", title: "x" }], TODAY);
+    expect(list).toEqual([]);
+  });
+});
+
+describe("placeTodo", () => {
+  const item = (id, todoOrder) => ({ id, record: todoOrder === undefined ? { id } : { id, todoOrder } });
+
+  it("writes one row, halfway between its neighbours, once the list is ordered", () => {
+    const items = [item("a", 0), item("b", 1), item("c", 2)];
+    expect(placeTodo(items, "c", "a", "b")).toEqual([{ id: "c", todoOrder: 0.5 }]);
+    expect(placeTodo(items, "a", "c", null)).toEqual([{ id: "a", todoOrder: 3 }]);
+    expect(placeTodo(items, "c", null, "a")).toEqual([{ id: "c", todoOrder: -1 }]);
+  });
+
+  it("numbers the whole list on the first drag", () => {
+    const items = [item("a"), item("b"), item("c")];
+    expect(placeTodo(items, "c", "a", "b")).toEqual([
+      { id: "a", todoOrder: 0 },
+      { id: "b", todoOrder: 1 },
+      { id: "c", todoOrder: 0.5 },
+    ]);
+  });
+
+  it("renumbers when two neighbours have no room left between them", () => {
+    const items = [item("a", 0), item("b", 1e-12), item("c", 5)];
+    const writes = placeTodo(items, "c", "a", "b");
+    expect(writes.at(-1)).toEqual({ id: "c", todoOrder: 0.5 });
+    expect(writes).toContainEqual({ id: "b", todoOrder: 1 });
   });
 });
 
@@ -35,8 +73,8 @@ describe("whenLabel", () => {
     expect(whenLabel(r("a", TODAY), TODAY)).toBe("");
   });
 
-  it("shows the due date on an overdue one", () => {
-    expect(whenLabel(r("a", "2026-11-20"), TODAY)).toBe("11-20");
+  it("shows nothing on an overdue one", () => {
+    expect(whenLabel(r("a", "2026-11-20", { at: "09:30" }), TODAY)).toBe("");
   });
 
   it("names tomorrow and the weekday within a week", () => {

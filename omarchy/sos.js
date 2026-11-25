@@ -1,11 +1,11 @@
 // The helper behind the To-do and Habits bar widgets on the Omarchy laptop.
 // omarchy/build.mjs bundles it with the real SamuelOS models and sync engine,
-// swapping IndexedDB for a JSON file (file-idb.js), so ticking a repeating
-// reminder or a habit here does exactly what the app does.
+// swapping IndexedDB for a JSON file (file-idb.js), so ticking a recurring
+// task or a habit here does exactly what the app does.
 //
 //   sos.mjs login            password arrives on stdin as {"password": "..."}
 //   sos.mjs todo             sync, then print the To-do card's state
-//   sos.mjs todo-add TITLE | todo-done ID | todo-back ID | reminder-done ID
+//   sos.mjs todo-add TITLE | todo-done ID | todo-back ID | recurring-done ID
 //   sos.mjs habits           sync, then print today's habits
 //   sos.mjs habit-toggle ID | habit-set ID VALUE
 //
@@ -19,9 +19,9 @@ import { createStore } from "../client/core/store.js";
 import { createSync } from "../client/core/sync.js";
 import { deriveAuthToken } from "../client/core/crypto.js";
 import { createTasksModel } from "../client/core/tasks-model.js";
-import { createRemindersModel, badgeCount } from "../client/core/reminders-model.js";
+import { createRemindersModel } from "../client/core/reminders-model.js";
 import { createHabitsModel, currentToday } from "../client/core/habits-model.js";
-import { reminderGroups, whenLabel } from "../client/core/todo-groups.js";
+import { todoList, whenLabel } from "../client/core/todo-groups.js";
 
 const ORIGIN = process.env.SOS_ORIGIN || "https://os.374585.xyz";
 const DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state"), "samuelos");
@@ -159,30 +159,21 @@ async function session(fn) {
   });
 }
 
+// The To-do card's one list, in his order, minus recurring tasks more than a
+// week out (`later` counts them).
 async function todoView({ tasks, reminders }) {
   const today = currentToday();
   const [todos, all, rows] = await Promise.all([tasks.todos(), tasks.load(), reminders.list()]);
-  const groups = reminderGroups(rows, today);
-  const shape = (group) => (r) => ({
-    id: r.id,
-    title: r.title,
-    when: whenLabel(r, today),
-    overdue: r.due < today,
-    repeats: Boolean(r.repeat),
-    group,
-  });
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return {
-    today,
-    todos: todos.map((t) => {
-      const kids = all.filter((k) => k.parentId === t.id);
+  const list = todoList(todos, rows, today);
+  const items = list.filter((item) => !item.later).map(({ kind, id, record }) => {
+    if (kind === "task") {
+      const kids = all.filter((k) => k.parentId === id);
       const done = kids.filter((k) => k.completedAt).length;
-      return { id: t.id, title: t.title, progress: kids.length ? `${done}/${kids.length}` : "" };
-    }),
-    reminders: [...groups.now.map(shape("now")), ...groups.week.map(shape("week"))],
-    later: groups.later.length,
-    dueNow: badgeCount(rows, today, Date.now(), timezone),
-  };
+      return { kind, id, title: record.title, note: kids.length ? `${done}/${kids.length}` : "", repeats: false };
+    }
+    return { kind, id, title: record.title, note: whenLabel(record, today), repeats: Boolean(record.repeat) };
+  });
+  return { today, items, later: list.length - items.length };
 }
 
 async function habitsView({ habits }) {
@@ -215,7 +206,7 @@ const commands = {
   "todo-add": () => todo((m) => (String(a || "").trim() ? m.tasks.add({ title: a.trim(), todo: true }) : null)),
   "todo-done": () => todo((m) => m.tasks.complete(a, currentToday())),
   "todo-back": () => todo((m) => m.tasks.setTodo(a, false)),
-  "reminder-done": () => todo((m) => m.reminders.complete(a, currentToday())),
+  "recurring-done": () => todo((m) => m.reminders.complete(a, currentToday())),
   habits: () => habit(),
   "habit-toggle": () => habit((m) => m.habits.toggle(a, currentToday())),
   "habit-set": () => habit((m) => m.habits.setQuantity(a, currentToday(), b)),
