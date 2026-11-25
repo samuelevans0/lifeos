@@ -1,5 +1,11 @@
 # Build log
 
+## Notes app removed, 2026-11-25
+
+- Samuel moved his notes to the Obsidian LiveSync vault and asked to drop the Notes app. One-off export: `scripts/export-notes.py` turns a `wrangler d1 execute --json` dump of `note`/`note_folder` rows into a Markdown ZIP by folder (26 notes, 1 folder exported on the PC). `wrangler.toml` has `database_id = "local"`, so remote D1 queries need a config with the real id.
+- Removed the dock tile, `#/notes` route, overlay, Settings "Import Obsidian notes" section, notes CSS, notes model/import/UI, the notes-only `markdown.js`, their tests, `verify-notes` and the gym harness's import step. Note rows stay in D1 untouched; the MCP adapter still refuses `note`. `dnd.js` stays (other apps use it).
+- Suite 1035/1035; local browser check at 1280 and 390: dock has no Notes, `#/notes` lands on the dashboard, Settings has no import section, no page errors. Deployed `7bad3021` (commit `730bc0c`, rollback `f6f28195`); live app.js has no notes code.
+
 ## Finances wallets and numbered coin ids, 2026-11-18
 
 - Reorder (Samuel, same day): hold and drag a row (220ms long press on touch, so swipes still scroll) to move holdings within a section; drag a section heading to move sections; coins inside an open wallet reorder too. Stored as `sortOrder` on holdings and a `finance_prefs` record for section order, so it syncs. Suite 1082/1082, `verify:finances` 69 checks incl. mouse, touch and keyboard, mobile 21/21. Deployed `f6f28195` (commit `8c95126`, rollback `fef9358e`).
