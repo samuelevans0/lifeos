@@ -147,10 +147,10 @@ async function session(fn) {
 
     let offline = false;
     let signedIn = true;
-    const trySync = async () => {
+    const trySync = async ({ pull = true } = {}) => {
       try {
         await sync.push();
-        await sync.pull();
+        if (pull) await sync.pull();
         offline = false;
       } catch (err) {
         if (err instanceof SignedOut) signedIn = false;
@@ -162,7 +162,9 @@ async function session(fn) {
       // Pull first, so a write starts from what the phone last saved.
       await trySync();
       const result = await fn(models);
-      if (result?.wrote) await trySync();
+      // Push only: the pull just ran, and the reply should not wait on a
+      // second round trip for rows this change did not touch.
+      if (result?.wrote) await trySync({ pull: false });
       const state = await result.view(models);
       out({ ok: true, signedIn, offline, ...state });
     } finally {

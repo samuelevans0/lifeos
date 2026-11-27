@@ -25,33 +25,73 @@ Panel {
   readonly property var items: state.items || []
   readonly property int count: items.length
 
+  // Every helper run (a read or a change) goes through one queue and one
+  // process. A tap changes the panel at once (applyLocal) and its helper run
+  // queues behind any still in flight, so taps are never dropped and never
+  // wait on the network. Only the last queued run's reply is shown: earlier
+  // ones predate taps the panel already reflects.
+  property var queue: []
+  property var current: []
+
   function run(proc, args) {
     if (proc.running) return false
     proc.command = ["node", helper].concat(args)
     proc.running = true
     return true
   }
-  function refresh() { run(readProc, ["todo"]) }
-  function act(args) { error = ""; run(actionProc, args) }
+  function next() {
+    if (jobProc.running || queue.length === 0) return
+    current = queue[0]
+    queue = queue.slice(1)
+    run(jobProc, current)
+  }
+  function refresh() {
+    if (jobProc.running || queue.length > 0) return
+    queue = [["todo"]]
+    next()
+  }
+  function act(args) {
+    error = ""
+    applyLocal(args)
+    queue = queue.filter(function(job) { return job.length > 1 }).concat([args])
+    next()
+  }
   function signIn(password) {
     if (!password) return
     error = ""
     loginPayload = JSON.stringify({ password: password }) + "\n"
     run(loginProc, ["login"])
   }
+  // What a change will do, shown before the helper has done it. A new to-do
+  // has no id until the helper replies, so it cannot be ticked until then.
+  function applyLocal(args) {
+    var list = items.slice()
+    if (args[0] === "todo-add") {
+      var at = list.findIndex(function(i) { return i.kind !== "task" })
+      list.splice(at < 0 ? list.length : at, 0, { kind: "task", id: "", title: args[1], note: "", repeats: false })
+    } else {
+      list = list.filter(function(i) { return i.id !== args[1] })
+    }
+    state = Object.assign({}, state, { items: list })
+  }
   function accept(text) {
     var r
     try { r = JSON.parse(text) } catch (e) { r = { ok: false, error: "Unexpected reply" } }
-    if (!r.ok) { error = r.error || "That didn't work"; return }
-    state = r
-    loaded = true
+    if (!r.ok) {
+      // A change failed: drop the queued ones and reload the real state.
+      error = r.error || "That didn't work"
+      if (current.length > 1) queue = [["todo"]]
+    } else if (queue.length === 0) {
+      state = r
+      loaded = true
+    }
+    next()
   }
   function openApp() { Quickshell.execDetached(["xdg-open", "https://os.374585.xyz"]); close() }
 
   onOpenedChanged: { if (opened) { error = ""; refresh() } }
 
-  Process { id: readProc; stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.accept(text) } }
-  Process { id: actionProc; stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.accept(text) } }
+  Process { id: jobProc; stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.accept(text) } }
   Process {
     id: loginProc
     stdinEnabled: true
@@ -204,8 +244,8 @@ Panel {
               when: modelData.kind === "task" ? "" : modelData.note
               trailing: modelData.kind === "task" ? modelData.note : (modelData.repeats ? "󰑖" : "")
               backVisible: modelData.kind === "task"
-              onTicked: root.act([modelData.kind === "task" ? "todo-done" : "recurring-done", modelData.id])
-              onSentBack: root.act(["todo-back", modelData.id])
+              onTicked: if (modelData.id) root.act([modelData.kind === "task" ? "todo-done" : "recurring-done", modelData.id])
+              onSentBack: if (modelData.id) root.act(["todo-back", modelData.id])
             }
           }
         }

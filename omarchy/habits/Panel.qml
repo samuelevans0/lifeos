@@ -25,33 +25,75 @@ Panel {
   readonly property var habits: state.habits || []
   readonly property int remaining: habits.filter(function(h) { return !h.done && !h.frozen }).length
 
+  // Every helper run (a read or a change) goes through one queue and one
+  // process. A tap changes the panel at once (applyLocal) and its helper run
+  // queues behind any still in flight, so taps are never dropped and never
+  // wait on the network. Only the last queued run's reply is shown: earlier
+  // ones predate taps the panel already reflects.
+  property var queue: []
+  property var current: []
+
   function run(proc, args) {
     if (proc.running) return false
     proc.command = ["node", helper].concat(args)
     proc.running = true
     return true
   }
-  function refresh() { run(readProc, ["habits"]) }
-  function act(args) { error = ""; run(actionProc, args) }
+  function next() {
+    if (jobProc.running || queue.length === 0) return
+    current = queue[0]
+    queue = queue.slice(1)
+    run(jobProc, current)
+  }
+  function refresh() {
+    if (jobProc.running || queue.length > 0) return
+    queue = [["habits"]]
+    next()
+  }
+  function act(args) {
+    error = ""
+    applyLocal(args)
+    queue = queue.filter(function(job) { return job.length > 1 }).concat([args])
+    next()
+  }
   function signIn(password) {
     if (!password) return
     error = ""
     loginPayload = JSON.stringify({ password: password }) + "\n"
     run(loginProc, ["login"])
   }
+  // What a change will do, shown before the helper has done it: the same
+  // rules as habits-model.js toggle and setQuantity. Streaks catch up when
+  // the helper replies.
+  function applyLocal(args) {
+    var list = habits.map(function(h) {
+      if (h.id !== args[1]) return h
+      var target = Math.max(1, Number(h.target) || 1)
+      var value
+      if (args[0] === "habit-toggle") value = h.done ? 0 : (h.kind === "quantity" ? target : 1)
+      else value = Math.max(0, Math.trunc(Number(args[2])) || 0)
+      return Object.assign({}, h, { value: value, done: h.kind === "quantity" ? value >= target : value > 0 })
+    })
+    state = Object.assign({}, state, { habits: list })
+  }
   function accept(text) {
     var r
     try { r = JSON.parse(text) } catch (e) { r = { ok: false, error: "Unexpected reply" } }
-    if (!r.ok) { error = r.error || "That didn't work"; return }
-    state = r
-    loaded = true
+    if (!r.ok) {
+      // A change failed: drop the queued ones and reload the real state.
+      error = r.error || "That didn't work"
+      if (current.length > 1) queue = [["habits"]]
+    } else if (queue.length === 0) {
+      state = r
+      loaded = true
+    }
+    next()
   }
   function openApp() { Quickshell.execDetached(["xdg-open", "https://os.374585.xyz"]); close() }
 
   onOpenedChanged: { if (opened) { error = ""; refresh() } }
 
-  Process { id: readProc; stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.accept(text) } }
-  Process { id: actionProc; stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.accept(text) } }
+  Process { id: jobProc; stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.accept(text) } }
   Process {
     id: loginProc
     stdinEnabled: true
@@ -220,7 +262,6 @@ Panel {
         anchors.fill: parent
         anchors.margins: -Style.space(4)
         cursorShape: Qt.PointingHandCursor
-        enabled: !actionProc.running
         onClicked: root.act(["habit-toggle", row.habit.id])
       }
     }
@@ -247,7 +288,7 @@ Panel {
         tooltipText: "One less"
         foreground: root.fg; fontFamily: root.fontFamily; bordered: true
         fontSize: Style.font.caption
-        enabled: (row.habit.value || 0) > 0 && !actionProc.running
+        enabled: (row.habit.value || 0) > 0
         onClicked: root.act(["habit-set", row.habit.id, String((row.habit.value || 0) - 1)])
       }
       Plain {
@@ -263,7 +304,6 @@ Panel {
         tooltipText: "One more"
         foreground: root.fg; fontFamily: root.fontFamily; bordered: true
         fontSize: Style.font.caption
-        enabled: !actionProc.running
         onClicked: root.act(["habit-set", row.habit.id, String((row.habit.value || 0) + 1)])
       }
       Plain {
