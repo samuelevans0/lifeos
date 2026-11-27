@@ -1,7 +1,7 @@
 // The To-do card's one list, its drag placement and row labels
 // (client/core/todo-groups.js).
 import { describe, it, expect } from "vitest";
-import { todoList, placeTodo, whenLabel } from "../../client/core/todo-groups.js";
+import { todoList, recurringList, placeTodo, whenLabel } from "../../client/core/todo-groups.js";
 
 const TODAY = "2026-11-25"; // a Wednesday
 
@@ -10,33 +10,41 @@ const t = (id, extra = {}) => ({ id, title: id, ...extra });
 const ids = (items) => items.map((x) => x.id);
 
 describe("todoList", () => {
-  it("puts unordered to-dos first, then recurring tasks by due date", () => {
+  it("puts to-dos first, then only due and overdue recurring tasks by date", () => {
     const list = todoList([t("a"), t("b")], [
       r("later", "2026-12-03"),
       r("tomorrow", "2026-11-26"),
+      r("today", TODAY),
       r("overdue", "2026-11-20"),
     ], TODAY);
-    expect(ids(list)).toEqual(["a", "b", "overdue", "tomorrow", "later"]);
-    expect(list.map((x) => x.kind)).toEqual(["task", "task", "reminder", "reminder", "reminder"]);
+    expect(ids(list)).toEqual(["a", "b", "overdue", "today"]);
+    expect(list.map((x) => x.kind)).toEqual(["task", "task", "reminder", "reminder"]);
   });
 
-  it("marks recurring tasks more than a week out as later", () => {
-    const list = todoList([], [r("week-end", "2026-12-02"), r("later", "2026-12-03")], TODAY);
-    expect(list.map((x) => x.later)).toEqual([false, true]);
-  });
-
-  it("follows todoOrder across both kinds, with unordered rows after", () => {
+  it("keeps recurring tasks below to-dos whatever their todoOrder", () => {
     const list = todoList(
       [t("a", { todoOrder: 2 }), t("b")],
-      [r("rem", TODAY, { todoOrder: 1 }), r("rem2", TODAY)],
+      [r("rem", TODAY, { todoOrder: 1 }), r("rem2", TODAY), r("rem0", TODAY, { todoOrder: 0 })],
       TODAY,
     );
-    expect(ids(list)).toEqual(["rem", "a", "b", "rem2"]);
+    expect(ids(list)).toEqual(["a", "b", "rem0", "rem", "rem2"]);
   });
 
   it("drops ticked and undated recurring tasks", () => {
     const list = todoList([], [r("done", TODAY, { completedAt: 1 }), { id: "nodate", title: "x" }], TODAY);
     expect(list).toEqual([]);
+  });
+});
+
+describe("recurringList", () => {
+  it("lists every active recurring task by date", () => {
+    const list = recurringList([
+      r("later", "2026-12-03"),
+      r("done", TODAY, { completedAt: 1 }),
+      r("overdue", "2026-11-20"),
+      r("today", TODAY),
+    ], TODAY);
+    expect(ids(list)).toEqual(["overdue", "today", "later"]);
   });
 });
 

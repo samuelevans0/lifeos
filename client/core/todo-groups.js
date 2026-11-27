@@ -7,20 +7,26 @@ import { orderBetween, OrderPrecisionError } from "./order.js";
 export const WEEK_DAYS = 7;
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 
-// The To-do card's one list: his to-dos and his recurring tasks (reminder
-// records) together, in the order he dragged them into. Anything never dragged
-// has no `todoOrder` and sits after the ordered ones: to-dos first, then
-// recurring tasks by due date. A recurring task due more than a week out is
-// marked `later`, which the card hides behind "Show all".
+// The To-do card's list: his to-dos, then the recurring tasks (reminder
+// records) that are due today or overdue, always at the bottom (his call,
+// 2026-11-26). Each kind keeps the order he dragged it into; anything never
+// dragged has no `todoOrder` and sits after the ordered ones, recurring tasks
+// by due date. Ones not yet due live only in "Edit recurring tasks".
 export function todoList(todos, reminders, today) {
-  const { overdue, today: dueToday, upcoming } = sectionReminders(reminders, today);
-  const weekEnd = addDays(today, WEEK_DAYS);
-  const items = [
-    ...todos.map((record) => ({ kind: "task", id: record.id, record, later: false })),
-    ...[...overdue, ...dueToday, ...upcoming].map((record) => ({
-      kind: "reminder", id: record.id, record, later: record.due > weekEnd,
-    })),
+  const { overdue, today: dueToday } = sectionReminders(reminders, today);
+  return [
+    ...byTodoOrder(todos.map((record) => ({ kind: "task", id: record.id, record }))),
+    ...byTodoOrder([...overdue, ...dueToday].map((record) => ({ kind: "reminder", id: record.id, record }))),
   ];
+}
+
+// Every active recurring task by date, for the "Edit recurring tasks" sheet.
+export function recurringList(reminders, today) {
+  const { overdue, today: dueToday, upcoming } = sectionReminders(reminders, today);
+  return [...overdue, ...dueToday, ...upcoming];
+}
+
+function byTodoOrder(items) {
   const fallback = new Map(items.map((item, i) => [item.id, i]));
   const order = (item) => (Number.isFinite(item.record.todoOrder) ? item.record.todoOrder : null);
   return items.sort((a, b) => {

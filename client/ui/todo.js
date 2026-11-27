@@ -8,14 +8,15 @@
 //   - recurring tasks are the reminder records the Calendar used to show, so
 //     their alerts and the morning brief keep working. Ticking one rolls it to
 //     its next date (reminders-model.js complete). He calls them tasks, so the
-//     card never says "reminder".
-// Both carry `todoOrder`, the position he dragged them to.
+//     card never says "reminder". Only due or overdue ones show, below the
+//     to-dos; all of them are under "Edit recurring tasks" (2026-11-26).
+// Both carry `todoOrder`, the position he dragged them to within their kind.
 //
 // Same split as the other cards: ordering lives in core/todo-groups.js, pure
 // and tested; this file only turns it into DOM.
 
 import { createRemindersModel } from "../core/reminders-model.js";
-import { todoList, placeTodo, whenLabel } from "../core/todo-groups.js";
+import { todoList, recurringList, placeTodo, whenLabel } from "../core/todo-groups.js";
 import { applyBadge } from "../core/badge.js";
 import { currentToday } from "./task-form.js";
 import { openTaskDetail } from "./task-detail.js";
@@ -44,7 +45,6 @@ function check(label, onChange) {
 
 export async function mountTodo(root, { store, tasksModel }) {
   const remindersModel = createRemindersModel(store);
-  let showAll = false;
   let sheet = null;
 
   function closeSheet() {
@@ -54,56 +54,95 @@ export async function mountTodo(root, { store, tasksModel }) {
 
   // Add or edit a recurring task, as a sheet over the dashboard. Same form
   // the Calendar used, so repeats and alerts work exactly as before.
-  function openReminderSheet(reminder) {
-    if (sheet) return;
-    const today = currentToday();
+  // `fromList` sends Close and save back to the "Edit recurring tasks" list.
+  function openSheet(heading) {
     sheet = el("div", "todo-sheet");
     sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSheet(); });
-
     const panel = el("div", "todo-sheet-panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
-    const heading = reminder ? "Edit task" : "New recurring task";
     panel.setAttribute("aria-label", heading);
-
     const head = el("div", "todo-sheet-head");
     head.append(el("h3", "todo-sheet-title", heading));
     const actions = el("div", "todo-sheet-actions");
+    head.append(actions);
+    const body = el("div", "todo-sheet-body");
+    panel.append(head, body);
+    sheet.append(panel);
+    document.body.append(sheet);
+    return { actions, body };
+  }
+
+  function openReminderSheet(reminder, fromList = false) {
+    if (sheet) return;
+    const today = currentToday();
+    const { actions, body } = openSheet(reminder ? "Edit task" : "New recurring task");
+    const leave = async () => {
+      closeSheet();
+      if (fromList) await openRecurringSheet();
+    };
     if (reminder) {
       const del = el("button", "todo-small todo-delete", "Delete");
       del.type = "button";
       del.addEventListener("click", async () => {
         del.disabled = true;
         await remindersModel.remove(reminder.id);
-        closeSheet();
         await refresh();
+        await leave();
       });
       actions.append(del);
     }
-    const close = el("button", "todo-small", "Close");
+    const close = el("button", "todo-small", fromList ? "Back" : "Close");
     close.type = "button";
-    close.addEventListener("click", closeSheet);
+    close.addEventListener("click", leave);
     actions.append(close);
-    head.append(actions);
 
     const built = buildReminderForm({
       initial: reminder || { due: today, repeat: { kind: "weeks", n: 1 } },
       submitLabel: reminder ? "Save" : "Add",
-      onCancel: closeSheet,
-      onDone: async (body) => {
-        if (reminder) await remindersModel.update(reminder.id, body);
-        else await remindersModel.add(body);
-        closeSheet();
+      onCancel: leave,
+      onDone: async (fields) => {
+        if (reminder) await remindersModel.update(reminder.id, fields);
+        else await remindersModel.add(fields);
         await refresh();
+        await leave();
       },
     });
-
-    const body = el("div", "todo-sheet-body");
     body.append(built.form);
-    panel.append(head, body);
-    sheet.append(panel);
-    document.body.append(sheet);
     built.titleInput.focus();
+  }
+
+  // Every recurring task, due or not, plus the way to add one.
+  async function openRecurringSheet() {
+    if (sheet) return;
+    const today = currentToday();
+    const { actions, body } = openSheet("Recurring tasks");
+    const add = el("button", "todo-small todo-new-recurring", "New");
+    add.type = "button";
+    add.addEventListener("click", () => { closeSheet(); openReminderSheet(null, true); });
+    const close = el("button", "todo-small", "Close");
+    close.type = "button";
+    close.addEventListener("click", closeSheet);
+    actions.append(add, close);
+
+    const reminders = recurringList(await remindersModel.list(), today);
+    if (!reminders.length) {
+      body.append(el("p", "todo-empty", "No recurring tasks yet."));
+    } else {
+      const list = el("ul", "todo-rows");
+      for (const reminder of reminders) {
+        const item = el("li", "todo-row");
+        item.append(titleOf(reminder.title, `Edit ${reminder.title}`, () => {
+          closeSheet();
+          openReminderSheet(reminder, true);
+        }));
+        const when = whenLabel(reminder, today) || (reminder.due < today ? "Due" : "");
+        if (when) item.append(el("span", "todo-when", when));
+        list.append(item);
+      }
+      body.append(list);
+    }
+    add.focus();
   }
 
   function onKey(event) {
@@ -241,48 +280,40 @@ export async function mountTodo(root, { store, tasksModel }) {
       remindersModel.list(),
     ]);
     const all = todoList(todos, reminders, today);
-    const laterCount = all.filter((item) => item.later).length;
-    const shown = showAll ? all : all.filter((item) => !item.later);
 
     content.textContent = "";
-    if (shown.length) {
-      const list = el("ul", "todo-rows");
-      for (const item of shown) {
-        if (item.kind === "task") {
-          list.append(taskRow(item.record, allTasks.filter((t) => t.parentId === item.id)));
-        } else {
-          list.append(recurringRow(item.record, today));
+    if (all.length) {
+      // Two lists so a drag stays within its kind: recurring tasks always
+      // sit below the to-dos.
+      for (const kind of ["task", "reminder"]) {
+        const items = all.filter((item) => item.kind === kind);
+        if (!items.length) continue;
+        const list = el("ul", "todo-rows");
+        for (const item of items) {
+          list.append(kind === "task"
+            ? taskRow(item.record, allTasks.filter((t) => t.parentId === item.id))
+            : recurringRow(item.record, today));
         }
+        makeSortable(list, {
+          group: `todo-${kind}`,
+          onReorder: async (movedId, beforeId, afterId) => {
+            await place(items, movedId, beforeId, afterId);
+            await refresh();
+          },
+        });
+        content.append(list);
       }
-      // Neighbours are rows in the full list, hidden "later" ones included,
-      // so a drop between two shown rows lands between them in his order.
-      makeSortable(list, {
-        group: "todo",
-        onReorder: async (movedId, beforeId, afterId) => {
-          await place(all, movedId, beforeId, afterId);
-          await refresh();
-        },
-      });
-      content.append(list);
     } else {
       content.append(el("p", "todo-empty", "Nothing here. Move a task over from Tasks, or add one above."));
     }
 
     const foot = el("div", "todo-foot");
-    if (laterCount) {
-      const more = el("button", "todo-more", showAll ? "Show less" : `Show all (${laterCount} more)`);
-      more.type = "button";
-      more.setAttribute("aria-expanded", String(showAll));
-      more.addEventListener("click", () => {
-        showAll = !showAll;
-        refresh().catch((err) => console.error("to-do card failed:", err));
-      });
-      foot.append(more);
-    }
-    const add = el("button", "todo-more todo-new-recurring", "New recurring task");
-    add.type = "button";
-    add.addEventListener("click", () => openReminderSheet(null));
-    foot.append(add);
+    const edit = el("button", "todo-more todo-edit-recurring", "Edit recurring tasks");
+    edit.type = "button";
+    edit.addEventListener("click", () => {
+      openRecurringSheet().catch((err) => console.error("recurring tasks failed:", err));
+    });
+    foot.append(edit);
     content.append(foot);
   }
 

@@ -1,5 +1,10 @@
 # Build log
 
+## Recurring tasks moved under one button, 2026-11-26
+
+- To-do card shows to-dos, then only due or overdue recurring tasks, always at the bottom (drag stays within each kind). "Show all" and "New recurring task" replaced by "Edit recurring tasks": a sheet listing every recurring task (tap to edit) with New; edit/new return to that list. Omarchy widget follows the same rule via `todoList`.
+- Suite 786/786, verify-mobile 21/21 (updated for the new button), add/list journey at 390px on a throwaway D1. Deployed `0a515548`; rollback is the previous Pages deployment.
+
 ## To-do list as one ordered list, 2026-11-25
 
 - Recurring items (still reminder records, so alerts and the brief keep working) share one draggable list with to-dos; the UI never says "reminder". Shared `todoOrder` on both record kinds; `todoList`/`placeTodo` in `client/core/todo-groups.js`. Anything due over a week out sits under "Show all". Overdue items show no date. Phone app badge removed (`applyBadge(0)`; push only clears it).

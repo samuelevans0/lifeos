@@ -177,7 +177,7 @@ async function todoView({ tasks, reminders }) {
   const today = currentToday();
   const [todos, all, rows] = await Promise.all([tasks.todos(), tasks.load(), reminders.list()]);
   const list = todoList(todos, rows, today);
-  const items = list.filter((item) => !item.later).map(({ kind, id, record }) => {
+  const items = list.map(({ kind, id, record }) => {
     if (kind === "task") {
       const kids = all.filter((k) => k.parentId === id);
       const done = kids.filter((k) => k.completedAt).length;
