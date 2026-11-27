@@ -3,7 +3,7 @@
 ## Omarchy widgets respond instantly, 2026-11-27
 
 - Taps were slow because each one waited for a full helper run (Node start, cache lock, pull, write, push, pull; a read alone is about 0.6 s), taps during a run were dropped, and Habits buttons were disabled while one ran. Both panels now apply the change locally at once (`applyLocal`, same rules as the models), queue helper runs through one process, and show only the last queued reply. A failed change reloads the real state. The helper no longer pulls a second time after a write.
-- Checked: qmllint finds no syntax errors, the shell hot-reloaded both plugins with no errors in the journal, helper reads still return live data. Not checked: real taps in the panels (would interrupt Samuel's desktop).
+- Checked: qmllint finds no syntax errors, the shell hot-reloaded both plugins with no errors in the journal, helper reads still return live data. Samuel confirmed taps feel near immediate; temporary timing logs showed taps applied at once, queued taps handled in order, and background helper runs of 0.5-0.7 s. His first try after install still felt slow; the cause was not identified (possibly a stale load before the second plugin reload).
 
 ## To-do and Tasks swapped, drag between them, 2026-11-27
 
