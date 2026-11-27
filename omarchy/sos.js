@@ -21,7 +21,7 @@ import { deriveAuthToken } from "../client/core/crypto.js";
 import { createTasksModel } from "../client/core/tasks-model.js";
 import { createRemindersModel } from "../client/core/reminders-model.js";
 import { createHabitsModel, currentToday } from "../client/core/habits-model.js";
-import { todoList, whenLabel } from "../client/core/todo-groups.js";
+import { todoList, recurringList, whenLabel } from "../client/core/todo-groups.js";
 
 const ORIGIN = process.env.SOS_ORIGIN || "https://os.374585.xyz";
 const DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state"), "samuelos");
@@ -171,8 +171,8 @@ async function session(fn) {
   });
 }
 
-// The To-do card's one list, in his order, minus recurring tasks more than a
-// week out (`later` counts them).
+// The To-do card's list: to-dos, then due or overdue recurring tasks.
+// `later` counts the recurring tasks not due yet, which only the app shows.
 async function todoView({ tasks, reminders }) {
   const today = currentToday();
   const [todos, all, rows] = await Promise.all([tasks.todos(), tasks.load(), reminders.list()]);
@@ -185,7 +185,7 @@ async function todoView({ tasks, reminders }) {
     }
     return { kind, id, title: record.title, note: whenLabel(record, today), repeats: Boolean(record.repeat) };
   });
-  return { today, items, later: list.length - items.length };
+  return { today, items, later: recurringList(rows, today).length - (list.length - todos.length) };
 }
 
 async function habitsView({ habits }) {

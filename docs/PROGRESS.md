@@ -2,7 +2,7 @@
 
 ## Recurring tasks moved under one button, 2026-11-26
 
-- To-do card shows to-dos, then only due or overdue recurring tasks, always at the bottom (drag stays within each kind). "Show all" and "New recurring task" replaced by "Edit recurring tasks": a sheet listing every recurring task (tap to edit) with New; edit/new return to that list. Omarchy widget follows the same rule via `todoList`.
+- To-do card shows to-dos, then only due or overdue recurring tasks, always at the bottom (drag stays within each kind). "Show all" and "New recurring task" replaced by "Edit recurring tasks": a sheet listing every recurring task (tap to edit) with New; edit/new return to that list. Omarchy widget follows the same rule via `todoList`; its footer now counts recurring tasks not due yet. Installed on the laptop 2026-11-27; helper there returned 2 due recurring rows and 10 not due from live data.
 - Suite 786/786, verify-mobile 21/21 (updated for the new button), add/list journey at 390px on a throwaway D1. Deployed `0a515548`; rollback is the previous Pages deployment.
 
 ## To-do list as one ordered list, 2026-11-25

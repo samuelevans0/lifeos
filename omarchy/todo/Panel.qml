@@ -212,7 +212,7 @@ Panel {
 
         Plain {
           visible: root.state.signedIn && (root.state.later || 0) > 0
-          text: root.state.later + " recurring later. Open SamuelOS to see them."
+          text: root.state.later + " recurring not due yet. Open SamuelOS to edit them."
           opacity: 0.55
           font.pixelSize: Style.font.caption
         }
