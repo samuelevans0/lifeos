@@ -1,5 +1,10 @@
 # Build log
 
+## To-do and Tasks swapped, drag between them, 2026-11-27
+
+- Desktop order is now Habits, To-do, Tasks (phone keeps To-do first). The To-do task list joins the Tasks card's `tasks` drag group: dropping a task there flags it (a subtask leaves its parent first); dropping a to-do on any Tasks list, or onto a task to nest it, clears the flag. The empty To-do list keeps a drop placeholder. `setTodo` now skips no-op writes and returns whether it changed; `nestUnder` clears `todo`. Recurring tasks still drag only among themselves. "Back" and "Move to To-do" buttons kept.
+- Suite 788/788, verify-drag 17/17 (two new cross-card checks, run against a throwaway D1). Not touch-tested across cards on a real phone. Deployed `d6fc73c7`; rollback is the previous Pages deployment.
+
 ## Recurring tasks moved under one button, 2026-11-26
 
 - To-do card shows to-dos, then only due or overdue recurring tasks, always at the bottom (drag stays within each kind). "Show all" and "New recurring task" replaced by "Edit recurring tasks": a sheet listing every recurring task (tap to edit) with New; edit/new return to that list. Omarchy widget follows the same rule via `todoList`; its footer now counts recurring tasks not due yet. Installed on the laptop 2026-11-27; helper there returned 2 due recurring rows and 10 not due from live data.

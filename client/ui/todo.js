@@ -230,12 +230,12 @@ export async function mountTodo(root, { store, tasksModel }) {
     return item;
   }
 
-  // Writes the drag's new position(s). The ids are rows in `items`, so each
-  // write knows which model owns the record.
+  // Writes the drag's new position(s). `items` is one kind's list, so every
+  // write, including a row just dragged in from Tasks, goes to that model.
   async function place(items, movedId, beforeId, afterId) {
-    const kindOf = new Map(items.map((item) => [item.id, item.kind]));
+    const kind = items[0]?.kind ?? "task";
     for (const { id, todoOrder } of placeTodo(items, movedId, beforeId, afterId)) {
-      if (kindOf.get(id) === "task") await tasksModel.update(id, { todoOrder });
+      if (kind === "task") await tasksModel.update(id, { todoOrder });
       else await remindersModel.update(id, { todoOrder });
     }
   }
@@ -282,29 +282,50 @@ export async function mountTodo(root, { store, tasksModel }) {
     const all = todoList(todos, reminders, today);
 
     content.textContent = "";
-    if (all.length) {
-      // Two lists so a drag stays within its kind: recurring tasks always
-      // sit below the to-dos.
-      for (const kind of ["task", "reminder"]) {
-        const items = all.filter((item) => item.kind === kind);
-        if (!items.length) continue;
-        const list = el("ul", "todo-rows");
-        for (const item of items) {
-          list.append(kind === "task"
-            ? taskRow(item.record, allTasks.filter((t) => t.parentId === item.id))
-            : recurringRow(item.record, today));
-        }
-        makeSortable(list, {
-          group: `todo-${kind}`,
-          onReorder: async (movedId, beforeId, afterId) => {
-            await place(items, movedId, beforeId, afterId);
-            await refresh();
-          },
-        });
-        content.append(list);
-      }
-    } else {
-      content.append(el("p", "todo-empty", "Nothing here. Move a task over from Tasks, or add one above."));
+    // Two lists so a drag stays within its kind: recurring tasks always sit
+    // below the to-dos. The to-do list shares the Tasks card's "tasks" drag
+    // group, so rows move between the two cards (2026-11-27). It always
+    // renders, with a placeholder when empty, so there is somewhere to drop.
+    const todoItems = all.filter((item) => item.kind === "task");
+    const todoRows = el("ul", "todo-rows");
+    for (const item of todoItems) {
+      todoRows.append(taskRow(item.record, allTasks.filter((t) => t.parentId === item.id)));
+    }
+    if (!todoItems.length) {
+      const empty = el("li", "todo-empty", "Nothing here. Drag a task over from Tasks, or add one above.");
+      empty.dataset.dndPlaceholder = "";
+      todoRows.append(empty);
+    }
+    makeSortable(todoRows, {
+      group: "tasks",
+      onReorder: async (movedId, beforeId, afterId) => {
+        await place(todoItems, movedId, beforeId, afterId);
+        await refresh();
+      },
+      // From the Tasks card. A subtask leaves its parent first, since only a
+      // top-level task can be a to-do.
+      onDropInto: async (movedId, beforeId, afterId) => {
+        await tasksModel.unnest(movedId, null);
+        await tasksModel.setTodo(movedId, true);
+        await place(todoItems, movedId, beforeId, afterId);
+        await refresh();
+        announceTasksChange();
+      },
+    });
+    content.append(todoRows);
+
+    const recurring = all.filter((item) => item.kind === "reminder");
+    if (recurring.length) {
+      const list = el("ul", "todo-rows");
+      for (const item of recurring) list.append(recurringRow(item.record, today));
+      makeSortable(list, {
+        group: "todo-reminder",
+        onReorder: async (movedId, beforeId, afterId) => {
+          await place(recurring, movedId, beforeId, afterId);
+          await refresh();
+        },
+      });
+      content.append(list);
     }
 
     const foot = el("div", "todo-foot");

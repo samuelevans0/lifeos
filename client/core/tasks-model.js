@@ -164,8 +164,12 @@ export function createTasksModel(store) {
     // keeps its project and order, so sending it back puts it where it was.
     async setTodo(id, todo) {
       const row = await store.get(id);
-      if (!row || row.type !== "task" || row.body.parentId) return;
+      if (!row || row.type !== "task" || row.body.parentId) return false;
+      // Every drop onto a Tasks list calls this, so skip the no-op write.
+      // Returns whether anything changed.
+      if (Boolean(row.body.todo) === Boolean(todo)) return false;
       await store.put("task", id, { ...row.body, todo: Boolean(todo) });
+      return true;
     },
 
     // The To-do card's list: open, top-level, flagged.
@@ -244,9 +248,10 @@ export function createTasksModel(store) {
       const order = await nextOrderIn(null, parentId);
       const { id: _drop, ...body } = moved;
       // A subtask carries no project of its own -- it belongs to its parent
-      // -- and no repeat rule, since the parent's rollover resets it.
+      // -- and no repeat rule, since the parent's rollover resets it. Nor a
+      // To-do flag: a to-do dragged onto a task leaves the To-do card.
       await store.put("task", taskId, {
-        ...body, parentId, project: null, repeat: null, order,
+        ...body, parentId, project: null, repeat: null, order, todo: false,
       });
     },
 

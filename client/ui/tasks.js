@@ -363,14 +363,20 @@ function buildRow(task, ctx) {
           await model.reorder(movedId, beforeId, afterId);
           await refresh();
         },
+        // A row can also arrive from the To-do card (same "tasks" group):
+        // landing here clears its to-do flag, and the To-do card is told.
         onDropInto: async (movedId, beforeId, afterId) => {
+          const fromTodo = await model.setTodo(movedId, false);
           await model.nestUnder(movedId, task.id);
           await model.reorder(movedId, beforeId, afterId);
           await refresh();
+          if (fromTodo) announceTasksChange();
         },
         onNestInto: async (movedId, targetId) => {
+          const fromTodo = await model.setTodo(movedId, false);
           await model.nestUnder(movedId, targetId);
           await refresh();
+          if (fromTodo) announceTasksChange();
         },
       });
 
@@ -473,14 +479,18 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
       },
       // Dropping here un-files: out of a project, or out of a parent.
       onDropInto: async (movedId, beforeId, afterId) => {
+        const fromTodo = await ctx.model.setTodo(movedId, false);
         await ctx.model.unnest(movedId, null);
         await ctx.model.moveToProject(movedId, null);
         await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
+        if (fromTodo) announceTasksChange();
       },
       onNestInto: async (movedId, targetId) => {
+        const fromTodo = await ctx.model.setTodo(movedId, false);
         await ctx.model.nestUnder(movedId, targetId);
         await ctx.refresh();
+        if (fromTodo) announceTasksChange();
       },
     });
     section.append(list);
@@ -613,16 +623,20 @@ function buildProjectsSection(tasks, projects, projectsById, ctx) {
         await ctx.refresh();
       },
       onDropInto: async (movedId, beforeId, afterId) => {
+        const fromTodo = await ctx.model.setTodo(movedId, false);
         // File it, then position it. moveToProject alone appends to the end,
         // so the row would visibly jump away from where it was dropped.
         await ctx.model.unnest(movedId, project.id);
         await ctx.model.moveToProject(movedId, project.id);
         await ctx.model.reorder(movedId, beforeId, afterId);
         await ctx.refresh();
+        if (fromTodo) announceTasksChange();
       },
       onNestInto: async (movedId, targetId) => {
+        const fromTodo = await ctx.model.setTodo(movedId, false);
         await ctx.model.nestUnder(movedId, targetId);
         await ctx.refresh();
+        if (fromTodo) announceTasksChange();
       },
     });
 

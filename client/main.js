@@ -198,7 +198,7 @@ function tasksCard() {
   };
 }
 
-// Where the Calendar card was (removed 2026-11-25): first on a phone.
+// Between Habits and Tasks on desktop (swapped 2026-11-27); first on a phone.
 function todoCard() {
   return {
     id: "todo",
@@ -225,8 +225,8 @@ function todoCard() {
 // no layout change here.
 const CARDS = [
   habitsCard(),
-  tasksCard(),
   todoCard(),
+  tasksCard(),
 ];
 
 // Eight slots. "mail" replaces the never-built "timer" placeholder --

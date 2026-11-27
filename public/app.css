@@ -248,7 +248,7 @@ body.app-open .grid { overflow: hidden; }
 
   /* To-do first: what he wants done soon is the thing worth seeing without
      scrolling for it. `order` rather than reordering CARDS in client/main.js,
-     because the desktop three-column layout wants the original order and
+     because the desktop three-column layout keeps Habits first and
      renderShell already stamps data-card on every section. */
   .card[data-card="todo"] { order: -1; }
 

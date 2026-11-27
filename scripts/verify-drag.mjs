@@ -361,6 +361,24 @@ try {
   check("the new order survives a reload (Critical 3: order was null)",
     alphaReloaded[0] === "v-a3", `after reload ${alphaReloaded.join()}`);
 
+  // ---- 9. Rows move between the Tasks and To-do cards (2026-11-27) ----
+  // v-u2 is a subtask by now (step 3), so this also covers leaving a parent.
+  await drag(page, '[data-id="v-u2"] .task-title', '[data-card="todo"] .todo-rows li.todo-empty');
+  await page.waitForSelector('[data-card="todo"] [data-id="v-u2"]', { timeout: 3000 }).catch(() => {});
+  const inTodo = await idsIn(page, '[data-card="todo"] .todo-rows > li[data-id]');
+  const stillInTasks = await idsIn(page, '[data-card="tasks"] li[data-id="v-u2"]');
+  check("a task dragged onto the To-do card moves there",
+    inTodo.includes("v-u2") && stillInTasks.length === 0, `to-do ${inTodo.join() || "(none)"}`);
+
+  await drag(page, '[data-card="todo"] [data-id="v-u2"] .todo-title',
+    '[data-project-id="v-proj-beta"] > li[data-id="v-b1"]', "below");
+  await page.waitForSelector('[data-project-id="v-proj-beta"] > li[data-id="v-u2"]', { timeout: 3000 }).catch(() => {});
+  const betaBack = await idsIn(page, '[data-project-id="v-proj-beta"] > li[data-id]');
+  const todoAfter = await idsIn(page, '[data-card="todo"] .todo-rows > li[data-id]');
+  check("a to-do dragged back onto Tasks lands where it was dropped",
+    betaBack[1] === "v-u2" && todoAfter.length === 0,
+    `beta ${betaBack.join()}, to-do ${todoAfter.join() || "(none)"}`);
+
   // =========================================================================
   // TOUCH. Everything above drives a mouse, and a mouse is not the platform
   // this app is used on. Touch drag has now shipped broken twice while the

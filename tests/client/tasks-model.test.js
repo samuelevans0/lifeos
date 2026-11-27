@@ -435,6 +435,23 @@ describe("to-do flag", () => {
     expect(await model.todos()).toEqual([]);
   });
 
+  it("reports whether setTodo changed anything", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ title: "Renew passport" });
+    expect(await model.setTodo(id, false)).toBe(false);
+    expect(await model.setTodo(id, true)).toBe(true);
+    expect(await model.setTodo(id, true)).toBe(false);
+  });
+
+  it("takes a to-do off the To-do list when it is nested under a task", async () => {
+    const { model } = await freshModel();
+    const parent = await model.add({ title: "Move house" });
+    const id = await model.add({ title: "Book van", todo: true });
+    await model.nestUnder(id, parent);
+    expect((await model.load()).find((t) => t.id === id).todo).toBe(false);
+    expect(await model.todos()).toEqual([]);
+  });
+
   it("never flags a subtask", async () => {
     const { model } = await freshModel();
     const parent = await model.add({ title: "Move house" });
