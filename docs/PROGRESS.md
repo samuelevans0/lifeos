@@ -4023,3 +4023,7 @@ disturbing anything.
 
 `box-shadow: inset`, not `border-bottom`: a border changes the cell's box and
 would shift every day number by two pixels on tinted days only.
+
+## 2026-11-27 -- To-do row Back button removed
+
+Removed the per-row "Back" (send to Tasks) button from To-do rows in `client/ui/todo.js`; dragging a task to the Tasks card does the same job. The recurring-task sheet's "Back" (return to the list) is unchanged. 788/788 tests pass; deployed and the live bundle no longer contains `todo-back`.

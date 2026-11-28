@@ -183,17 +183,6 @@ export async function mountTodo(root, { store, tasksModel }) {
       item.append(el("span", "todo-when", `${done}/${subtasks.length}`));
     }
 
-    const back = el("button", "todo-small todo-back", "Back");
-    back.type = "button";
-    back.title = "Send back to Tasks";
-    back.setAttribute("aria-label", `Send ${task.title} back to Tasks`);
-    back.addEventListener("click", async () => {
-      back.disabled = true;
-      await tasksModel.setTodo(task.id, false);
-      await refresh();
-      announceTasksChange();
-    });
-    item.append(back);
     return item;
   }
 
