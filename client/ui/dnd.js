@@ -205,6 +205,7 @@ function teardown() {
 
 function stopDrag(commit) {
   if (!active) return;
+  if (active.refused) commit = false;
   const {
     row, originContainer, originNextSibling, pointerId, started, nestTarget, tx, ty,
   } = active;
@@ -307,8 +308,11 @@ function updateDrag(x, y) {
 
   // Hovering the middle of another row nests into it, if that row's list
   // accepts nesting.
+  // A row marked data-dnd-local only moves within the list it started in
+  // (the To-do card's recurring tasks, which are not task records).
+  const local = row.dataset.dndLocal !== undefined;
   const over = rowAt(x, y, group);
-  if (over && over !== row && !row.contains(over)) {
+  if (over && over !== row && !row.contains(over) && !(local && over.parentElement !== active.originContainer)) {
     const box = over.getBoundingClientRect();
     const ratio = (y - box.top) / box.height;
     const handlers = registry.get(over.parentElement);
@@ -326,6 +330,15 @@ function updateDrag(x, y) {
   const target = containerAt(x, y, group);
   if (!target || target === row) return;
   if (row.contains(target)) return; // never drop a row inside itself
+  // Off its own list it goes back to where it started, and letting go there
+  // cancels the drag rather than leaving it wherever the pointer exited.
+  active.refused = local && target !== active.originContainer;
+  if (active.refused) {
+    if (row.parentElement !== active.originContainer || row.nextSibling !== active.originNextSibling) {
+      active.originContainer.insertBefore(row, active.originNextSibling);
+    }
+    return;
+  }
 
   const handlers = registry.get(target);
   if (!handlers) return;

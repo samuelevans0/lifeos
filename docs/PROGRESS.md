@@ -1,5 +1,10 @@
 # Build log
 
+## Recurring tasks mixed into To-do, notes on rows, 2026-11-27
+
+- Due recurring tasks now share one drag order with to-dos instead of sitting at the bottom (`todoList` sorts both kinds by `todoOrder` together; `place` writes each id to its own model). The card is one list in the "tasks" drag group; recurring rows carry `data-dnd-local`, so dnd.js keeps them on their own list and cancels a drop elsewhere. Existing orders were numbered per kind, so the first mix may interleave until he drags. Notes (task and recurring) show under the title, clamped to 4 lines.
+- Suite 788/788, verify-drag 21/21 (new: notes shown, recurring above a to-do, refused drop on Tasks, order survives reload; step 9 retargeted because rows now stay in the To-do list), verify-mobile 21/21, on a throwaway D1. Desktop To-do card screenshot-checked; not touch-tested on a real phone. Deployed `88657d4c`; rollback is the previous Pages deployment.
+
 ## Omarchy widgets respond instantly, 2026-11-27
 
 - Taps were slow because each one waited for a full helper run (Node start, cache lock, pull, write, push, pull; a read alone is about 0.6 s), taps during a run were dropped, and Habits buttons were disabled while one ran. Both panels now apply the change locally at once (`applyLocal`, same rules as the models), queue helper runs through one process, and show only the last queued reply. A failed change reloads the real state. The helper no longer pulls a second time after a write.

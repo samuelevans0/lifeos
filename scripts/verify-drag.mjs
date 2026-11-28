@@ -83,6 +83,10 @@ async function seed(cookie) {
     row("task", { title: "parent", project: "v-proj-beta", order: 1 }, "v-parent"),
     row("task", { title: "kid-one", parentId: "v-parent", order: 0 }, "v-k1"),
     row("task", { title: "kid-two", parentId: "v-parent", order: 1 }, "v-k2"),
+
+    // The To-do card mixes to-dos and due recurring tasks (2026-11-27).
+    row("task", { title: "todo-one", project: null, order: 9, todo: true, notes: "todo note" }, "v-t1"),
+    row("reminder", { title: "recur-one", due: "2020-01-01", notes: "recur note" }, "v-r1"),
   ];
 
   const cookieHeader = { ...headers, cookie: `${cookie.name}=${cookie.value}` };
@@ -363,21 +367,47 @@ try {
 
   // ---- 9. Rows move between the Tasks and To-do cards (2026-11-27) ----
   // v-u2 is a subtask by now (step 3), so this also covers leaving a parent.
-  await drag(page, '[data-id="v-u2"] .task-title', '[data-card="todo"] .todo-rows li.todo-empty');
+  await drag(page, '[data-id="v-u2"] .task-title', '[data-card="todo"] [data-id="v-t1"]', "below");
   await page.waitForSelector('[data-card="todo"] [data-id="v-u2"]', { timeout: 3000 }).catch(() => {});
   const inTodo = await idsIn(page, '[data-card="todo"] .todo-rows > li[data-id]');
   const stillInTasks = await idsIn(page, '[data-card="tasks"] li[data-id="v-u2"]');
   check("a task dragged onto the To-do card moves there",
     inTodo.includes("v-u2") && stillInTasks.length === 0, `to-do ${inTodo.join() || "(none)"}`);
 
+  // Aimed at the top of the row after v-b1: the row reflows the list as it
+  // passes over it, and this lands in the same slot either way.
   await drag(page, '[data-card="todo"] [data-id="v-u2"] .todo-title',
-    '[data-project-id="v-proj-beta"] > li[data-id="v-b1"]', "below");
+    '[data-project-id="v-proj-beta"] > li[data-id="v-parent"]', "above");
   await page.waitForSelector('[data-project-id="v-proj-beta"] > li[data-id="v-u2"]', { timeout: 3000 }).catch(() => {});
   const betaBack = await idsIn(page, '[data-project-id="v-proj-beta"] > li[data-id]');
   const todoAfter = await idsIn(page, '[data-card="todo"] .todo-rows > li[data-id]');
   check("a to-do dragged back onto Tasks lands where it was dropped",
-    betaBack[1] === "v-u2" && todoAfter.length === 0,
+    betaBack[1] === "v-u2" && !todoAfter.includes("v-u2"),
     `beta ${betaBack.join()}, to-do ${todoAfter.join() || "(none)"}`);
+
+  // ---- 10. Recurring tasks mix with to-dos but never leave the card ----
+  const todoSel = '[data-card="todo"] .todo-rows > li[data-id]';
+  const notes = await page.$$eval('[data-card="todo"] .todo-notes', (els) => els.map((e) => e.textContent));
+  check("to-do and recurring notes show on the row",
+    notes.includes("todo note") && notes.includes("recur note"), notes.join(" | "));
+  const before = await idsIn(page, todoSel);
+  await drag(page, '[data-card="todo"] [data-id="v-r1"] .todo-title',
+    '[data-card="todo"] [data-id="v-t1"]', "above");
+  await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.id === "v-r1",
+    { timeout: 3000 }, todoSel).catch(() => {});
+  const mixed = await idsIn(page, todoSel);
+  check("a recurring task drags above a to-do", mixed[0] === "v-r1" && mixed[1] === "v-t1",
+    `before ${before.join()}, after ${mixed.join()}`);
+  await drag(page, '[data-card="todo"] [data-id="v-r1"] .todo-title',
+    '[data-project-id="v-proj-beta"] > li[data-id="v-b1"]', "below");
+  await new Promise((r) => setTimeout(r, 800));
+  const leaked = await idsIn(page, '[data-card="tasks"] li[data-id="v-r1"]');
+  check("a recurring task cannot be dropped on the Tasks card",
+    leaked.length === 0 && (await idsIn(page, todoSel)).includes("v-r1"), (await idsIn(page, todoSel)).join());
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForSelector('[data-card="todo"] [data-id="v-r1"]');
+  const mixedReloaded = await idsIn(page, todoSel);
+  check("the mixed order survives a reload", mixedReloaded[0] === "v-r1", mixedReloaded.join());
 
   // =========================================================================
   // TOUCH. Everything above drives a mouse, and a mouse is not the platform

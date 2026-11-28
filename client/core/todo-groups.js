@@ -7,17 +7,17 @@ import { orderBetween, OrderPrecisionError } from "./order.js";
 export const WEEK_DAYS = 7;
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 
-// The To-do card's list: his to-dos, then the recurring tasks (reminder
-// records) that are due today or overdue, always at the bottom (his call,
-// 2026-11-26). Each kind keeps the order he dragged it into; anything never
-// dragged has no `todoOrder` and sits after the ordered ones, recurring tasks
-// by due date. Ones not yet due live only in "Edit recurring tasks".
+// The To-do card's one list: his to-dos and the recurring tasks (reminder
+// records) due today or overdue, mixed in the order he dragged them into (his
+// call, 2026-11-27). Anything never dragged has no `todoOrder` and sits after
+// the ordered ones: to-dos first, then recurring tasks by due date. Ones not
+// yet due live only in "Edit recurring tasks".
 export function todoList(todos, reminders, today) {
   const { overdue, today: dueToday } = sectionReminders(reminders, today);
-  return [
-    ...byTodoOrder(todos.map((record) => ({ kind: "task", id: record.id, record }))),
-    ...byTodoOrder([...overdue, ...dueToday].map((record) => ({ kind: "reminder", id: record.id, record }))),
-  ];
+  return byTodoOrder([
+    ...todos.map((record) => ({ kind: "task", id: record.id, record })),
+    ...[...overdue, ...dueToday].map((record) => ({ kind: "reminder", id: record.id, record })),
+  ]);
 }
 
 // Every active recurring task by date, for the "Edit recurring tasks" sheet.

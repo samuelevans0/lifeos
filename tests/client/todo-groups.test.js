@@ -21,13 +21,13 @@ describe("todoList", () => {
     expect(list.map((x) => x.kind)).toEqual(["task", "task", "reminder", "reminder"]);
   });
 
-  it("keeps recurring tasks below to-dos whatever their todoOrder", () => {
+  it("mixes to-dos and recurring tasks by todoOrder, unordered ones after", () => {
     const list = todoList(
       [t("a", { todoOrder: 2 }), t("b")],
       [r("rem", TODAY, { todoOrder: 1 }), r("rem2", TODAY), r("rem0", TODAY, { todoOrder: 0 })],
       TODAY,
     );
-    expect(ids(list)).toEqual(["a", "b", "rem0", "rem", "rem2"]);
+    expect(ids(list)).toEqual(["rem0", "rem", "a", "b", "rem2"]);
   });
 
   it("drops ticked and undated recurring tasks", () => {
