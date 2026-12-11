@@ -200,7 +200,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   toolbar.className = "ml-list-toolbar";
   const selectAll = document.createElement("input");
   selectAll.type = "checkbox";
-  selectAll.className = "ml-thread-check";
+  selectAll.className = "ml-thread-check check";
   selectAll.title = "Select all";
   const bulkActions = document.createElement("div");
   bulkActions.className = "ml-list-bulk-actions";
@@ -543,7 +543,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
 
     const check = document.createElement("input");
     check.type = "checkbox";
-    check.className = "ml-thread-check";
+    check.className = "ml-thread-check check";
     check.dataset.id = thread.id;
     check.checked = selected.has(thread.id);
     check.addEventListener("click", (event) => event.stopPropagation());

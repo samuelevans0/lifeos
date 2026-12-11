@@ -15,7 +15,7 @@ function rowForThread(thread, onOpen) {
   row.className = thread.unreadCount ? "ml-connected-row ml-connected-row-unread" : "ml-connected-row";
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
-  checkbox.className = "ml-thread-check ml-connected-check";
+  checkbox.className = "ml-thread-check ml-connected-check check";
   checkbox.setAttribute("aria-label", `Select ${thread.subject || "conversation"}`);
   const avatar = document.createElement("button");
   avatar.type = "button";
@@ -76,7 +76,7 @@ function inboxShell(el, titleText, fetchImpl) {
   toolbar.className = "ml-list-toolbar ml-connected-toolbar";
   const selectAll = document.createElement("input");
   selectAll.type = "checkbox";
-  selectAll.className = "ml-thread-check";
+  selectAll.className = "ml-thread-check check";
   selectAll.setAttribute("aria-label", "Select all conversations shown");
   const actions = document.createElement("div");
   actions.className = "ml-list-bulk-actions";

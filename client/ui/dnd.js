@@ -67,6 +67,9 @@ const registry = new WeakMap();
 
 let active = null;
 
+// Reduced motion: rows jump to their new place instead of gliding there.
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export function neighboursInList(ids, movedId) {
   const index = ids.indexOf(movedId);
   if (index === -1) return { beforeId: null, afterId: null };
@@ -137,7 +140,7 @@ function animateShift(mutate) {
 
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
-    if (typeof node.animate !== "function") continue;
+    if (typeof node.animate !== "function" || reducedMotion()) continue;
     const after = node.getBoundingClientRect();
     const dx = before[i].left - after.left;
     const dy = before[i].top - after.top;
@@ -229,7 +232,7 @@ function stopDrag(commit) {
   // transform outright is the one snap the drag would still have, and it
   // lands at the moment the gesture ends where it is most visible.
   row.style.transform = "";
-  if ((tx || ty) && typeof row.animate === "function") {
+  if ((tx || ty) && typeof row.animate === "function" && !reducedMotion()) {
     row.animate(
       [{ transform: `translate3d(${tx}px, ${ty}px, 0)` }, { transform: "none" }],
       { duration: SETTLE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
