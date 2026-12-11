@@ -225,4 +225,12 @@ describe("send limits", () => {
     await env.DB.prepare("UPDATE mail_messages SET created_at = ? WHERE thread_id = 't-cap'").bind(old - 86400).run();
     expect((await send()).status).toBe(200);
   });
+
+  it("a failed send does not start the cooldown", async () => {
+    sendEmail.mockRejectedValueOnce(new Error("provider down"));
+    expect((await send()).status).not.toBe(200);
+    sendEmail.mockResolvedValue({ id: "rs_f" });
+    expect((await send()).status).toBe(200);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
 });

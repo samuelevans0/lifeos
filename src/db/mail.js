@@ -117,9 +117,10 @@ export async function insertInboundMessage(db, row) {
 // status IS NULL`, and turns status into 'sent'/'failed' like any other
 // dispatch -- see [[Mail: scheduled send]].
 // Outbound messages created since `sinceSec`: how many, and the newest.
+// A failed send does not use up the cooldown or the daily cap.
 export async function outboundSince(db, sinceSec) {
   const row = await db
-    .prepare("SELECT COUNT(*) AS count, MAX(created_at) AS last FROM mail_messages WHERE direction = 'out' AND created_at > ?")
+    .prepare("SELECT COUNT(*) AS count, MAX(created_at) AS last FROM mail_messages WHERE direction = 'out' AND created_at > ? AND (status IS NULL OR status != 'failed')")
     .bind(sinceSec)
     .first();
   return { count: row?.count || 0, last: row?.last ?? null };
