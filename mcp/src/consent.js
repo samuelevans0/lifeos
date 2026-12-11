@@ -1,0 +1,43 @@
+// Consent page and the rules for who may connect.
+// Only the AI apps Samuel uses may receive an authorization code; loopback
+// covers local tools on his own machine (Claude Code, the verify script).
+export const ALLOWED_REDIRECT_HOSTS = ["claude.ai", "chatgpt.com"];
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+
+export function redirectAllowed(uri) {
+  let url;
+  try { url = new URL(uri); } catch { return false; }
+  if (url.protocol === "https:") return ALLOWED_REDIRECT_HOSTS.includes(url.hostname);
+  return url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname);
+}
+
+export function redirectHost(uri) {
+  try { return new URL(uri).host; } catch { return ""; }
+}
+
+// Dynamic registration: refuse any client whose redirect leaves the allow-list.
+export function checkRegistration({ clientMetadata }) {
+  const uris = Array.isArray(clientMetadata?.redirect_uris) ? clientMetadata.redirect_uris : [];
+  if (!uris.length || !uris.every(redirectAllowed)) {
+    return { code: "invalid_redirect_uri", description: "This connector only accepts Claude and ChatGPT.", status: 403 };
+  }
+}
+
+export const CONSENT_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+};
+
+export function escapeHtml(value) {
+  return String(value).replace(/[&<>'"]/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;",
+  })[char]);
+}
+
+export function authorizePage(action, csrf, { clientName, redirectHost: host }, message = "") {
+  const who = clientName ? `${escapeHtml(clientName)} (${escapeHtml(host)})` : escapeHtml(host);
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect SamuelOS</title><style>body{margin:0;background:#10151b;color:#eef3f8;font:16px system-ui,sans-serif}.box{max-width:28rem;margin:12vh auto;padding:2rem;border:1px solid #33414f;border-radius:1rem;background:#171f28}h1{margin-top:0;font-size:1.4rem}.who{padding:.7rem;border:1px solid #536475;border-radius:.5rem;overflow-wrap:anywhere}label,input,button{display:block;width:100%;box-sizing:border-box}input{margin:.55rem 0 1rem;padding:.7rem;border:1px solid #536475;border-radius:.5rem;background:#0e141b;color:inherit}button{padding:.7rem;border:0;border-radius:.5rem;background:#d8ecff;color:#0e141b;font-weight:700}.error{color:#ffb4ab;min-height:1.2em}</style><main class="box"><h1>Connect SamuelOS</h1><p class="who">${who}</p><p>Grant read and edit access to Mail, Tasks, Reminders, Habits, Gym, Bodyweight, Wishlist, and Temp Mail. Notes stay private. This connector cannot check off habits, tasks, reminders, or Wishlist items. Sending email still requires the SamuelOS Settings switch and your explicit confirmation. Deletion also requires a separate preview and confirmation.</p><form method="post" action="${escapeHtml(action)}"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><label for="access-code">Connector access code</label><input id="access-code" name="accessCode" type="password" autocomplete="one-time-code" required autofocus><p class="error">${escapeHtml(message)}</p><button type="submit">Allow SamuelOS access</button></form></main></html>`;
+}

@@ -2,6 +2,7 @@ import { AuthorizationError, OAuthProvider } from "@cloudflare/workers-oauth-pro
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { CONSENT_HEADERS, authorizePage, checkRegistration, redirectAllowed, redirectHost } from "./consent.js";
 import { EXTRA_SCOPES, EXTRA_TOOL_NAMES, registerSamuelOsTools } from "./tools.js";
 import { listMailThreads, readMailThread, searchMailThreads } from "./mail.js";
 import {
@@ -282,12 +283,6 @@ function csrfCookie(value, maxAge = ACCESS_CODE_WINDOW_SEC) {
   return `${ACCESS_CODE_COOKIE}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
 }
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>'"]/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;",
-  })[char]);
-}
-
 async function equalAccessCode(input, expected) {
   const encode = new TextEncoder();
   const [left, right] = await Promise.all([
@@ -323,10 +318,6 @@ async function recordFailedAttempt(request, env) {
   await env.OAUTH_KV.put(key, JSON.stringify({ count: count + 1 }), { expirationTtl: ACCESS_CODE_WINDOW_SEC });
 }
 
-function authorizePage(action, csrf, message = "") {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect SamuelOS</title><style>body{margin:0;background:#10151b;color:#eef3f8;font:16px system-ui,sans-serif}.box{max-width:28rem;margin:12vh auto;padding:2rem;border:1px solid #33414f;border-radius:1rem;background:#171f28}h1{margin-top:0;font-size:1.4rem}label,input,button{display:block;width:100%;box-sizing:border-box}input{margin:.55rem 0 1rem;padding:.7rem;border:1px solid #536475;border-radius:.5rem;background:#0e141b;color:inherit}button{padding:.7rem;border:0;border-radius:.5rem;background:#d8ecff;color:#0e141b;font-weight:700}.error{color:#ffb4ab;min-height:1.2em}</style><main class="box"><h1>Connect SamuelOS</h1><p>Grant read and edit access to Mail, Tasks, Reminders, Habits, Gym, Bodyweight, Wishlist, and Temp Mail. Notes stay private. This connector cannot check off habits, tasks, reminders, or Wishlist items. Sending email still requires the SamuelOS Settings switch and your explicit confirmation. Deletion also requires a separate preview and confirmation.</p><form method="post" action="${escapeHtml(action)}"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><label for="access-code">Connector access code</label><input id="access-code" name="accessCode" type="password" autocomplete="one-time-code" required autofocus><p class="error">${escapeHtml(message)}</p><button type="submit">Allow SamuelOS access</button></form></main></html>`;
-}
-
 function oauthErrorResponse(error) {
   if (!(error instanceof AuthorizationError)) throw error;
   if (!error.redirectUri) return new Response(error.description, { status: 400 });
@@ -360,24 +351,22 @@ const defaultHandler = {
       return oauthErrorResponse(error);
     }
 
-    if (request.method === "GET") {
-      const csrf = crypto.randomUUID();
-      return new Response(authorizePage(`${url.pathname}${url.search}`, csrf), {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
-          "set-cookie": csrfCookie(csrf),
-        },
-      });
+    // Covers clients that arrive by metadata document as well as registered ones.
+    if (!redirectAllowed(oauthRequest.redirectUri)) {
+      return new Response("This connector only accepts Claude and ChatGPT.", { status: 403, headers: { "x-frame-options": "DENY" } });
     }
+    const client = await env.OAUTH_PROVIDER.lookupClient(oauthRequest.clientId).catch(() => null);
+    const shown = { clientName: client?.clientName || "", redirectHost: redirectHost(oauthRequest.redirectUri) };
+    const page = (csrf, message, status = 200) => new Response(authorizePage(`${url.pathname}${url.search}`, csrf, shown, message), {
+      status,
+      headers: { ...CONSENT_HEADERS, "set-cookie": csrfCookie(csrf) },
+    });
+
+    if (request.method === "GET") return page(crypto.randomUUID());
 
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { allow: "GET, POST" } });
     if (await tooManyAttempts(request, env)) {
-      const freshCsrf = crypto.randomUUID();
-      return new Response(authorizePage(`${url.pathname}${url.search}`, freshCsrf, "Too many attempts. Wait ten minutes and try again."), {
-        status: 429,
-        headers: { "content-type": "text/html; charset=utf-8", "set-cookie": csrfCookie(freshCsrf) },
-      });
+      return page(crypto.randomUUID(), "Too many attempts. Wait ten minutes and try again.", 429);
     }
 
     const form = await request.formData();
@@ -390,12 +379,8 @@ const defaultHandler = {
     const codeAccepted = !!expected && await equalAccessCode(accessCode, expected);
     if (!csrfAccepted || !codeAccepted) {
       await recordFailedAttempt(request, env);
-      const freshCsrf = crypto.randomUUID();
       const message = csrfAccepted ? "The access code was not accepted." : "The authorization session expired. Try connecting again.";
-      return new Response(authorizePage(`${url.pathname}${url.search}`, freshCsrf, message), {
-        status: 401,
-        headers: { "content-type": "text/html; charset=utf-8", "set-cookie": csrfCookie(freshCsrf) },
-      });
+      return page(crypto.randomUUID(), message, 401);
     }
 
     await env.OAUTH_KV.delete(attemptKey(request));
@@ -431,6 +416,7 @@ export default new OAuthProvider({
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
+  clientRegistrationCallback: checkRegistration,
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES],
   resourceMetadata: { scopes_supported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES], resource_name: "SamuelOS" },
