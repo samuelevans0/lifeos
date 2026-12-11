@@ -1,5 +1,13 @@
 # Build log
 
+## Quality audit, 2026-12-11 (not yet on production)
+
+- Fallback model's handover reviewed: its `style-src 'unsafe-inline'` was based on a false CSSOM claim (Chromium 143 applies `el.style` writes under `style-src 'self'`); reverted and pinned in `tests/client/csp-policy.test.js`. Its `labelSpan` and test-script stamp kept.
+- Fixed in code: frame protection and HSTS as headers (meta `frame-ancestors` is ignored), CSP allows the zone's analytics beacon, `/api/health` reports `lastTickAt`, `idx_records_type` (tick reads 1.86M rows a day to about 70k), boot opens the cached shell offline after 2 s, login limited to 10 wrong passwords per IP per 15 minutes.
+- Migrations `2026-12-11-records-type-index.sql` and `2026-12-11-login-failures.sql` applied to `samuelos-db` and `samuelos-preview`. Preview environment now bound to `samuelos-preview` only (it had no bindings).
+- `ship.json`, `launch-checks.mjs`, `docs/QUALITY.md` added. Preview `68d576df` passes every check, including sign-in, add a task and read it on a second device, except launch-check's own "blank on reload" (its reload probe does not wait for the network; fix belongs in assistant-stack). Production not shipped until that is resolved.
+- Suite 807/807.
+
 ## Recurring tasks mixed into To-do, notes on rows, 2026-11-27
 
 - Due recurring tasks now share one drag order with to-dos instead of sitting at the bottom (`todoList` sorts both kinds by `todoOrder` together; `place` writes each id to its own model). The card is one list in the "tasks" drag group; recurring rows carry `data-dnd-local`, so dnd.js keeps them on their own list and cancels a drop elsewhere. Existing orders were numbered per kind, so the first mix may interleave until he drags. Notes (task and recurring) show under the title, clamped to 4 lines.
