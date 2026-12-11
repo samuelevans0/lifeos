@@ -2,7 +2,7 @@ import { it, expect, beforeEach } from "vitest";
 import { SELF, env } from "cloudflare:test";
 import { signIngestForTest } from "../../src/lib/tempmail-hmac.js";
 import { deleteAddress, sweepTempmail, createAddress } from "../../src/db/tempmail.js";
-import { LIMITS } from "../../src/tempmail/ingest.js";
+import { LIMITS, handleIngest } from "../../src/tempmail/ingest.js";
 
 const BASE = "https://os.test";
 
@@ -143,3 +143,15 @@ for (const mode of ["manual", "scheduled", "before sweep"]) {
     expect((await (await ingest(SAMPLE)).json()).action).toBe("accept");
   });
 }
+
+it("refuses everything when INGEST_SECRET is unset, even a body signed with the key \"undefined\"", async () => {
+  const raw = new TextEncoder().encode(SAMPLE);
+  const t = Math.floor(Date.now() / 1000).toString();
+  const sig = await signIngestForTest("undefined", t, raw);
+  const res = await handleIngest(new Request(BASE + "/ingest", {
+    method: "POST",
+    headers: { "x-mail-timestamp": t, "x-mail-signature": sig, "x-mail-from": "a@example.test", "x-mail-to": "netflix@374585.xyz" },
+    body: raw,
+  }), { ...env, INGEST_SECRET: undefined });
+  expect(res.status).toBe(401);
+});

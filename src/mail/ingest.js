@@ -29,6 +29,7 @@ export async function handleMailIngest(request, env, ctx) {
   const ts = request.headers.get("x-mail-timestamp") || "";
   const sig = request.headers.get("x-mail-signature") || "";
 
+  if (!env.MAIL_INGEST_SECRET) return json({ error: "unauthorized" }, 401);
   const raw = new Uint8Array(await request.arrayBuffer());
   if (raw.byteLength > LIMITS.ingestMaxBytes) return json({ error: "too large" }, 413);
 

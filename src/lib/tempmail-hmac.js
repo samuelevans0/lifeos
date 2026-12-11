@@ -32,6 +32,8 @@ function timingSafeEqualStr(a, b) {
 const MAX_SKEW_SEC = 300;
 
 export async function verifyIngestSignature(secret, ts, rawBytes, signature, nowSec = Math.floor(Date.now() / 1000)) {
+  // An unset secret would otherwise become the HMAC key "undefined".
+  if (typeof secret !== "string" || !secret) return false;
   const tsNum = parseInt(ts, 10);
   if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > MAX_SKEW_SEC) return false;
   const expected = await hmacHex(secret, `${ts}.${await sha256Hex(rawBytes)}`);

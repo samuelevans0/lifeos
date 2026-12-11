@@ -116,3 +116,15 @@ it("stores attachments in R2 and rows in mail_attachments", async () => {
   const stored = await env.MAIL_STORE.get(att.r2_key);
   expect(stored).not.toBeNull();
 });
+
+it("refuses everything when MAIL_INGEST_SECRET is unset, even a body signed with the key \"undefined\"", async () => {
+  const raw = new TextEncoder().encode(SAMPLE);
+  const t = Math.floor(Date.now() / 1000).toString();
+  const sig = await signIngestForTest("undefined", t, raw);
+  const res = await handleMailIngest(new Request(BASE + "/ingest/mail", {
+    method: "POST",
+    headers: { "x-mail-timestamp": t, "x-mail-signature": sig, "x-mail-from": "a@example.test", "x-mail-to": "samuel@samuelevans.me" },
+    body: raw,
+  }), { ...env, MAIL_INGEST_SECRET: undefined });
+  expect(res.status).toBe(401);
+});
