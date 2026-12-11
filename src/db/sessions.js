@@ -28,6 +28,10 @@ export async function revokeAll(db) {
   await db.prepare("DELETE FROM sessions").run();
 }
 
+export async function revokeOthers(db, keepToken) {
+  await db.prepare("DELETE FROM sessions WHERE token != ?").bind(keepToken || "").run();
+}
+
 export async function listSessions(db) {
   const { results } = await db
     .prepare("SELECT device_id, label, created_at, expires_at FROM sessions ORDER BY created_at DESC")

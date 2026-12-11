@@ -1,6 +1,7 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import worker from "../../src/index.js";
+import { limitKey } from "../../src/api/auth.js";
 
 const ORIGIN = "https://os.test";
 const TOKEN = "a".repeat(64);
@@ -152,10 +153,41 @@ describe("login guessing limit", () => {
     for (let i = 0; i < 9; i++) expect((await from("198.51.100.7", TOKEN2)).status).toBe(401);
   });
 
+  it("lets no more than 10 of 25 parallel wrong passwords through to the check", async () => {
+    const results = await Promise.all(Array.from({ length: 25 }, () => from("198.51.100.7", TOKEN2)));
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 401).length).toBeLessThanOrEqual(10);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(15);
+    expect((await from("198.51.100.7", TOKEN)).status).toBe(429);
+  });
+
+  it("counts a whole IPv6 /64 as one client", async () => {
+    for (let i = 0; i < 10; i++) await from(`2001:db8:1:2::${i + 1}`, TOKEN2);
+    expect((await from("2001:db8:1:2:ffff:ffff:ffff:ffff", TOKEN)).status).toBe(429);
+    expect((await from("2001:db8:1:3::1", TOKEN)).status).toBe(200);
+  });
+
+  it("stops everyone after 100 attempts in the window, from any mix of addresses", async () => {
+    for (let n = 0; n < 10; n++) {
+      await Promise.all(Array.from({ length: 10 }, () => from(`198.51.100.${n + 10}`, TOKEN2)));
+    }
+    expect((await from("203.0.113.9", TOKEN)).status).toBe(429);
+  });
+
   it("lets the IP try again once the window has passed", async () => {
     await env.DB.prepare("INSERT INTO login_failures (ip, count, window_start) VALUES (?, 10, ?)")
       .bind("198.51.100.7", Date.now() - 16 * 60 * 1000).run();
     expect((await from("198.51.100.7", TOKEN)).status).toBe(200);
+  });
+});
+
+describe("limitKey", () => {
+  it("keeps IPv4 addresses and cuts IPv6 to its /64", () => {
+    expect(limitKey("198.51.100.7")).toBe("198.51.100.7");
+    expect(limitKey("2001:DB8:0:0:1::1")).toBe("2001:db8:0:0::/64");
+    expect(limitKey("2001:db8:aa:bb:cc:dd:ee:ff")).toBe("2001:db8:aa:bb::/64");
+    expect(limitKey("::1")).toBe("0:0:0:0::/64");
+    expect(limitKey(null)).toBe("unknown");
   });
 });
 
@@ -234,6 +266,30 @@ describe("password change", () => {
       body: JSON.stringify({ currentAuthToken: TOKEN2, newAuthToken: TOKEN2 }),
     });
     expect(res.status).toBe(403);
+    expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) })).status).toBe(200);
+  });
+
+  it("signs out every other session and keeps this one", async () => {
+    const other = cookieFrom(await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) }));
+    expect((await call("/api/sessions", { headers: { cookie: other } })).status).toBe(200);
+    const res = await call("/api/password", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ currentAuthToken: TOKEN, newAuthToken: TOKEN2 }),
+    });
+    expect(res.status).toBe(200);
+    expect((await call("/api/sessions", { headers: { cookie: other } })).status).toBe(401);
+    expect((await call("/api/sessions", { headers: { cookie } })).status).toBe(200);
+  });
+
+  it("takes no more than 10 wrong current passwords per client", async () => {
+    const attempt = (currentAuthToken) => call("/api/password", {
+      method: "POST",
+      headers: { cookie, "CF-Connecting-IP": "198.51.100.8" },
+      body: JSON.stringify({ currentAuthToken, newAuthToken: TOKEN2 }),
+    });
+    for (let i = 0; i < 10; i++) expect((await attempt(TOKEN2)).status).toBe(403);
+    expect((await attempt(TOKEN)).status).toBe(429);
     expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) })).status).toBe(200);
   });
 
