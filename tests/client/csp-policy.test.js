@@ -6,15 +6,13 @@
 // tighten by accident and nothing else in the suite notices. This test is the
 // thing that notices.
 //
-// Why style-src carries 'unsafe-inline' at all: twelve places in client/ set a
-// value that only exists at run time -- dnd.js's drag transform, shell.js's
-// card count, the mail and tempmail swipe offsets, the gym column count, the
-// usage bars. `style-src 'self'` makes Chrome refuse every one of them, which
-// reads as "the drag does not follow the pointer" and "the home grid is stuck
-// at two columns" rather than as a CSP error. Inline CSS cannot execute, and
-// nothing in client/ ever puts a variable string into HTML, so the allowance
-// buys nothing for an attacker. The coding rules below are what make that
-// second half true; drop one and the policy stops being free.
+// Why style-src has no 'unsafe-inline': client/ sets run-time values (dnd.js's
+// drag transform, shell.js's card count, swipe offsets, gym columns, usage
+// bars) through CSSOM -- el.style.x and style.setProperty -- which CSP does not
+// govern. Verified in headless Chromium 143 on 2026-12-11: those writes apply
+// under `style-src 'self'`, while setAttribute("style") and style="..." markup
+// are blocked. So client code must use CSSOM or classes, never style attributes,
+// and the rules below keep it that way.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -46,8 +44,8 @@ describe("the app shell CSP", () => {
     expect(policy["script-src"]).toEqual(["'self'"]);
   });
 
-  it("allows inline styles, because client/ sets computed values through CSSOM", () => {
-    expect(policy["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
+  it("allows no inline style; CSSOM writes do not need it", () => {
+    expect(policy["style-src"]).toEqual(["'self'"]);
   });
 
   it("defaults to this origin only, and names the dangerous sinks", () => {
@@ -67,7 +65,7 @@ describe("the app shell CSP", () => {
   });
 });
 
-describe("the coding rules that keep inline styles safe", () => {
+describe("the coding rules that keep the policy working", () => {
   const files = clientFiles();
 
   it("finds the client files it means to check", () => {
@@ -76,8 +74,8 @@ describe("the coding rules that keep inline styles safe", () => {
 
   // iconSvg() takes a key from a fixed internal table, so its markup is
   // constant and cannot carry anything an attacker supplied. Anything else
-  // going through innerHTML would make `style-src 'unsafe-inline'` (and the
-  // whole policy) a real hole, so the rule is exact rather than advisory.
+  // going through innerHTML is an injection path (and a style="..." in it
+  // would be blocked by the policy), so the rule is exact rather than advisory.
   it("only ever assigns iconSvg() markup through innerHTML", () => {
     const offenders = [];
     for (const file of files) {
@@ -102,10 +100,17 @@ describe("the coding rules that keep inline styles safe", () => {
   it("passes iconSvg only literal icon names", () => {
     const text = readFileSync(join(ROOT, "client/ui/mail-threads.js"), "utf8");
     // `append(item(...))` matches the call sites, not the declaration.
-    const calls = [...text.matchAll(/append\(item\(\s*("[^"]*"|[A-Za-z_$][\w$]*)\s*,\s*("[^"]*"|[A-Za-z_$][\w$]*)?/g)];
+    const calls = [...text.matchAll(/append\(item\(\s*("[^"]*"|[A-Za-z_$][\w$.]*)\s*,\s*("[^"]*"|[A-Za-z_$][\w$.]*)?/g)];
     expect(calls.length).toBeGreaterThan(5);
     for (const [, , icon] of calls) {
       expect(icon, `item() called with a non-literal icon: ${icon}`).toMatch(/^"[a-z]+"$/);
+    }
+  });
+
+  it("sets no style attribute, which style-src 'self' blocks", () => {
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      expect(text, `${file} sets a style attribute`).not.toMatch(/setAttribute\(\s*["'`]style["'`]/);
     }
   });
 
