@@ -179,7 +179,7 @@ const rows = await page.$$eval(holdingRows, (ns) => ns.map((n) => n.textContent)
 check("five holdings listed", rows.length === 5, rows.join(" | "));
 check("unnamed stock takes the company name", rows[0].startsWith("Apple"), rows[0]);
 const priced = await page.$$eval(".finance-row-value", (ns) => ns.map((n) => n.textContent));
-check("every holding has a value", priced.every((t) => t !== "—"), priced.join(", "));
+check("every holding has a value", priced.every((t) => t !== "No price"), priced.join(", "));
 const net = await figure(page, 1);
 const liquid = await figure(page, 2);
 const assets = await figure(page, 3);

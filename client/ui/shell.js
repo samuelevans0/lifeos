@@ -135,10 +135,10 @@ export function renderShell({
       // silently swallows clicks, which is exactly the behaviour being
       // fixed here.
       button.classList.add("tile-pending");
-      button.title = `${tile.label} — Phase ${tile.phase}`;
+      button.title = `${tile.label}: not built yet, Phase ${tile.phase}`;
       button.setAttribute("aria-label", `${tile.label}, not built yet, Phase ${tile.phase}`);
       button.addEventListener("click", () => {
-        caption.textContent = `${tile.label} — Phase ${tile.phase}`;
+        caption.textContent = `${tile.label}: not built yet, Phase ${tile.phase}`;
         caption.hidden = false;
       });
     }

@@ -63,7 +63,7 @@ export function buildReminderPicker({
       fixed.textContent = option.label;
       // Not a <button aria-pressed>: it is not a control, and offering one
       // that refuses to toggle is the same lie in a different shape.
-      fixed.title = "Always on — the due moment is the thing being announced.";
+      fixed.title = "Always on: the due moment is what this reminder announces.";
       chips.append(fixed);
     }
 

@@ -461,7 +461,7 @@ function freezeLabel(habit, today) {
     ? "today"
     : `${Number(until.slice(8, 10))} ${MONTHS_SHORT[Number(until.slice(5, 7)) - 1]}`;
   const head = until === today ? "Frozen for today" : `Frozen until ${when}`;
-  return habit.freezeReason ? `${head} — ${habit.freezeReason}` : head;
+  return habit.freezeReason ? `${head}: ${habit.freezeReason}` : head;
 }
 export async function mountHabits(el, model) {
   el.textContent = "";

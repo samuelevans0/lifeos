@@ -9,6 +9,7 @@ import { mountThreadView } from "./mail-thread.js";
 import { mountCompose } from "./mail-compose.js";
 import { mountSearch } from "./mail-search.js";
 import { mountAllInboxes, mountConnectedInbox, mountConnectedThread, mountNativeInbox } from "./mail-connected.js";
+import { lineIcon } from "./line-icon.js";
 
 export function mountMail(el, { fetchImpl = fetch } = {}) {
   el.textContent = "";
@@ -81,7 +82,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (!mobileQuery.matches) return;
     closeMobileSidebar();
     title.textContent = screen === "compose" ? "New message" : listTitle;
-    mobileNav.textContent = screen === "list" ? "☰" : "←";
+    mobileNav.replaceChildren(lineIcon(screen === "list" ? "menu" : "back"));
     mobileNav.setAttribute("aria-label", screen === "list" ? "Open folders" : "Back to Mail");
   }
 

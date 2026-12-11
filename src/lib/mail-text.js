@@ -2,7 +2,8 @@
 // they are sent as plain text. Decode only references, never interpret markup.
 const NAMED = {
   amp: "&", apos: "'", quot: '"', lt: "<", gt: ">", nbsp: " ",
-  ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…",
+  // Decodes what a sender wrote, not app copy. source-scan: ok
+  ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…", // source-scan: ok
 };
 
 export function decodeMailText(value) {

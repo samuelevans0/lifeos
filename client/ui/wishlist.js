@@ -231,7 +231,7 @@ export function mountWishlist(root, { store }) {
       calculatorDetail.textContent = labels.join(" · ");
       calculator.classList.remove("wishlist-calculator-error");
     } catch (error) {
-      calculatorTotal.textContent = "—";
+      calculatorTotal.textContent = "No total";
       calculatorDetail.textContent = error.message;
       calculator.classList.add("wishlist-calculator-error");
     }

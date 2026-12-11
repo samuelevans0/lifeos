@@ -750,7 +750,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     if (v.source === "missing") tags.append(el("span", "finance-tag finance-tag-bad", "No price found"));
     if (tags.childElementCount) info.append(tags);
     const figure = el("span", "finance-row-figure");
-    figure.append(el("span", "finance-row-value", v.value === null ? "—" : money(v.value)));
+    figure.append(el("span", "finance-row-value", v.value === null ? "No price" : money(v.value)));
     const g = gainOf(h, prices);
     if (g) {
       const line = el("span", `finance-row-gain ${g.gain > 0 ? "finance-up" : g.gain < 0 ? "finance-down" : ""}`.trim(), gainText(g.gain, g.pct));

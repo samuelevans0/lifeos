@@ -9,6 +9,7 @@ import {
   isComplete,
 } from "../core/gym-model.js";
 import { todayCivil } from "../core/civil.js";
+import { lineIcon } from "./line-icon.js";
 
 function gymDay() {
   return todayCivil(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone, "00:00");
@@ -88,7 +89,8 @@ export function mountGym(root, { store }) {
   function markComplete(header, complete) {
     const existing = header.querySelector(".gym-complete");
     if (complete && !existing) {
-      const mark = el("span", "gym-complete", "✓");
+      const mark = el("span", "gym-complete");
+      mark.append(lineIcon("check", 20));
       mark.setAttribute("aria-label", "All sets complete");
       header.append(mark);
     }
