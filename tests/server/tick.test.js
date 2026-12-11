@@ -983,6 +983,25 @@ describe("reminders", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
   });
+
+  // /api/health reads these so the monitor alerts on delivery, not arrival.
+  it("records the reminder delivery result and when the pass finished", async () => {
+    vi.setSystemTime(new Date("2026-08-12T18:00:00Z")); // 14:00 EDT
+    await setDebriefState({ debrief_enabled: 0 });
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+
+    await tick();
+    let row = await env.DB.prepare("SELECT reminder_run_at, reminder_result FROM debrief_state WHERE id = 1").first();
+    expect(row).toEqual({ reminder_run_at: Date.parse("2026-08-12T18:00:00Z"), reminder_result: "failed:0/1" });
+
+    // A later pass with nothing due keeps the failure visible and moves the time.
+    vi.setSystemTime(new Date("2026-08-12T18:01:00Z"));
+    await tick();
+    row = await env.DB.prepare("SELECT reminder_run_at, reminder_result FROM debrief_state WHERE id = 1").first();
+    expect(row).toEqual({ reminder_run_at: Date.parse("2026-08-12T18:01:00Z"), reminder_result: "failed:0/1" });
+  });
 });
 
 describe("scheduled mail dispatch on tick", () => {

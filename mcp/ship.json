@@ -1,0 +1,8 @@
+{
+  "test": "cd .. && npx vitest run tests/server/mcp-consent.test.js tests/server/mcp-os.test.js tests/server/mcp-mail-actions.test.js",
+  "deploy": "npx wrangler@4 deploy",
+  "rollback": "npx wrangler@4 rollback -y",
+  "url": ["https://samuelos-mail-mcp.samuellevans.workers.dev/health"],
+  "index": false,
+  "checks": "launch-checks.mjs"
+}

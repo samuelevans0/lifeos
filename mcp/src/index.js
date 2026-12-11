@@ -409,7 +409,7 @@ const apiHandler = {
   },
 };
 
-export default new OAuthProvider({
+const provider = new OAuthProvider({
   apiRoute: "/mcp",
   apiHandler,
   defaultHandler,
@@ -421,3 +421,14 @@ export default new OAuthProvider({
   scopesSupported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES],
   resourceMetadata: { scopes_supported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES], resource_name: "SamuelOS" },
 });
+
+// Private connector: nothing it serves belongs in a search index.
+export default {
+  async fetch(request, env, ctx) {
+    const response = await provider.fetch(request, env, ctx);
+    if (response.status === 101) return response;
+    const out = new Response(response.body, response);
+    out.headers.set("x-robots-tag", "noindex, nofollow");
+    return out;
+  },
+};
