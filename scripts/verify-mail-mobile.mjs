@@ -181,7 +181,7 @@ async function main() {
     await page.waitForSelector(".ml-list-toolbar-active");
     const selection = await page.evaluate(() => ({
       count: document.querySelector(".ml-list-bulk-count")?.textContent,
-      selectedAvatar: document.querySelector(".ml-thread-avatar-selected svg") ? "check" : document.querySelector(".ml-thread-avatar-selected")?.textContent,
+      selectedAvatar: (() => { const a = document.querySelector(".ml-thread-avatar-selected"); return a && a.textContent === "" && getComputedStyle(a, "::before").content !== "none" ? "check" : a?.textContent; })(),
     }));
     check("tapping an avatar enters selection mode", selection.count === "1 selected" && selection.selectedAvatar === "check",
       `${selection.count}, avatar ${selection.selectedAvatar}`);

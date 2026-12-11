@@ -1,6 +1,5 @@
 import { renderMessage } from "./mail-thread.js";
 import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
-import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const response = await fetchImpl(path, init);
@@ -114,7 +113,8 @@ function inboxShell(el, titleText, fetchImpl) {
       checkbox.checked = checked;
       row.classList.toggle("ml-connected-row-selected", checked);
       avatar.setAttribute("aria-pressed", String(checked));
-      avatar.replaceChildren(checked ? lineIcon("check") : avatarLabel);
+      // Selected shows a CSS check mark (app.css) in place of the initial.
+      avatar.textContent = checked ? "" : avatarLabel;
     }
   }
   function add(thread, onOpen) {

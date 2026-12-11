@@ -5,7 +5,6 @@
 // using the Gmail-style list convention as the reference point. Selecting
 // one or more rows swaps the folder header for a bulk action bar, same
 // shape as Gmail's own multi-select toolbar.
-import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -250,7 +249,8 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
         if (avatar) {
           avatar.classList.toggle("ml-thread-avatar-selected", isSelected);
           avatar.setAttribute("aria-pressed", String(isSelected));
-          avatar.replaceChildren(isSelected ? lineIcon("check") : avatar.dataset.label);
+          // Selected shows a CSS check mark (app.css) in place of the initial.
+          avatar.textContent = isSelected ? "" : avatar.dataset.label;
         }
       }
     }

@@ -3333,6 +3333,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-row:hover { background: var(--panel); }
 .ml-connected-row-selected { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
 .ml-connected-check { margin: 0; }
+/* Check mark for a selected mail avatar (the initial is cleared in JS). */
+.ml-connected-row-selected .ml-connected-avatar::before,
+.ml-thread-avatar-selected::before { content: ""; width: 0.4rem; height: 0.75rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-0.1rem) rotate(45deg); }
 .ml-connected-avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; color: #f4f8f5; font: 600 0.95rem var(--sans); cursor: pointer; }
 .ml-connected-avatar-tone-0 { background: #55756f; }
 .ml-connected-avatar-tone-1 { background: #697358; }
