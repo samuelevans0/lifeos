@@ -8,6 +8,7 @@
 - `ship.json`, `launch-checks.mjs`, `docs/QUALITY.md` added. Preview `68d576df` passes every check, including sign-in, add a task and read it on a second device, except launch-check's own "blank on reload" (its reload probe does not wait for the network; fix belongs in assistant-stack). Production not shipped until that is resolved.
 - Suite 807/807.
 - Shipped through `ship` after launch-check's reload probe was fixed: production `6653b804-ec0b-4f0c-a651-59902e55d6a7`, launch-check 0 failures (10 warnings, all the expected 401 from `/api/sessions`). Rollback: Pages deployment `88657d4c-4ed3-47d2-92c5-5977f1849331`.
+- Source-scan cleanup (no emoji or em dashes in UI) shipped as production `c5764622`, launch-check 0 failures; rollback `6653b804`. The mail-text.js entity table keeps `source-scan: ok` (it decodes senders' text, not app copy).
 - Reverse the index if ever needed: `DROP INDEX idx_records_type;` on `samuelos-db` (run from outside the repo folder). The `login_failures` table must stay while this build is live.
 
 ## Recurring tasks mixed into To-do, notes on rows, 2026-11-27
