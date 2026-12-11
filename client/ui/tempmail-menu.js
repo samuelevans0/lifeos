@@ -6,6 +6,7 @@ import { mountAddressLanding } from "./tempmail-address-landing.js";
 import { mountInboxPane } from "./tempmail-inbox.js";
 import { mountMessageView } from "./tempmail-message.js";
 import { createTempmailRefresher } from "./tempmail.js";
+import { lineIcon } from "./line-icon.js";
 
 const MAIL_DOMAIN = "374585.xyz";
 
@@ -233,7 +234,7 @@ export function mountTempmail(el, { fetchImpl = fetch } = {}) {
   const back = document.createElement("button");
   back.type = "button";
   back.className = "tm-btn tm-btn-back";
-  back.textContent = "← Addresses";
+  back.replaceChildren(lineIcon("back", 14), "Addresses");
   const inboxTitle = document.createElement("div");
   inboxTitle.className = "tm-inbox-title";
   const inboxName = document.createElement("strong");

@@ -5,6 +5,7 @@
 // attachment metadata list (no download link -- nothing is stored).
 
 import { EMAIL_FRAME_SANDBOX } from "./email-frame.js";
+import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -29,7 +30,7 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
   const back = document.createElement("button");
   back.type = "button";
   back.className = "tm-btn tm-btn-back";
-  back.textContent = "← Inbox";
+  back.replaceChildren(lineIcon("back", 14), "Inbox");
   back.addEventListener("click", onBack);
 
   const headActions = document.createElement("div");

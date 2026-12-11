@@ -686,7 +686,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   function txnRow(t) {
     const from = holdings.find((h) => h.id === t.holding);
     const row = button("finance-row");
-    const title = t.kind === "transfer" ? `${holdingName(t.holding)} → ${holdingName(t.to)}` : holdingName(t.holding);
+    const title = t.kind === "transfer" ? `${holdingName(t.holding)} to ${holdingName(t.to)}` : holdingName(t.holding);
     row.setAttribute("aria-label", `Edit ${TXN_KINDS[t.kind].label.toLowerCase()}, ${title}, ${dayLabel(t.date)}`);
     const info = el("span", "finance-row-info");
     info.append(el("span", "finance-row-name", title),

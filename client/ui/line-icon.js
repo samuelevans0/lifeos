@@ -8,6 +8,8 @@ const PATHS = {
   check: ["m5 12.5 4.5 4.5L19 7.5"],
   menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
   back: ["M11 5 4 12l7 7", "M4 12h16"],
+  sent: ["M7 17 17 7", "M8 7h9v9"],
+  updown: ["m8 9 4-4 4 4", "m8 15 4 4 4-4"],
 };
 
 export function lineIcon(name, size = 16) {

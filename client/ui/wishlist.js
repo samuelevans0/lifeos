@@ -3,6 +3,7 @@
 
 import { createWishlistModel, WishlistValidationError } from "../core/wishlist-model.js";
 import { makeSortable } from "./dnd.js";
+import { lineIcon } from "./line-icon.js";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -169,7 +170,8 @@ export function mountWishlist(root, { store }) {
   function itemView(item) {
     const row = el("article", item.purchased ? "wishlist-item wishlist-item-bought" : "wishlist-item");
     row.dataset.id = item.id;
-    const drag = el("span", "wishlist-drag-handle", "↕");
+    const drag = el("span", "wishlist-drag-handle");
+    drag.append(lineIcon("updown", 14));
     drag.setAttribute("aria-hidden", "true");
     drag.title = "Drag to reorder";
     const check = document.createElement("input");

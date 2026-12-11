@@ -6,6 +6,8 @@
 // one or more rows swaps the folder header for a bulk action bar, same
 // shape as Gmail's own multi-select toolbar.
 
+import { lineIcon } from "./line-icon.js";
+
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
   const body = await res.json().catch(() => ({}));
@@ -45,14 +47,21 @@ function isMobileViewport() {
   return typeof window !== "undefined" && window.matchMedia(MOBILE_MEDIA).matches;
 }
 
+function paintAvatar(avatar, selected) {
+  if (selected) avatar.replaceChildren();
+  else if (avatar.dataset.label) avatar.textContent = avatar.dataset.label;
+  else avatar.replaceChildren(lineIcon("sent", 14));
+}
+
 function avatarTone(value) {
   let hash = 0;
   for (const char of String(value || "Unknown")) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
   return hash % AVATAR_TONE_COUNT;
 }
 
+// Sent mail shows an arrow icon (empty label) instead of an initial.
 function avatarLabel(sender, outbound) {
-  if (outbound) return "↗";
+  if (outbound) return "";
   const first = String(sender || "Unknown").trim().match(/[\p{L}\p{N}]/u)?.[0];
   return first ? first.toLocaleUpperCase() : "?";
 }
@@ -250,7 +259,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
           avatar.classList.toggle("ml-thread-avatar-selected", isSelected);
           avatar.setAttribute("aria-pressed", String(isSelected));
           // Selected shows a CSS check mark (app.css) in place of the initial.
-          avatar.textContent = isSelected ? "" : avatar.dataset.label;
+          paintAvatar(avatar, isSelected);
         }
       }
     }
@@ -646,7 +655,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       avatar.className = `ml-thread-avatar ml-thread-avatar-tone-${avatarTone(thread.sender)}`;
       avatar.dataset.id = thread.id;
       avatar.dataset.label = avatarLabel(thread.sender, folderId === "sent");
-      avatar.textContent = avatar.dataset.label;
+      paintAvatar(avatar, false);
       avatar.setAttribute("aria-label", `Select ${thread.sender || "unknown sender"}`);
       avatar.setAttribute("aria-pressed", "false");
       content.append(check, avatar, open, time, hover);

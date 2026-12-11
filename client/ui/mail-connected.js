@@ -1,5 +1,6 @@
 import { renderMessage } from "./mail-thread.js";
 import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
+import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const response = await fetchImpl(path, init);
@@ -347,7 +348,7 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
   const back = document.createElement("button");
   back.type = "button";
   back.className = "ml-btn ml-btn-back";
-  back.textContent = "← Mail";
+  back.replaceChildren(lineIcon("back", 14), "Mail");
   back.addEventListener("click", onBack);
   const actions = document.createElement("div");
   actions.className = "ml-thread-view-actions";

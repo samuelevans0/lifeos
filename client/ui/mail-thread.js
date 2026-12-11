@@ -5,6 +5,7 @@
 // srcdoc -- see src/api/mail.js's handleMessageBody and the design doc §7.4).
 
 import { EMAIL_FRAME_SANDBOX } from "./email-frame.js";
+import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -147,7 +148,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
   const back = document.createElement("button");
   back.type = "button";
   back.className = "ml-btn ml-btn-back";
-  back.textContent = "← Mail";
+  back.replaceChildren(lineIcon("back", 14), "Mail");
   back.addEventListener("click", onBack);
 
   const actions = document.createElement("div");
