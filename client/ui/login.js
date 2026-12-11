@@ -108,7 +108,10 @@ function renderForm(el, mode, { onAuthenticated, fetchImpl }) {
       .then(() => onAuthenticated())
       .catch((err) => {
         submit.disabled = false;
-        error.textContent = err.message === "wrong-password" ? "Wrong password." : "Could not reach the server. Try again.";
+        error.textContent =
+          err.message === "wrong-password" ? "Wrong password."
+          : err.message === "too-many-attempts" ? "Too many wrong passwords. Try again in 15 minutes."
+          : "Could not reach the server. Try again.";
       });
   });
 

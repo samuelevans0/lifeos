@@ -11,10 +11,40 @@ export async function handleKdf(request, env) {
   return json({ setup: true, kdfSalt: vault.kdf_salt, kdfIterations: vault.kdf_iterations });
 }
 
+// Wrong passwords allowed per client IP per window. The client's 600k-round
+// PBKDF2 slows each guess, but without this cap the endpoint itself would take
+// guesses forever. Per IP rather than global, so nobody else can lock the
+// owner out. Checked before the password, so a limited caller learns nothing.
+export const LOGIN_FAILURE_LIMIT = 10;
+export const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+
+function clientIp(request) {
+  return request.headers.get("CF-Connecting-IP") || "unknown";
+}
+
 export async function handleLogin(request, env) {
   const body = await readJson(request);
   if (typeof body.authToken !== "string") throw new HttpError(400, "missing authToken");
-  if (!(await verifyAuthToken(env.DB, body.authToken))) throw new HttpError(401, "unauthorized");
+
+  const ip = clientIp(request);
+  const now = Date.now();
+  const since = now - LOGIN_FAILURE_WINDOW_MS;
+  const failures = await env.DB.prepare("SELECT count, window_start FROM login_failures WHERE ip = ?").bind(ip).first();
+  if (failures && failures.window_start > since && failures.count >= LOGIN_FAILURE_LIMIT) {
+    const retryAfter = Math.ceil((failures.window_start + LOGIN_FAILURE_WINDOW_MS - now) / 1000);
+    return json({ error: "too many attempts" }, 429, { "retry-after": String(retryAfter) });
+  }
+
+  if (!(await verifyAuthToken(env.DB, body.authToken))) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM login_failures WHERE window_start <= ?").bind(since),
+      env.DB.prepare(
+        "INSERT INTO login_failures (ip, count, window_start) VALUES (?, 1, ?) ON CONFLICT(ip) DO UPDATE SET count = count + 1",
+      ).bind(ip, now),
+    ]);
+    throw new HttpError(401, "unauthorized");
+  }
+  if (failures) await env.DB.prepare("DELETE FROM login_failures WHERE ip = ?").bind(ip).run();
 
   const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS);
   return json({ ok: true }, 200, { "set-cookie": sessionCookie(token) });

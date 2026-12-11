@@ -302,3 +302,12 @@ AFTER DELETE ON tm_addresses
 BEGIN
   INSERT OR IGNORE INTO tm_burned_addresses (local_part) VALUES (OLD.local_part);
 END;
+
+-- Wrong-password count per client IP, so /api/login cannot be guessed at
+-- without limit (src/api/auth.js). Rows older than the window are cleared on
+-- the next failure.
+CREATE TABLE login_failures (
+  ip TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  window_start INTEGER NOT NULL
+);

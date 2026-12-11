@@ -12,6 +12,7 @@ async function postJson(fetchImpl, path, body) {
     body: JSON.stringify(body),
   });
   if (res.status === 401 || res.status === 403) throw new Error("wrong-password");
+  if (res.status === 429) throw new Error("too-many-attempts");
   if (!res.ok) throw new Error(`${path} failed: ${res.status}`);
   return res.json();
 }

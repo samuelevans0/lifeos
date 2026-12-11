@@ -27,6 +27,7 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM vault").run();
   await env.DB.prepare("DELETE FROM sessions").run();
   await env.DB.prepare("DELETE FROM records").run();
+  await env.DB.prepare("DELETE FROM login_failures").run();
 });
 
 describe("kdf discovery", () => {
@@ -124,6 +125,37 @@ describe("login", () => {
       method: "POST", body: JSON.stringify({ authToken: TOKEN }),
     })).json();
     expect(body).toEqual({ ok: true });
+  });
+});
+
+describe("login guessing limit", () => {
+  beforeEach(() => setup());
+  const from = (ip, authToken) =>
+    call("/api/login", { method: "POST", headers: { "CF-Connecting-IP": ip }, body: JSON.stringify({ authToken }) });
+
+  it("refuses an IP after 10 wrong passwords, even with the right one", async () => {
+    for (let i = 0; i < 10; i++) expect((await from("198.51.100.7", TOKEN2)).status).toBe(401);
+    const blocked = await from("198.51.100.7", TOKEN);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("does not lock the owner out from another IP", async () => {
+    for (let i = 0; i < 10; i++) await from("198.51.100.7", TOKEN2);
+    expect((await from("203.0.113.9", TOKEN)).status).toBe(200);
+  });
+
+  it("forgets the failures after a right password", async () => {
+    for (let i = 0; i < 9; i++) await from("198.51.100.7", TOKEN2);
+    expect((await from("198.51.100.7", TOKEN)).status).toBe(200);
+    for (let i = 0; i < 9; i++) expect((await from("198.51.100.7", TOKEN2)).status).toBe(401);
+  });
+
+  it("lets the IP try again once the window has passed", async () => {
+    await env.DB.prepare("INSERT INTO login_failures (ip, count, window_start) VALUES (?, 10, ?)")
+      .bind("198.51.100.7", Date.now() - 16 * 60 * 1000).run();
+    expect((await from("198.51.100.7", TOKEN)).status).toBe(200);
   });
 });
 
