@@ -25,6 +25,15 @@ const ICON_SVG = {
   archive: '<path d="M3 4h18v4H3z"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 13h4"/>',
 };
 
+// A text node, not an HTML string. Only ever used for labels that are
+// constant in the source; anything the owner or a provider can type goes
+// through its own textContent call (see item()).
+function labelSpan(text) {
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span;
+}
+
 function iconSvg(name) {
   return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_SVG[name]}</svg>`;
 }
@@ -126,7 +135,14 @@ async function showRowActionsSheet({ fetchImpl, container, id, inTrash, canArchi
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = danger ? "ml-row-sheet-item ml-row-sheet-item-danger" : "ml-row-sheet-item";
-    btn.innerHTML = `${iconSvg(icon)}<span>${label}</span>`;
+    // iconSvg() takes a name from a fixed internal table, so its markup is
+    // constant. `label` is a folder name the owner typed, so it goes in as a
+    // text node -- never interpolated into innerHTML. tests/client/
+    // csp-policy.test.js enforces that split across every client file.
+    btn.innerHTML = iconSvg(icon);
+    const text = document.createElement("span");
+    text.textContent = label;
+    btn.append(text);
     btn.addEventListener("click", async () => {
       close();
       try { await run(); } catch (err) { console.error(`${label} failed:`, err); }
@@ -142,7 +158,8 @@ async function showRowActionsSheet({ fetchImpl, container, id, inTrash, canArchi
     const moveBtn = document.createElement("button");
     moveBtn.type = "button";
     moveBtn.className = "ml-row-sheet-item";
-    moveBtn.innerHTML = `${iconSvg("folder")}<span>Move to folder…</span>`;
+    moveBtn.innerHTML = iconSvg("folder");
+    moveBtn.append(labelSpan("Move to folder…"));
     moveBtn.addEventListener("click", () => { renderFolderMenu(); });
     sheet.append(moveBtn);
     // In Trash, DELETE now means "for good" (the server hard-deletes once
@@ -601,19 +618,22 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
         const restoreReveal = document.createElement("button");
         restoreReveal.type = "button";
         restoreReveal.className = "ml-thread-swipe-action ml-thread-swipe-restore";
-        restoreReveal.innerHTML = `${iconSvg("undo")}<span>Restore</span>`;
+        restoreReveal.innerHTML = iconSvg("undo");
+        restoreReveal.append(labelSpan("Restore"));
         restoreReveal.dataset.swipeAction = "restore";
         const deleteForeverReveal = document.createElement("button");
         deleteForeverReveal.type = "button";
         deleteForeverReveal.className = "ml-thread-swipe-action ml-thread-swipe-delete";
-        deleteForeverReveal.innerHTML = `${iconSvg("trash")}<span>Delete Forever</span>`;
+        deleteForeverReveal.innerHTML = iconSvg("trash");
+        deleteForeverReveal.append(labelSpan("Delete Forever"));
         deleteForeverReveal.dataset.swipeAction = "delete";
         reveal.append(restoreReveal, deleteForeverReveal);
       } else {
         const deleteReveal = document.createElement("button");
         deleteReveal.type = "button";
         deleteReveal.className = "ml-thread-swipe-action ml-thread-swipe-delete";
-        deleteReveal.innerHTML = `${iconSvg("trash")}<span>Delete</span>`;
+        deleteReveal.innerHTML = iconSvg("trash");
+        deleteReveal.append(labelSpan("Delete"));
         deleteReveal.dataset.swipeAction = "delete";
         reveal.append(deleteReveal);
       }
