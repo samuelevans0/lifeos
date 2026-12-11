@@ -1,6 +1,6 @@
 {
   "test": "npm test",
-  "build": "npm run build",
+  "build": "npm run build && node --no-warnings scripts/schema-check.mjs samuelos-db samuelos-preview",
   "preview": "npx wrangler@4 pages deploy public --project-name samuelos --branch preview --commit-dirty=true",
   "deploy": "npx wrangler@4 pages deploy public --project-name samuelos --branch main --commit-dirty=true",
   "url": ["https://os.374585.xyz/"],
