@@ -86,12 +86,27 @@ describe("the coding rules that keep inline styles safe", () => {
         const m = line.match(/\.innerHTML\s*=\s*(.+?);?\s*$/);
         if (!m) return;
         const rhs = m[1].replace(/`/g, "").trim();
-        if (/^iconSvg\("[a-z]+"\)$/.test(rhs)) return;
+        // A literal key, or the one helper's own `icon` parameter, or a
+        // ternary between two literals. The parameter is covered by the next
+        // test, which pins what its callers pass.
+        if (/^iconSvg\(("[a-z]+"|icon)\)$/.test(rhs)) return;
         if (/^\w+ \? iconSvg\("[a-z]+"\) : iconSvg\("[a-z]+"\)$/.test(rhs)) return;
         offenders.push(`${file.replace(ROOT, "")}:${i + 1}: ${line.trim()}`);
       });
     }
     expect(offenders).toEqual([]);
+  });
+
+  // The one permitted indirection: item(label, icon, ...) forwards `icon` to
+  // iconSvg. Every caller must name an icon from the literal table.
+  it("passes iconSvg only literal icon names", () => {
+    const text = readFileSync(join(ROOT, "client/ui/mail-threads.js"), "utf8");
+    // `append(item(...))` matches the call sites, not the declaration.
+    const calls = [...text.matchAll(/append\(item\(\s*("[^"]*"|[A-Za-z_$][\w$]*)\s*,\s*("[^"]*"|[A-Za-z_$][\w$]*)?/g)];
+    expect(calls.length).toBeGreaterThan(5);
+    for (const [, , icon] of calls) {
+      expect(icon, `item() called with a non-literal icon: ${icon}`).toMatch(/^"[a-z]+"$/);
+    }
   });
 
   it("builds no inline event handler and no javascript: URL", () => {
