@@ -70,10 +70,8 @@ Confirm it worked: the output should report `num_tables: 5`.
 
 ## 2. Deploy the Pages project
 
-```
-npm run build
-npx wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true
-```
+Superseded: deploys now run only through `ship` (section 19), which builds,
+deploys the preview branch, checks it, then deploys `main`.
 
 If this is truly the first deployment and wrangler complains the project
 doesn't exist yet, create it first, then re-run the deploy command above:
@@ -82,7 +80,7 @@ doesn't exist yet, create it first, then re-run the deploy command above:
 npx wrangler pages project create samuelos --production-branch main
 ```
 
-`wrangler pages deploy` only uploads the `public/` directory you point it
+The Pages deploy only uploads the `public/` directory it is pointed
 at — not the whole repo — so `schema.sql`, `.dev.vars`, and everything else
 outside `public/` stays off the public internet. Don't widen that directory
 argument.
@@ -180,7 +178,7 @@ so the Worker is now deployed from source like everything else:
 
 ```
 unset CLOUDFLARE_API_TOKEN     # takes precedence over OAuth and lacks the scope
-cd cron-pinger && npx wrangler deploy
+cd cron-pinger   # then the Worker deploy command, run by Samuel only when the pinger changes
 printf %s "$TICK_SECRET" | npx wrangler secret put TICK_SECRET
 ```
 
@@ -661,11 +659,24 @@ back automatically if production fails its check.
 - The preview environment is bound to its own D1, `samuelos-preview`
   (73654365-e524-401e-9cd0-7c97e1634944), never to `samuelos-db`. The checks
   sign in there with the password in `~/.config/samuelos/preview-password`
-  (VM only) and add a test task. The preview has no secrets or R2, so mail,
-  push and the tick do not run there.
+  (VM only), add a test task, read it back on a second device, then
+  tombstone it. The preview has only throwaway `INGEST_SECRET` and
+  `MAIL_INGEST_SECRET` values and no R2, so mail, push and the tick do not run
+  there.
+- The build step runs `scripts/schema-check.mjs`, which compares `schema.sql`
+  with both live databases and stops the ship on any missing table, column or
+  index.
+- The pinger Worker (`cron-pinger/`) is listed in `other_units`; it is checked
+  through the `/api/health` heartbeat (`lastTickAt` and `deliveredOk`). The
+  MCP connector Worker ships separately: `ship ~/codebase/SamuelOS/mcp`.
 - Apply each new migration to both databases before shipping code that needs
   it. `wrangler.toml` names `samuelos-db` with id `local`, so run remote D1
   commands from outside the repo folder.
 - Applied 2026-12-11 to both: `2026-12-11-records-type-index.sql` (the tick's
   per-minute reminder reads were full scans) and `2026-12-11-login-failures.sql`
   (the login guessing limit; without it every login answers 500).
+- Applied 2026-12-11 to both: `2026-12-11-delivery-health.sql` (push and
+  scheduled-mail failures behind `deliveredOk`), `2026-12-11-send-limits.sql`
+  (index for the send cooldown and daily cap) and
+  `2026-12-11-session-devices.sql` (device name and last seen in Active
+  sessions).

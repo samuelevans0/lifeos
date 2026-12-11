@@ -14,9 +14,9 @@ there is no build step beyond bundling, and **zero runtime dependencies** —
 nothing in `public/app.js`, `public/sw.js`, or `public/_worker.js` is
 fetched from a CDN or `npm install`ed into the shipped bundle.
 
-**This project has never been deployed.** Everything below describes how it
-runs locally today. Going live — and the several steps that are the owner's
-alone to run — is `docs/DEPLOY.md`'s job, not this file's.
+Live at https://os.374585.xyz. Deploys go only through `ship` on the
+dispatcher VM (`docs/DEPLOY.md` section 19); this file covers running it
+locally.
 
 ## Running it locally
 
