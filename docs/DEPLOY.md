@@ -650,3 +650,22 @@ Apply `migrations/2026-10-05-tempmail-burned-addresses.sql` before deploying
 code that references `tm_burned_addresses`. The additive table and deletion
 trigger may stay in place after a Pages rollback. Burns made before this
 migration left no address-name history to backfill.
+
+## 19. Deploying through `ship` (2026-12-11)
+
+Production deploys go through `ship ~/codebase/SamuelOS` on the dispatcher VM
+only (`ship.json`, checks in `launch-checks.mjs`). It runs the tests, builds,
+deploys the `preview` branch, launch-checks it, then deploys `main` and rolls
+back automatically if production fails its check.
+
+- The preview environment is bound to its own D1, `samuelos-preview`
+  (73654365-e524-401e-9cd0-7c97e1634944), never to `samuelos-db`. The checks
+  sign in there with the password in `~/.config/samuelos/preview-password`
+  (VM only) and add a test task. The preview has no secrets or R2, so mail,
+  push and the tick do not run there.
+- Apply each new migration to both databases before shipping code that needs
+  it. `wrangler.toml` names `samuelos-db` with id `local`, so run remote D1
+  commands from outside the repo folder.
+- Applied 2026-12-11 to both: `2026-12-11-records-type-index.sql` (the tick's
+  per-minute reminder reads were full scans) and `2026-12-11-login-failures.sql`
+  (the login guessing limit; without it every login answers 500).
