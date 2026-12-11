@@ -1,0 +1,11 @@
+{
+  "test": "npm test",
+  "build": "npm run build",
+  "preview": "npx wrangler@4 pages deploy public --project-name samuelos --branch preview --commit-dirty=true",
+  "deploy": "npx wrangler@4 pages deploy public --project-name samuelos --branch main --commit-dirty=true",
+  "url": ["https://os.374585.xyz/"],
+  "index": false,
+  "pages_project": "samuelos",
+  "checks": "launch-checks.mjs",
+  "monitor": {"heartbeats": [{"url": "https://os.374585.xyz/api/health", "field": "lastTickAt", "max_age_min": 15}]}
+}

@@ -37,12 +37,14 @@ export default async ({ page, context, url, view, fail, warn }) => {
   }
 
   // Frame protection and HTTPS pinning (a meta CSP cannot carry frame-ancestors).
-  const shell = await get('/');
-  const h = shell.headers();
-  if (h['x-frame-options'] !== 'DENY') fail(`app shell X-Frame-Options is ${h['x-frame-options'] || 'missing'}`);
-  if (!/frame-ancestors 'none'/.test(h['content-security-policy'] || '')) fail('app shell has no frame-ancestors header');
-  if (origin.startsWith('https:') && !/max-age=\d{7,}/.test(h['strict-transport-security'] || '')) fail('no HSTS header');
-  if (!/noindex/.test(h['x-robots-tag'] || '')) fail('app shell is not noindex');
+  // Deployed hosts only: `wrangler pages dev` serves index.html without the worker.
+  if (origin.startsWith('https:')) {
+    const h = (await get('/')).headers();
+    if (h['x-frame-options'] !== 'DENY') fail(`app shell X-Frame-Options is ${h['x-frame-options'] || 'missing'}`);
+    if (!/frame-ancestors 'none'/.test(h['content-security-policy'] || '')) fail('app shell has no frame-ancestors header');
+    if (!/max-age=\d{7,}/.test(h['strict-transport-security'] || '')) fail('no HSTS header');
+    if (!/noindex/.test(h['x-robots-tag'] || '')) fail('app shell is not noindex');
+  }
 
   // Data stays behind the session and the origin gate.
   const sync = await get('/api/sync?since=0');
@@ -86,10 +88,11 @@ export default async ({ page, context, url, view, fail, warn }) => {
 
   const title = `launch-check ${new Date().toISOString()}`;
   try {
-    await page.locator('.tasks-add-stub').first().click();
-    await page.locator('.tasks-add-input').fill(title);
+    const add = page.locator('.tasks-add').first();
+    await add.locator('.tasks-add-stub').click();
+    await add.locator('.tasks-add-input').fill(title);
     const pushed = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.ok(), { timeout: 20000 });
-    await page.locator('.tasks-add-submit').click();
+    await add.locator('.tasks-add-submit').click();
     await page.getByText(title).first().waitFor({ state: 'attached', timeout: 10000 });
     await pushed;
   } catch (e) { fail(`adding a task failed (${e.message.split('\n')[0]})`); return; }
