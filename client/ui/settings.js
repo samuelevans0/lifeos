@@ -98,6 +98,13 @@ async function getSessions(fetchImpl) {
   return (await res.json()).sessions;
 }
 
+async function revokeSessionById(fetchImpl, id) {
+  const res = await fetchImpl("/api/sessions/revoke", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }),
+  });
+  if (!res.ok && res.status !== 404) throw new Error(`revoke failed: ${res.status}`);
+}
+
 async function revokeAllSessions(fetchImpl) {
   const res = await fetchImpl("/api/sessions/revoke-all", { method: "POST" });
   if (!res.ok) throw new Error(`revoke-all failed: ${res.status}`);
@@ -966,10 +973,9 @@ function buildBodyweightExercisesSection(store) {
 // Active sessions + sign out everywhere
 // ---------------------------------------------------------------------------
 
-function formatSessionMeta(session) {
-  const created = new Date(session.created_at).toLocaleString();
-  const expires = new Date(session.expires_at).toLocaleString();
-  return `Signed in ${created} · expires ${expires}`;
+export function formatSessionMeta(session) {
+  const seen = session.current ? "This device" : `Last seen ${new Date(session.lastSeenAt || session.createdAt).toLocaleString()}`;
+  return `${seen} · signed in ${new Date(session.createdAt).toLocaleDateString()}`;
 }
 
 function buildSessionsSection(fetchImpl) {
@@ -1026,12 +1032,31 @@ function buildSessionsSection(fetchImpl) {
         info.className = "settings-row-info";
         const name = document.createElement("span");
         name.className = "settings-row-name";
-        name.textContent = s.label || s.device_id || "Unknown device";
+        name.textContent = s.name || "Unknown device";
         const meta = document.createElement("span");
         meta.className = "settings-row-meta";
         meta.textContent = formatSessionMeta(s);
         info.append(name, meta);
         row.append(info);
+        if (!s.current) {
+          const out = document.createElement("button");
+          out.type = "button";
+          out.className = "settings-action";
+          out.textContent = "Sign out";
+          out.setAttribute("aria-label", `Sign out ${name.textContent}`);
+          out.addEventListener("click", async () => {
+            out.disabled = true;
+            try {
+              await revokeSessionById(fetchImpl, s.id);
+              row.remove();
+            } catch {
+              status.className = "settings-error";
+              status.textContent = "Could not reach the server. Try again.";
+              out.disabled = false;
+            }
+          });
+          row.append(out);
+        }
         list.append(row);
       }
     })

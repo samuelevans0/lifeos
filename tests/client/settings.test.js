@@ -7,7 +7,7 @@
 // never resolves at all when registration failed, so the "Enable
 // notifications" button hung disabled forever with no message).
 import { describe, it, expect } from "vitest";
-import { withTimeout, IOS_NOTIFICATIONS_HINT, postSubscription, saveSubscriptionForAllAlerts } from "../../client/ui/settings.js";
+import { withTimeout, IOS_NOTIFICATIONS_HINT, postSubscription, saveSubscriptionForAllAlerts, formatSessionMeta } from "../../client/ui/settings.js";
 
 describe("IOS_NOTIFICATIONS_HINT", () => {
   it("names installing to the Home Screen as the iOS requirement", () => {
@@ -68,5 +68,14 @@ describe("saveSubscriptionForAllAlerts", () => {
 
     await saveSubscriptionForAllAlerts(fetchImpl, { endpoint: "https://push.example/sub" });
     expect(paths).toEqual(["/api/push/subscribe", "/api/mail/push/subscribe"]);
+  });
+});
+
+describe("formatSessionMeta", () => {
+  it("says This device for the current session and last seen for others", () => {
+    const at = Date.UTC(2026, 11, 1, 12);
+    expect(formatSessionMeta({ current: true, createdAt: at, lastSeenAt: at })).toMatch(/^This device · signed in /);
+    expect(formatSessionMeta({ current: false, createdAt: at, lastSeenAt: at })).toMatch(/^Last seen .+ · signed in /);
+    expect(formatSessionMeta({ current: false, createdAt: at, lastSeenAt: null })).toMatch(/^Last seen /);
   });
 });

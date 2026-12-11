@@ -385,7 +385,7 @@ describe("active session list", () => {
     const phone = await login(IPHONE);
     await env.DB.prepare("UPDATE sessions SET last_seen_at = 1000").run();
     await call("/api/sessions", { headers: { cookie: phone } });
-    const { last_seen_at } = await env.DB.prepare("SELECT last_seen_at FROM sessions").first();
+    const { last_seen_at } = await env.DB.prepare("SELECT last_seen_at FROM sessions WHERE user_agent LIKE '%iPhone%'").first();
     expect(last_seen_at).toBeGreaterThan(Date.now() - 60000);
   });
 });
