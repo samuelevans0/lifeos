@@ -5,7 +5,7 @@
 // test that keeps it that way. Auth here is HMAC only (src/lib/hmac.js).
 import { HttpError, json } from "../lib/http.js";
 import { verifyTickSignature } from "../lib/hmac.js";
-import { getDebriefState, recordDebriefCleared, recordTick, recordTickResult } from "../db/debrief.js";
+import { getDebriefState, recordDebriefCleared, recordReminderRun, recordTick, recordTickResult } from "../db/debrief.js";
 import { listPushSubscriptions, removePushSubscription } from "../db/push.js";
 import { composeDebrief } from "../brief/debrief.js";
 import { sendPush } from "../lib/webpush.js";
@@ -82,7 +82,7 @@ async function dispatchScheduledMailOnTick(env, now) {
 // shifted by dayBoundary. debrief_time is validated elsewhere (shared/time.js)
 // to always be zero-padded "HH:MM", so a plain string compare against this
 // output is a correct chronological comparison.
-function wallClockTime(now, timezone) {
+export function wallClockTime(now, timezone) {
   const fmt = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     hour: "2-digit",
@@ -230,16 +230,24 @@ async function runReminders(env, now) {
       sent: new Set(),
       reminders,
     });
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) {
+      await recordReminderRun(env.DB, now.getTime());
+      return;
+    }
 
     // Asked once, in a batch, AFTER computing which keys could possibly be
     // due -- rather than loading the whole table every minute.
     const already = await listSent(env.DB, candidates.map((c) => c.key));
     const pending = candidates.filter((c) => !already.has(c.key));
-    if (pending.length === 0) return;
+    if (pending.length === 0) {
+      await recordReminderRun(env.DB, now.getTime());
+      return;
+    }
 
     const subs = await listPushSubscriptions(env.DB);
 
+    let attempted = 0;
+    let delivered = 0;
     for (const reminder of pending) {
       // A stale reminder is recorded as handled WITHOUT being sent. If the
       // pinger has been down, a burst of "in 5 minutes" notifications about
@@ -258,6 +266,8 @@ async function runReminders(env, now) {
           } catch {
             outcome = { ok: false, gone: false };
           }
+          attempted++;
+          if (outcome.ok) delivered++;
           if (outcome.gone) {
             try {
               await removePushSubscription(env.DB, sub.endpoint);
@@ -269,6 +279,11 @@ async function runReminders(env, now) {
       }
       await markSent(env.DB, reminder.key, reminder.fireAt, now.getTime());
     }
+
+    const result = attempted === 0 ? undefined
+      : delivered === attempted ? `sent:${delivered}/${attempted}`
+        : delivered > 0 ? `partial:${delivered}/${attempted}` : `failed:0/${attempted}`;
+    await recordReminderRun(env.DB, now.getTime(), result);
 
     if (now.getTime() - lastPruneAt > PRUNE_EVERY_MS) {
       lastPruneAt = now.getTime();

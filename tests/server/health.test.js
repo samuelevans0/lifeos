@@ -1,5 +1,6 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
+import { deliveryProblems } from "../../src/api/health.js";
 import worker from "../../src/index.js";
 
 async function call(path, init) {
@@ -25,7 +26,10 @@ describe("health", () => {
     await env.DB.prepare("DELETE FROM debrief_state").run();
     const res = await call("/api/health");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, lastTickAt: null });
+    expect(await res.json()).toEqual({
+      ok: true, lastTickAt: null, deliveredOk: false, reminderRunAt: null, debriefSentAt: null,
+      problems: expect.arrayContaining(["reminder pass has not finished in 10 minutes"]),
+    });
   });
 
   // The uptime monitor reads this field to alert when the minute tick stops.
@@ -34,7 +38,7 @@ describe("health", () => {
       "INSERT INTO debrief_state (id, last_tick_at) VALUES (1, 1796000000000) ON CONFLICT(id) DO UPDATE SET last_tick_at = excluded.last_tick_at",
     ).run();
     const res = await call("/api/health");
-    expect(await res.json()).toEqual({ ok: true, lastTickAt: 1796000000000 });
+    expect((await res.json()).lastTickAt).toBe(1796000000000);
   });
 
   // frame-ancestors in public/index.html's meta CSP is ignored by browsers,
@@ -81,5 +85,49 @@ describe("health", () => {
   it("has the schema applied", async () => {
     const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM records").first();
     expect(row.n).toBe(0);
+  });
+});
+
+// A tick arriving is not the same as a reminder reaching the phone: the
+// monitor reads deliveredOk (ship.json monitor.heartbeats ok_field).
+describe("health: delivery", () => {
+  const now = new Date("2026-12-11T15:00:00Z"); // 10:00 in New York
+  const base = {
+    debriefEnabled: true, debriefTime: "09:00", timezone: "America/New_York",
+    lastSentAt: Date.parse("2026-12-11T14:00:00Z"), lastResult: "sent:1/1",
+    reminderRunAt: now.getTime() - 60_000, reminderResult: "sent:1/1",
+  };
+
+  it("is clean when the reminder pass is running and today's brief went out", () => {
+    expect(deliveryProblems(base, now)).toEqual([]);
+  });
+
+  it("flags a reminder pass that stopped finishing", () => {
+    expect(deliveryProblems({ ...base, reminderRunAt: now.getTime() - 11 * 60_000 }, now))
+      .toEqual(["reminder pass has not finished in 10 minutes"]);
+  });
+
+  it("flags a reminder that reached no device, but not a partial delivery", () => {
+    expect(deliveryProblems({ ...base, reminderResult: "failed:0/2" }, now)).toEqual(["last reminder reached no device"]);
+    expect(deliveryProblems({ ...base, reminderResult: "partial:1/2" }, now)).toEqual([]);
+  });
+
+  it("flags a failed or overdue morning brief, only while the brief is on", () => {
+    expect(deliveryProblems({ ...base, lastResult: "failed:0/1 delivered" }, now)).toContain("last morning brief failed");
+    const yesterday = { ...base, lastSentAt: Date.parse("2026-12-10T14:00:00Z") };
+    expect(deliveryProblems(yesterday, now)).toEqual(["morning brief is overdue"]);
+    expect(deliveryProblems(yesterday, new Date("2026-12-11T14:20:00Z"))).toEqual([]); // 09:20, inside the grace
+    expect(deliveryProblems({ ...yesterday, debriefEnabled: false }, now)).toEqual([]);
+  });
+
+  it("reports deliveredOk from the stored state", async () => {
+    await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare(
+      "INSERT INTO debrief_state (id, last_tick_at, reminder_run_at, reminder_result, debrief_enabled) VALUES (1, ?, ?, 'failed:0/1', 0)",
+    ).bind(Date.now(), Date.now()).run();
+    const body = await (await call("/api/health")).json();
+    expect(body.deliveredOk).toBe(false);
+    expect(body.problems).toEqual(["last reminder reached no device"]);
+    expect(JSON.stringify(body)).not.toContain("failed:0/1");
   });
 });

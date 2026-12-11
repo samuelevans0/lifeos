@@ -11,6 +11,7 @@ const DEFAULTS = { debriefTime: "09:00", debriefEnabled: true, timezone: "Americ
 function rowToState(row) {
   if (!row) return {
     ...DEFAULTS, lastSentAt: null, lastClearedDay: null, lastResult: null, lastTickAt: null,
+    reminderRunAt: null, reminderResult: null,
   };
   return {
     debriefTime: row.debrief_time,
@@ -20,13 +21,15 @@ function rowToState(row) {
     lastClearedDay: row.last_cleared_day,
     lastResult: row.last_result,
     lastTickAt: row.last_tick_at,
+    reminderRunAt: row.reminder_run_at ?? null,
+    reminderResult: row.reminder_result ?? null,
   };
 }
 
 export async function getDebriefState(db) {
   const row = await db
     .prepare(
-      "SELECT debrief_time, debrief_enabled, timezone, last_sent_at, last_cleared_day, last_result, last_tick_at FROM debrief_state WHERE id = 1",
+      "SELECT debrief_time, debrief_enabled, timezone, last_sent_at, last_cleared_day, last_result, last_tick_at, reminder_run_at, reminder_result FROM debrief_state WHERE id = 1",
     )
     .first();
   return rowToState(row);
@@ -88,4 +91,21 @@ export async function recordDebriefCleared(db, civilDay) {
     )
     .bind(civilDay)
     .run();
+}
+
+// The reminder pass's own outcome, for /api/health. `result` is written only
+// when a pass delivered something, so a failed delivery stays visible until
+// the next reminder actually reaches a device.
+export async function recordReminderRun(db, atMs, result) {
+  if (result === undefined) {
+    await db.prepare(
+      `INSERT INTO debrief_state (id, reminder_run_at) VALUES (1, ?)
+       ON CONFLICT(id) DO UPDATE SET reminder_run_at = excluded.reminder_run_at`,
+    ).bind(atMs).run();
+    return;
+  }
+  await db.prepare(
+    `INSERT INTO debrief_state (id, reminder_run_at, reminder_result) VALUES (1, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET reminder_run_at = excluded.reminder_run_at, reminder_result = excluded.reminder_result`,
+  ).bind(atMs, result).run();
 }

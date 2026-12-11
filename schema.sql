@@ -57,12 +57,14 @@ CREATE TABLE debrief_state (
   last_sent_at    INTEGER,
   last_cleared_day TEXT,
   last_result     TEXT,
-  last_tick_at    INTEGER  -- heartbeat: written unconditionally on every
+  last_tick_at    INTEGER, -- heartbeat: written unconditionally on every
                             -- authenticated tick, separate from last_result
                             -- (which changes far less often). Proves a live
                             -- pinger is reaching the endpoint at all --
                             -- without it, a dead pinger and "nothing was
                             -- due today" are indistinguishable from outside.
+  reminder_run_at INTEGER,  -- when the last reminder pass finished without error
+  reminder_result TEXT      -- last reminder delivery: "sent:a/b", "partial:a/b", "failed:0/b"
 );
 
 -- UNUSED since 2026-11-25, when the calendar was removed. Kept so this file

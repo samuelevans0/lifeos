@@ -14,6 +14,7 @@ import { handleSyncPull, handleSyncPush } from "./api/sync.js";
 import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/settings.js";
 import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
+import { handleHealth } from "./api/health.js";
 import { handlePrices, handleCoins } from "./api/prices.js";
 import { handleIngest } from "./tempmail/ingest.js";
 import { handleMailIngest } from "./mail/ingest.js";
@@ -88,12 +89,9 @@ async function route(request, env, ctx) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
 
-  // lastTickAt is the cron pinger's heartbeat (debrief_state.last_tick_at, ms),
-  // public so the uptime monitor can alert when the minute tick stops.
-  if (path === "/api/health") {
-    const row = await env.DB.prepare("SELECT last_tick_at FROM debrief_state WHERE id = 1").first();
-    return json({ ok: true, lastTickAt: row?.last_tick_at ?? null });
-  }
+  // Public so the uptime monitor can alert when the minute tick stops or its
+  // deliveries fail (src/api/health.js).
+  if (path === "/api/health") return handleHealth(env);
 
   // Machine endpoint: own auth (HMAC, src/lib/hmac.js), no origin check, no
   // session. This branch MUST come before both gates below -- a
