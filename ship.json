@@ -7,5 +7,9 @@
   "index": false,
   "pages_project": "samuelos",
   "checks": "launch-checks.mjs",
-  "monitor": {"heartbeats": [{"url": "https://os.374585.xyz/api/health", "field": "lastTickAt", "max_age_min": 15}]}
+  "auth_gated": ["/api/sessions"],
+  "other_units": {
+    "cron-pinger": "Minute tick Worker, unchanged since 2026-08-21; checked by the /api/health heartbeat (lastTickAt within 15 minutes, deliveredOk true)"
+  },
+  "monitor": {"heartbeats": [{"url": "https://os.374585.xyz/api/health", "field": "lastTickAt", "max_age_min": 15, "ok_field": "deliveredOk"}]}
 }
