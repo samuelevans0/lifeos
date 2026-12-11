@@ -1,6 +1,6 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import { getVault, verifyAuthToken, setPassword } from "../db/vault.js";
-import { createSession, revokeSession, revokeAll, revokeOthers, listSessions } from "../db/sessions.js";
+import { createSession, revokeSession, revokeAll, revokeOthers, listSessions, revokeById, sessionId } from "../db/sessions.js";
 import { sessionCookie, clearCookie, readCookie, SESSION_TTL_MS } from "../lib/session.js";
 
 // Pre-auth by necessity: the client needs the salt and iteration count to
@@ -74,7 +74,7 @@ export async function handleLogin(request, env) {
   if (!(await verifyAuthToken(env.DB, body.authToken))) throw new HttpError(401, "unauthorized");
   await clearAttempts(request, env);
 
-  const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS);
+  const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS, request.headers.get("user-agent"));
   return json({ ok: true }, 200, { "set-cookie": sessionCookie(token) });
 }
 
@@ -85,7 +85,16 @@ export async function handleLogout(request, env) {
 }
 
 export async function handleSessions(request, env) {
-  return json({ sessions: await listSessions(env.DB) });
+  return json({ sessions: await listSessions(env.DB, readCookie(request)) });
+}
+
+// Signs out one other device. This device signs out with /api/logout.
+export async function handleRevokeSession(request, env) {
+  const body = await readJson(request);
+  if (typeof body.id !== "string" || !body.id) throw new HttpError(400, "missing id");
+  if (body.id === (await sessionId(readCookie(request) || ""))) throw new HttpError(400, "use sign out for this device");
+  if (!(await revokeById(env.DB, body.id))) throw new HttpError(404, "session not found");
+  return json({ ok: true });
 }
 
 export async function handleRevokeAll(request, env) {

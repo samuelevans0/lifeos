@@ -329,3 +329,63 @@ describe("password change", () => {
     expect((await call("/api/login", { method: "POST", body: JSON.stringify({ authToken: TOKEN }) })).status).toBe(200);
   });
 });
+
+describe("active session list", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+  const login = async (ua) => cookieFrom(await call("/api/login", { method: "POST", headers: { "user-agent": ua }, body: JSON.stringify({ authToken: TOKEN }) }));
+
+  it("names devices from their browser, marks this device, and never returns tokens or device ids", async () => {
+    await setup();
+    const phone = await login(IPHONE);
+    await login(MAC);
+    const res = await call("/api/sessions", { headers: { cookie: phone } });
+    const text = await res.text();
+    const { sessions } = JSON.parse(text);
+    const names = sessions.map((s) => s.name).sort();
+    expect(names).toContain("iPhone · Safari");
+    expect(names).toContain("Mac · Chrome");
+    expect(sessions.filter((s) => s.current).map((s) => s.name)).toEqual(["iPhone · Safari"]);
+    for (const s of sessions) expect(typeof s.lastSeenAt).toBe("number");
+    const tokens = (await env.DB.prepare("SELECT token, device_id FROM sessions").all()).results;
+    for (const t of tokens) {
+      expect(text).not.toContain(t.token);
+      expect(text).not.toContain(t.device_id);
+    }
+  });
+
+  it("signs out one other device by id and refuses this device's own id", async () => {
+    await setup();
+    const phone = await login(IPHONE);
+    const mac = await login(MAC);
+    const { sessions } = await (await call("/api/sessions", { headers: { cookie: phone } })).json();
+    const other = sessions.find((s) => s.name === "Mac · Chrome");
+    const mine = sessions.find((s) => s.current);
+    const self = await call("/api/sessions/revoke", { method: "POST", headers: { cookie: phone }, body: JSON.stringify({ id: mine.id }) });
+    expect(self.status).toBe(400);
+    const res = await call("/api/sessions/revoke", { method: "POST", headers: { cookie: phone }, body: JSON.stringify({ id: other.id }) });
+    expect(res.status).toBe(200);
+    expect((await call("/api/sessions", { headers: { cookie: mac } })).status).toBe(401);
+    expect((await call("/api/sessions", { headers: { cookie: phone } })).status).toBe(200);
+    const missing = await call("/api/sessions/revoke", { method: "POST", headers: { cookie: phone }, body: JSON.stringify({ id: other.id }) });
+    expect(missing.status).toBe(404);
+  });
+
+  it("drops expired sessions on the next sign-in", async () => {
+    await setup();
+    await login(MAC);
+    await env.DB.prepare("UPDATE sessions SET expires_at = 1").run();
+    await login(IPHONE);
+    const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first();
+    expect(n).toBe(1);
+  });
+
+  it("updates last seen at most every 5 minutes", async () => {
+    await setup();
+    const phone = await login(IPHONE);
+    await env.DB.prepare("UPDATE sessions SET last_seen_at = 1000").run();
+    await call("/api/sessions", { headers: { cookie: phone } });
+    const { last_seen_at } = await env.DB.prepare("SELECT last_seen_at FROM sessions").first();
+    expect(last_seen_at).toBeGreaterThan(Date.now() - 60000);
+  });
+});

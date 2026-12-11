@@ -7,7 +7,7 @@ import {
   handleLogin,
   handleLogout,
   handleSessions,
-  handleRevokeAll,
+  handleRevokeAll, handleRevokeSession,
   handlePassword,
 } from "./api/auth.js";
 import { handleSyncPull, handleSyncPush } from "./api/sync.js";
@@ -161,6 +161,7 @@ async function route(request, env, ctx) {
   if (path === "/api/logout" && method === "POST") return handleLogout(request, env);
   if (path === "/api/sessions" && method === "GET") return handleSessions(request, env);
   if (path === "/api/sessions/revoke-all" && method === "POST") return handleRevokeAll(request, env);
+  if (path === "/api/sessions/revoke" && method === "POST") return handleRevokeSession(request, env);
   if (path === "/api/password" && method === "POST") return handlePassword(request, env);
   if (path === "/api/sync" && method === "GET") return handleSyncPull(request, env);
   if (path === "/api/sync" && method === "POST") return handleSyncPush(request, env);

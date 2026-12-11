@@ -38,7 +38,9 @@ CREATE TABLE sessions (
   device_id   TEXT    NOT NULL,
   label       TEXT,
   created_at  INTEGER NOT NULL,
-  expires_at  INTEGER NOT NULL
+  expires_at  INTEGER NOT NULL,
+  last_seen_at INTEGER,
+  user_agent  TEXT
 );
 
 CREATE TABLE push_subscriptions (

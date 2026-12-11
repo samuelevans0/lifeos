@@ -19,6 +19,6 @@ export async function handleSetup(request, env) {
   }
 
   await createVault(env.DB, body);
-  const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS);
+  const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS, request.headers.get("user-agent"));
   return json({ ok: true }, 200, { "set-cookie": sessionCookie(token) });
 }
