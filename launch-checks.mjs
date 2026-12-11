@@ -90,6 +90,10 @@ export default async ({ page, context, url, view, fail, warn }) => {
   const habits = page.locator('[data-card="habits"]');
   if (!(await habits.count())) fail('signed-in home has no Habits card');
   else if (await habits.locator('.habits-error').count()) fail('the Habits card shows an error');
+  // Each dock label stays inside its own tile on a phone.
+  const spill = await page.evaluate(() => [...document.querySelectorAll('.tile-label')]
+    .filter((l) => l.scrollWidth > l.closest('.tile').clientWidth + 1).map((l) => l.textContent));
+  if (spill.length) fail(`dock labels wider than their tiles: ${spill.join(', ')}`);
   if (view !== 'desktop') return;
 
   const started = Date.now();
