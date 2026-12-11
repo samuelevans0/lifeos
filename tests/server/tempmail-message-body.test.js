@@ -24,6 +24,8 @@ it("serves the sanitized body with its own permissive CSP, deferring images by d
   const res = await authed("/api/tempmail/messages/m1/body");
   expect(res.status).toBe(200);
   expect(res.headers.get("content-security-policy")).toContain("script-src 'none'");
+  // Framed by the app itself, so same-origin framing must stay allowed.
+  expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
   const html = await res.text();
   expect(html).toContain("data-mail-src");
   expect(html).not.toContain(' src="https://x.test/a.png"');
