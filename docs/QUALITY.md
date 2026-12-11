@@ -9,13 +9,18 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 | Task | Where | Check |
 |---|---|---|
 | Unlock on a new or signed-out device | Login screen | launch-checks: form renders, 16px field on phone |
-| See today at a glance (tasks, habits, calendar, reminders) | Home cards | preview: signed-in home renders, no sideways scroll |
+| See today at a glance (tasks, habits, reminders) | Home cards | preview: signed-in home renders, no sideways scroll |
+| Tick off today's habits | Habits card | preview: the card mounts without its error line |
 | Add, edit, complete a task in a couple of taps | Tasks card | preview: add a task, read it on a second device |
-| Get reminders and the morning debrief on time | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min; monitor heartbeat 15 min |
+| Get reminders and the morning debrief on time, in his timezone | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min and `deliveredOk` (warn); monitor heartbeat 15 min with `ok_field`; debrief time compared in the saved IANA timezone (server tests) |
 | Read, search, reply to mail (own domain, Gmail, Outlook) | Mail | unit and server tests; no send in checks |
 | Hand out and read throwaway addresses | Temp Mail | server tests |
 | Track gym, finances, wishlist | Cards | unit tests |
-| Change password, sign out other devices, back up | Settings | server tests |
+| Change password, see and sign out other devices | Settings | server tests (password change signs out every other session; per-device revoke) |
+| Back up and restore his data | Settings, Backup | client tests (export, replace, merge); no off-Cloudflare server backup yet (open, below) |
+| Use mail and tasks from Claude | MCP connector Worker (`mcp/`) | `mcp/ship.json`: server tests, signed-out checks only (`/health`, OAuth metadata, `/mcp` refuses without a token); no client is registered and no mail is sent |
+| Keep the minute tick running | Pinger Worker (`cron-pinger/`) | `other_units` in `ship.json`; the `/api/health` heartbeat proves it runs |
+| Quick capture from the laptop | Omarchy helper (`omarchy/`) | no wrangler config, nothing deployed; unit tests |
 
 ## States
 
@@ -23,7 +28,8 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 - Signed out: login only; every `/api/*` data route answers 401, cross-origin writes 403 (checked).
 - Slow network: boot waits 2 s for the session check, then opens the cached shell offline with last time's data and takes the late answer when it lands.
 - Offline: service worker serves the shell network-first, cache as fallback; local-first IndexedDB data; banner while offline; reconnect remounts online.
-- Too many wrong passwords: 429 per IP for 15 minutes; the owner on another IP is unaffected.
+- Too many wrong passwords: 429 per IPv4 address or IPv6 /64 after 10 tries in 15 minutes, and for everyone after 100; counted atomically before the password check, on sign-in and on password change.
+- Too many sends: 5 seconds between messages and 200 in 24 hours, from the app and the AI connector; the compose screen shows the reason.
 - Session revoked elsewhere: next session check lands on login.
 - Empty lists: each card has its own empty line; nothing seeded.
 - Server error: card-level messages; sync retries on wake and on the 5-minute timer.
@@ -61,11 +67,11 @@ First launch and cold start
 - Old builds stranded by caching: HTML `max-age=0`, build-id asset URLs, service worker network-first for the shell. launch-check checks the cache headers.
 - Bfcache restore skipping fetches: sync runs on `visibilitychange`, which fires on restore, and on the 5-minute timer.
 - Slow cold reads outlasting a timeout: boot no longer waits on the session check past 2 s (fixed today; it was a black screen on a weak signal).
-- Deploy steps only in a runbook: `ship.json` now runs the deploy; migrations still apply by hand (DEPLOY.md section 19).
+- Deploy steps only in a runbook: `ship.json` runs the deploy; migrations still apply by hand, and the build step now compares `schema.sql` with both live databases and stops the ship on any gap (`scripts/schema-check.mjs`).
 
 Later in life
 - Editable fact duplicated as a fallback: none found; prices come live from Yahoo with a 15-minute cache and no shipped fallback numbers.
-- Scheduled jobs silently stopping: `/api/health` now reports `lastTickAt`; monitor heartbeat at 15 minutes (fixed today).
+- Scheduled jobs silently stopping: `/api/health` reports `lastTickAt` and `deliveredOk` (push failures, scheduled mail stuck or failed, a missed debrief); the monitor heartbeat alerts on either (fixed today).
 - Hardcoded dates and seasons: no year literals in client code.
 - Sync cursors and queues: cursor is `(updated_at, id)` with its index; outbox drains on load, on focus and on the 5-minute timer.
 - Free-tier ceilings: tick reads were 1.86M rows a day and growing; `idx_records_type` cuts that to about 70k (fixed today).
@@ -87,11 +93,17 @@ Things nobody listed
 - Clients overwriting server values: not re-audited today; judge pass.
 - Search: noindex everywhere is intended (private app).
 - Security basics: innerHTML only for fixed icon markup and no style attributes (pinned in `tests/client/csp-policy.test.js`).
-- Sign-in guessing: there was no limit; now 10 wrong passwords per IP per 15 minutes, checked before the password (fixed today).
+- Sign-in guessing: there was no limit; now 10 tries per IPv4 address or IPv6 /64 and 100 overall per 15 minutes, counted atomically before the password check, on `/api/login` and `/api/password` (fixed today; parallel requests proved on preview).
+- Sessions surviving a password change: changing the password signs out every other device (fixed today; proved on preview). Active sessions list device, browser and last seen, with Sign out per device; no device ids or tokens leave the server.
+- Unset secrets: mail and Temp Mail ingest refuse every request when their secret is unset (an unset secret signed as the key "undefined").
 - Preview bound to the production database: it had no bindings at all (every data route 500); now bound to `samuelos-preview` only.
-- Endpoints that send email: compose is session-only, owner-only, with no daily cap. Left as is: a stolen session is the larger problem, and a cap would block his own bulk replies.
+- Endpoints that send email: compose and the AI connector's confirmed send have a 5-second cooldown and a 200-a-day cap (fixed today). Sends through a connected Gmail or Outlook account are left to those providers' own limits.
 - AI-looking design and invented facts: judge pass.
 - Stated design targets: none open.
+- Reduced motion: one global rule stops every transition and animation, and list drag skips its glide (fixed today).
+- Deployable units: the MCP Worker has its own `ship.json`; the pinger is in `other_units`; `omarchy/` deploys nothing.
+- Launch-check debris: the check tombstones the task it adds; the earlier test rows on the preview database were tombstoned (preview only).
+- Off-platform backup: open. D1 and R2 have no scheduled copy off Cloudflare; owned by the parent thread as a Dell backup handoff.
 
 Checks that lied
 - Plan-authored tests: the checks drive the real UI on a real deployment and read results back on a second device.
@@ -99,3 +111,48 @@ Checks that lied
 - Fontless headless browser: the VM's Chromium renders the login text (the first-visit check passes).
 - Tool instrumentation reported as defects: the 401 from `/api/sessions` is expected. launch-check's reload probe reads the page at `load` without waiting for the network, so a client-rendered app reports "blank on reload" (text lands 130 to 230 ms later). Fix belongs in `launch-check.mjs`.
 - Judging before rollout finished: ship waits for the alias to serve the new build.
+
+## AI tells walk (2026-12-11)
+
+Against `AIbrain/Knowledge/AI tells Samuel spots.md`, app-relevant lines only.
+
+- Eyebrow labels over headings: removed (login, gym, wishlist, finances).
+- Icons on every heading, emoji as icons, sparkles: none; the dock uses the app's own icon set.
+- More than three radii, sizes off a scale: font sizes now on six tokens (`--t-xs` to `--t-xl`, nothing under 11px) and radii on four (`--r-xs` to `--r-lg`) plus 0 and circles; three clamp() display sizes remain.
+- Motion without reduced-motion: global reduced-motion rule; list drag skips its glide.
+- Controls that do nothing: unavailable Connect Gmail and Outlook buttons are hidden instead of shown disabled.
+- Hint and tip filler in settings: removed from debrief, notifications, exercise lists, Mail, connected accounts and Temp Mail; the iPhone line is one instruction.
+- Interface text explaining internals, `--` as punctuation: Backup and Settings copy rewritten; the backup warning states the plain fact.
+- Coaching empty states: shortened to the empty fact (tasks, wishlist, finances, Temp Mail).
+- Dashboard stat cards that restate nothing: none; home cards are the lists themselves.
+- Vague benefit copy, invented facts, gradients, glass, blobs: none found.
+- Indeterminate checkboxes with no state shown: mail select-all now draws its partial state.
+
+## Misses list re-walk (today's lines)
+
+Each line dated 2026-12-11 in `AIbrain/Knowledge/Misses Samuel has caught.md`, against this repo.
+
+- Duplicated fallback facts, hardcoded seasons, stale year copy: none (no year literals in client code; prices are live).
+- `_headers` vs worker responses, beacon in CSP, preview indexable, email obfuscation, forced asset max-age: covered above.
+- Job names with spaces: not applicable.
+- Embed blocked by own CSP: no embeds.
+- Meta `frame-ancestors`, preview with no bindings, unindexed per-minute reads: fixed today.
+- Unescaped strings into innerHTML: pinned by `tests/client/csp-policy.test.js`.
+- Limiter before password, /64 and global cap, fail closed: done (the limiter write is part of the request; a database error is a 500, not a pass).
+- Preview on the production database, captcha passing with a missing secret: preview uses its own database; ingest secrets fail closed.
+- Send endpoints without cooldown and cap: done.
+- Signups without confirmation, spreadsheet formulas, cache-busting asset routes, shared pages offline: not applicable (no signups, no sheets, assets are static and versioned, single user).
+- Password checks behind a session without a limit; sessions kept after password change: done.
+- Map naming a protection the code lacks: every protection above was found in code and tested.
+- Phone nav hidden, template subpages, domain facts, location page templates, legal "last updated": not applicable (no public pages).
+- Client fetch wiping rendered content: cards keep cached data on a failed sync.
+- Senders returning success on a missing key, heartbeat before the work: `deliveredOk` reflects actual delivery results.
+- Preview captcha rejecting its hostname: no captcha.
+- Fontless headless browser, tool instrumentation, reload probe, judging before rollout: covered under "Checks that lied".
+- Quota recorded before the send: outbound rows are written before the send, so the cap now skips failed sends (fixed today, with a test).
+- Silent success to a signed-in user: limit errors are shown on the compose screen.
+- Missing deployable unit, map from an old hub view: this map was rebuilt from the code (calendar removed; MCP, pinger and omarchy rows added).
+- Dropped clause of a numbered item: each finding ID is mapped to evidence in `docs/PROGRESS.md`.
+- Checkable facts left unverified: the guessing limit and session revocation were proved on preview, not assumed.
+- No off-platform backup: open, owned by the parent (above).
+- Launch-check debris: fixed.
