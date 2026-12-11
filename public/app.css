@@ -313,7 +313,8 @@ body.app-open .grid { overflow: hidden; }
   }
   .dock-tiles {
     display: grid;
-    grid-template-columns: repeat(8, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     gap: 0.25rem;
     width: 100%;
   }
@@ -326,9 +327,9 @@ body.app-open .grid { overflow: hidden; }
   }
   .tile:hover { border-color: transparent; }
   .tile-active { background: var(--panel); border-color: transparent; }
-  /* Eight tiles at 390px leave each label about 42px: tighter tracking keeps
-     "TEMP MAIL" and "SETTINGS" inside their own tile. */
-  .tile-label { font-size: var(--t-xs); letter-spacing: 0.02em; }
+  /* One column per tile. At 11px a long label wraps to a second line
+     rather than running into its neighbour. */
+  .tile-label { font-size: var(--t-xs); letter-spacing: 0; white-space: normal; text-align: center; line-height: 1.15; }
 
   /* 16px EXACTLY, and it has to be 16px -- not 0.95rem, not "close enough".
      iOS zooms the whole page in when you focus a control whose computed
