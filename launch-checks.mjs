@@ -71,6 +71,8 @@ export default async ({ page, context, url, view, fail, warn }) => {
   else if (!preview) {
     const age = (Date.now() - (body.lastTickAt || 0)) / 60000;
     if (!(age < 10)) fail(`cron tick last ran ${body.lastTickAt ? Math.round(age) + ' minutes ago' : 'never'}`);
+    // A push-service hiccup should not roll back a deploy; the monitor alerts on it.
+    if (body.deliveredOk === false) warn(`delivery problems: ${(body.problems || []).join('; ')}`);
   }
 
   if (!preview) return;
@@ -86,7 +88,8 @@ export default async ({ page, context, url, view, fail, warn }) => {
   if (overflow > 1) fail(`signed-in home scrolls sideways (${overflow}px too wide)`);
   if (view !== 'desktop') return;
 
-  const title = `launch-check ${new Date().toISOString()}`;
+  const started = Date.now();
+  const title = `launch-check ${new Date(started).toISOString()}`;
   try {
     const add = page.locator('.tasks-add').first();
     await add.locator('.tasks-add-stub').click();
@@ -105,4 +108,18 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await p2.getByText(title).first().waitFor({ state: 'attached', timeout: 20000 });
   } catch (e) { fail(`task added on one device did not reach a second (${e.message.split('\n')[0]})`); }
   finally { await second.close(); }
+
+  // Tasks have no delete in the app, so tombstone the check's task through
+  // the sync API to leave the preview database as it was.
+  try {
+    const pull = await page.request.get(`${origin}/api/sync?since=${started - 60000}&limit=500`);
+    const rows = (await pull.json()).rows || [];
+    const mine = rows.filter((r) => !r.deleted && r.type === 'task' && r.body.includes(title));
+    if (!mine.length) throw new Error('task not found');
+    const res = await page.request.post(`${origin}/api/sync`, {
+      headers: { origin, 'content-type': 'application/json' },
+      data: { rows: mine.map((r) => ({ id: r.id, type: r.type, body: '{}', updated_at: Date.now(), device_id: 'launch-check', deleted: 1 })) },
+    });
+    if (!res.ok()) throw new Error(`sync answered ${res.status()}`);
+  } catch (e) { fail(`could not remove the check's task (${e.message.split('\n')[0]})`); }
 };
