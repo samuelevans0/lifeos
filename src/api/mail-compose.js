@@ -1,11 +1,14 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
   getAddressById, getThread, resolveThread, insertOutboundMessage, updateOutboundStatus,
-  getMessageRow, listAttachments, attachAttachment,
+  getMessageRow, listAttachments, attachAttachment, outboundSince,
 } from "../db/mail.js";
 import { isEmail } from "../lib/validate.js";
 
 const RECIPIENTS_MAX = 20;
+// Covers the web compose and the MCP connector, which sends through here.
+export const SEND_COOLDOWN_SECONDS = 5;
+export const SEND_DAILY_MAX = 200;
 
 function toList(value) {
   const arr = Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value] : [];
@@ -94,6 +97,13 @@ export async function handleCompose(request, env) {
   if (!text.trim()) return json({ error: "message text is required" }, 400);
 
   const now = Math.floor(Date.now() / 1000);
+  const recent = await outboundSince(env.DB, now - 86400);
+  if (recent.count >= SEND_DAILY_MAX) {
+    return json({ error: `${SEND_DAILY_MAX} emails in the last 24 hours. Try again later.` }, 429);
+  }
+  if (recent.last != null && now - recent.last < SEND_COOLDOWN_SECONDS) {
+    return json({ error: "Wait a few seconds before sending another email." }, 429);
+  }
   let scheduledAt = null;
   if (body.scheduledAt != null) {
     scheduledAt = Math.floor(Number(body.scheduledAt));

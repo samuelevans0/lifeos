@@ -116,6 +116,15 @@ export async function insertInboundMessage(db, row) {
 // pass (src/api/tick.js) finds these via `scheduled_at IS NOT NULL AND
 // status IS NULL`, and turns status into 'sent'/'failed' like any other
 // dispatch -- see [[Mail: scheduled send]].
+// Outbound messages created since `sinceSec`: how many, and the newest.
+export async function outboundSince(db, sinceSec) {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS count, MAX(created_at) AS last FROM mail_messages WHERE direction = 'out' AND created_at > ?")
+    .bind(sinceSec)
+    .first();
+  return { count: row?.count || 0, last: row?.last ?? null };
+}
+
 export async function insertOutboundMessage(db, row) {
   await db.prepare(
     `INSERT INTO mail_messages (id, thread_id, address_id, direction, from_addr, to_addrs, cc_addrs,

@@ -1,5 +1,6 @@
 // tests/server/mail-compose.test.js
-import { it, expect, beforeEach, vi } from "vitest";
+import { it, expect, beforeEach, vi, describe } from "vitest";
+import { SEND_DAILY_MAX } from "../../src/api/mail-compose.js";
 import { SELF, env } from "cloudflare:test";
 import { getAuthCookie } from "./test-helpers.js";
 
@@ -189,4 +190,39 @@ it("uploads an attachment to R2 and includes it in the Resend call as base64", a
   expect(composeRes.status).toBe(200);
   const call = sendEmail.mock.calls[0][1];
   expect(call.attachments).toEqual([{ filename: "hi.txt", content: btoa("hi") }]);
+});
+
+describe("send limits", () => {
+  const send = () => authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "t" }),
+  });
+
+  it("a second send within the cooldown is refused with a clear message and nothing is sent", async () => {
+    sendEmail.mockResolvedValue({ id: "rs_c" });
+    expect((await send()).status).toBe(200);
+    const res = await send();
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toMatch(/wait a few seconds/i);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("the daily cap refuses the next send once 200 went out in 24 hours", async () => {
+    sendEmail.mockResolvedValue({ id: "rs_d" });
+    const old = Math.floor(Date.now() / 1000) - 3600;
+    await env.DB.prepare("INSERT INTO mail_threads (id, subject, folder_id, thread_key, last_message_at, updated_at) VALUES ('t-cap','s','sent','k-cap',?,?)").bind(old, old).run();
+    const stmts = [];
+    for (let i = 0; i < SEND_DAILY_MAX; i++) {
+      stmts.push(env.DB.prepare("INSERT INTO mail_messages (id, thread_id, direction, created_at) VALUES (?, 't-cap', 'out', ?)").bind(`cap-${i}`, old));
+    }
+    await env.DB.batch(stmts);
+    const res = await send();
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe("200 emails in the last 24 hours. Try again later.");
+    expect(sendEmail).not.toHaveBeenCalled();
+
+    // Older than 24 hours no longer counts.
+    await env.DB.prepare("UPDATE mail_messages SET created_at = ? WHERE thread_id = 't-cap'").bind(old - 86400).run();
+    expect((await send()).status).toBe(200);
+  });
 });
