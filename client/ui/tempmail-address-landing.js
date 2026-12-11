@@ -62,10 +62,7 @@ export function mountAddressLanding(el, { fetchImpl = fetch, onSelect, onCreate 
   const heading = document.createElement("h2");
   heading.className = "tm-h2";
   heading.textContent = "Your addresses";
-  const note = document.createElement("p");
-  note.className = "tm-sub";
-  note.textContent = "Choose one to open its inbox.";
-  headings.append(heading, note);
+  headings.append(heading);
   const createButton = document.createElement("button");
   createButton.type = "button";
   createButton.className = "tm-btn tm-btn-primary";
@@ -150,7 +147,7 @@ export function mountAddressLanding(el, { fetchImpl = fetch, onSelect, onCreate 
     if (!sorted.length) {
       const empty = document.createElement("p");
       empty.className = "tm-note";
-      empty.textContent = "No addresses yet. Make one when you need it.";
+      empty.textContent = "No addresses yet.";
       frag.append(empty);
     } else {
       for (const address of sorted) frag.append(card(address, nowSec));

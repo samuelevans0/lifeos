@@ -147,7 +147,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     fetchJson(fetchImpl, "/api/mail/accounts"),
   ]).then(([native, connected]) => {
     const addresses = native.status === "fulfilled" ? native.value.addresses || [] : [];
-    const nativeEmail = addresses.length === 1 ? addresses[0].email || "SamuelOS mail" : "SamuelOS mail";
+    const nativeEmail = addresses.length === 1 ? addresses[0].email : `${addresses.length} addresses`;
     accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail },
       ...(connected.status === "fulfilled" ? connected.value.accounts || [] : [])];
     paintAccounts();

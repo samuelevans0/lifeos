@@ -295,7 +295,7 @@ export async function mountTodo(root, { store, tasksModel }) {
         : recurringRow(item.record, today));
     }
     if (!all.length) {
-      const empty = el("li", "todo-empty", "Nothing here. Drag a task over from Tasks, or add one above.");
+      const empty = el("li", "todo-empty", "Nothing here.");
       empty.dataset.dndPlaceholder = "";
       rows.append(empty);
     }

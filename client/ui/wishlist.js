@@ -58,7 +58,7 @@ export function mountWishlist(root, { store }) {
   const panel = el("section", "wishlist-panel");
   const head = el("header", "wishlist-head");
   const heading = el("div", "wishlist-heading");
-  heading.append(el("p", "wishlist-kicker", "Personal"), el("h1", "wishlist-title", "Wishlist"));
+  heading.append(el("h1", "wishlist-title", "Wishlist"));
   const close = el("button", "wishlist-close", "Close");
   close.type = "button";
   close.setAttribute("aria-label", "Close Wishlist");
@@ -257,7 +257,7 @@ export function mountWishlist(root, { store }) {
     const boughtItems = items.filter((item) => item.purchased);
     active.textContent = "";
     bought.textContent = "";
-    if (!wanted.length) active.append(el("p", "wishlist-empty", "Keep the next good find here."));
+    if (!wanted.length) active.append(el("p", "wishlist-empty", "Nothing on the list."));
     for (const item of wanted) active.append(itemView(item));
     for (const item of boughtItems) bought.append(itemView(item));
     boughtSection.hidden = !boughtItems.length;

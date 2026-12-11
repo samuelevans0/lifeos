@@ -258,10 +258,6 @@ function buildTimezoneInput(initialValue) {
 function buildDebriefSection(fetchImpl, store, initial) {
   const wrap = section("Morning debrief");
 
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = "This is the server's own copy of the schedule -- the one the cron tick actually reads when deciding whether to send.";
-  wrap.append(hint);
 
   const form = document.createElement("form");
   form.className = "settings-form";
@@ -354,7 +350,7 @@ function buildDebriefSection(fetchImpl, store, initial) {
 // ---------------------------------------------------------------------------
 
 export const IOS_NOTIFICATIONS_HINT =
-  "On iPhone, this only works after installing to the Home Screen (Share -> Add to Home Screen) and opening it from there -- Safari itself cannot receive push.";
+  "On iPhone, add SamuelOS to the Home Screen and open it from there.";
 
 // pushManager.subscribe()'s applicationServerKey wants raw bytes, and the
 // server hands back the VAPID public key as base64url (the same encoding
@@ -462,11 +458,6 @@ function buildNotificationsSection(fetchImpl) {
   // capped in public/app.css regardless of viewport height, so a taller
   // --height alone can't bring it into view).
   wrap.dataset.section = "notifications";
-
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = "Turns the morning debrief above into a push notification on this device.";
-  wrap.append(hint);
 
   const iosHint = document.createElement("p");
   iosHint.className = "settings-hint";
@@ -736,11 +727,6 @@ function buildHabitsSection(store) {
 function buildExercisesSection(store, kind) {
   const isGym = kind === "gym";
   const wrap = section(isGym ? "Gym exercises" : "Bodyweight exercises");
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = isGym
-    ? "This is your one master Gym list. Turn weight off for exercises like pull-ups."
-    : "This is your Bodyweight list. Difficulty starts off for new exercises and can be turned on for any exercise.";
 
   const model = isGym ? createGymModel(store) : createBodyweightModel(store);
   const form = document.createElement("form");
@@ -787,7 +773,6 @@ function buildExercisesSection(store, kind) {
   archivedHeading.textContent = "Archived";
   const archivedList = document.createElement("div");
   archivedList.className = "settings-list";
-  wrap.append(hint);
   if (isGym) {
     const listDifficulty = document.createElement("label");
     listDifficulty.className = "settings-toggle-row";
@@ -1158,10 +1143,6 @@ function buildMailFolderRow(folder, fetchImpl, refresh) {
 function buildMailSection(fetchImpl) {
   const wrap = section("Mail");
 
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent = "Push notifications for your regular inbox, separate from the morning debrief and Temp Mail. AI connectors may always search, read, and save drafts; sending stays off until you enable it below.";
-  wrap.append(hint);
 
   const toggleRow = document.createElement("label");
   toggleRow.className = "settings-toggle-row";
@@ -1183,7 +1164,7 @@ function buildMailSection(fetchImpl) {
 
   const aiSendHint = document.createElement("p");
   aiSendHint.className = "settings-hint settings-guard-hint";
-  aiSendHint.textContent = "Off by default. With this off, Claude and ChatGPT can draft mail but cannot send, reply, or forward it. Every send still needs a separate approval in the conversation.";
+  aiSendHint.textContent = "While off, Claude and ChatGPT can draft but not send. Each send still needs your approval in the chat.";
 
   const status = statusLine("settings-hint");
 
@@ -1233,9 +1214,6 @@ function buildMailSection(fetchImpl) {
   const accountHeading = document.createElement("p");
   accountHeading.className = "settings-subheading";
   accountHeading.textContent = "Connected accounts";
-  const accountHint = document.createElement("p");
-  accountHint.className = "settings-hint";
-  accountHint.textContent = "Read and send Gmail or Outlook mail here after signing in with that provider.";
   const accountList = document.createElement("div");
   accountList.className = "settings-list";
   const accountActions = document.createElement("div");
@@ -1282,8 +1260,8 @@ function buildMailSection(fetchImpl) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "settings-button";
-      button.textContent = available?.[provider] ? label : `${label} (setup needed)`;
-      button.disabled = !available?.[provider];
+      if (!available?.[provider]) continue;
+      button.textContent = label;
       button.addEventListener("click", async () => {
         button.disabled = true;
         accountStatus.textContent = "Opening sign-in…";
@@ -1300,7 +1278,7 @@ function buildMailSection(fetchImpl) {
   }
 
   wrap.append(toggleRow, aiSendRow, aiSendHint, status,
-    accountHeading, accountHint, accountList, accountActions, accountStatus,
+    accountHeading, accountList, accountActions, accountStatus,
     folderHeading, folderList);
 
   getMailSettings(fetchImpl)
@@ -1338,19 +1316,10 @@ async function getTempmailSettings(fetchImpl) {
 function buildTempmailSection(fetchImpl) {
   const wrap = section("Temp Mail");
 
-  const hint = document.createElement("p");
-  hint.className = "settings-hint";
-  hint.textContent =
-    "How long a brand-new temp address lasts before it's wiped, unless you " +
-    "give it a different number when you make it. Changing this never " +
-    "affects an address that already exists -- extend or delete those from " +
-    "the Temp Mail app itself.";
-  wrap.append(hint);
-
   const form = document.createElement("form");
   form.className = "settings-form";
 
-  const hoursField = field("Default expiry (hours)");
+  const hoursField = field("New address lifetime (hours)");
   const hoursInput = document.createElement("input");
   hoursInput.type = "number";
   hoursInput.min = "1";

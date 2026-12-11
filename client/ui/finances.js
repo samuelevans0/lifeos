@@ -153,7 +153,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
 
   const head = el("header", "finance-head");
   const heading = el("div", "finance-heading");
-  heading.append(el("p", "finance-kicker", "Personal"), el("h1", "finance-title", "Finances"));
+  heading.append(el("h1", "finance-title", "Finances"));
   const headActions = el("div", "finance-head-actions");
   const hideButton = el("button", "finance-button");
   hideButton.type = "button";
@@ -846,7 +846,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     reorderHint.hidden = holdings.length < 2;
     list.textContent = "";
     if (!holdings.length) {
-      list.append(el("p", "finance-empty", "Nothing here yet. Tap + to add a bank account, cash, stock, coin or metal."));
+      list.append(el("p", "finance-empty", "Nothing here yet."));
       return;
     }
     for (const kind of kindOrder) {

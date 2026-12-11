@@ -51,7 +51,7 @@ export function mountGym(root, { store }) {
   const panel = el("section", "gym-panel");
   const head = el("header", "gym-head");
   const heading = el("div", "gym-heading");
-  heading.append(el("p", "gym-kicker", "Training"), el("h1", "gym-title", "Today’s workout"));
+  heading.append(el("h1", "gym-title", "Today’s workout"));
   const close = el("button", "gym-close", "Close");
   close.type = "button";
   close.setAttribute("aria-label", "Close Training");

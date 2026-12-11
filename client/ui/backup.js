@@ -34,7 +34,7 @@ const BACKUP_TYPES = ["task", "project", "habit", "habit_entry", "habit_pause", 
 // everything. The UI must say so in these words rather than leave the owner
 // to infer it from the file happening to be readable.
 export const UNENCRYPTED_NOTICE =
-  "This file is not encrypted. Anyone who can open it can read every task and habit in plain text -- where you store it matters.";
+  "This file is not encrypted. Anyone who opens it can read your tasks and habits.";
 
 async function currentRecords(store) {
   const map = new Map();
@@ -323,7 +323,7 @@ function todayStamp() {
 // be overwritten.
 function summarize(counts, mode) {
   if (mode === "replace") {
-    return `${counts.added} to add, ${counts.newer} to overwrite with the file's copy, ${counts.unchanged} already match -- recency is ignored in Replace mode.`;
+    return `${counts.added} to add, ${counts.newer} to overwrite, ${counts.unchanged} already match.`;
   }
   return `${counts.added} to add, ${counts.newer} to update, ${counts.unchanged} unchanged (yours is newer or the same).`;
 }
@@ -367,10 +367,6 @@ export function buildBackupSection(store) {
   wrap.append(exportButton, exportStatus);
 
   // --- Import ---------------------------------------------------------------
-  const importHint = document.createElement("p");
-  importHint.className = "settings-hint";
-  importHint.textContent = "Choose a backup file, pick a mode, then review before anything is applied.";
-  wrap.append(importHint);
 
   const fileField = document.createElement("div");
   fileField.className = "settings-field";
@@ -393,7 +389,7 @@ export function buildBackupSection(store) {
   modeReplace.className = "settings-checkbox";
   const modeReplaceText = document.createElement("span");
   modeReplaceText.textContent =
-    "Replace -- make my data match this file exactly (overwrites local changes, even newer ones, and removes anything not in the file)";
+    "Replace: match this file exactly";
   modeReplaceRow.append(modeReplace, modeReplaceText);
 
   const modeMergeRow = document.createElement("label");
@@ -405,7 +401,7 @@ export function buildBackupSection(store) {
   modeMerge.className = "settings-checkbox";
   modeMerge.checked = true;
   const modeMergeText = document.createElement("span");
-  modeMergeText.textContent = "Merge -- add what's missing, never overwrite a newer local record";
+  modeMergeText.textContent = "Merge: add what's missing, keep newer changes";
   modeMergeRow.append(modeMerge, modeMergeText);
 
   wrap.append(modeReplaceRow, modeMergeRow);
@@ -468,7 +464,7 @@ export function buildBackupSection(store) {
     confirmButton.disabled = true;
     try {
       const counts = await importBackup(store, pendingParsed, { mode: pendingMode });
-      setStatus(importStatus, `Import complete -- ${summarize(counts, pendingMode)}`, true);
+      setStatus(importStatus, `Imported. ${summarize(counts, pendingMode)}`, true);
       summary.textContent = "";
       fileInput.value = "";
     } catch {

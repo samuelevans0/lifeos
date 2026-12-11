@@ -16,10 +16,6 @@ function buildPanel(mode) {
   const panel = document.createElement("div");
   panel.className = "auth-panel";
 
-  const kicker = document.createElement("p");
-  kicker.className = "auth-kicker";
-  kicker.textContent = "SamuelOS · Vault";
-
   const heading = document.createElement("h1");
   heading.className = "auth-heading";
   heading.textContent = mode === "setup" ? "First run" : "Welcome back";
@@ -31,7 +27,7 @@ function buildPanel(mode) {
       ? `Set a password to create your vault. Minimum ${MIN_PASSWORD_LENGTH} characters.`
       : "Enter your password to continue.";
 
-  panel.append(kicker, heading, hint);
+  panel.append(heading, hint);
   wrap.append(panel);
   return { wrap, panel };
 }
