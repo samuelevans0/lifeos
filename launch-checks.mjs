@@ -1,0 +1,105 @@
+// Project checks for `launch-check` (run by `ship` and the nightly monitor).
+// Production: signed-out checks only; nothing here writes to Samuel's data.
+// Preview (*.samuelos.pages.dev) and local runs: preview deployments are bound
+// to the throwaway `samuelos-preview` D1, so they also sign in and add a task
+// on one device and read it back on a second. The preview vault password is
+// in ~/.config/samuelos/preview-password on the dispatcher VM.
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+const PREVIEW_PASSWORD_FILE = join(homedir(), '.config/samuelos/preview-password');
+
+async function signIn(page, password) {
+  const heading = page.locator('.auth-panel h1, h1').first();
+  await page.locator('form.auth-form').waitFor({ timeout: 20000 });
+  const firstRun = (await heading.textContent())?.includes('First run');
+  await page.locator('#auth-password').fill(password);
+  if (firstRun) await page.locator('#auth-confirm').fill(password);
+  await page.locator('.auth-submit').click();
+  await page.locator('.card').first().waitFor({ timeout: 30000 });
+}
+
+export default async ({ page, context, url, view, fail, warn }) => {
+  const { origin, hostname } = new URL(url);
+  const preview = /\.samuelos\.pages\.dev$/.test(hostname) || hostname === 'localhost' || hostname === '127.0.0.1';
+  const get = (path, opts = {}) => context.request.fetch(origin + path, { timeout: 20000, maxRedirects: 0, ...opts });
+
+  // A signed-out device gets the password form, and nothing else.
+  await page.goto(url, { waitUntil: 'load' });
+  if (!(await page.locator('form.auth-form').waitFor({ timeout: 20000 }).then(() => true, () => false))) {
+    fail('no sign-in form for a signed-out device');
+    return;
+  }
+  if (view === 'phone') {
+    const size = await page.locator('#auth-password').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    if (size < 16) fail(`password field is ${size}px, so iPhone zooms the page on focus`);
+  }
+
+  // Frame protection and HTTPS pinning (a meta CSP cannot carry frame-ancestors).
+  const shell = await get('/');
+  const h = shell.headers();
+  if (h['x-frame-options'] !== 'DENY') fail(`app shell X-Frame-Options is ${h['x-frame-options'] || 'missing'}`);
+  if (!/frame-ancestors 'none'/.test(h['content-security-policy'] || '')) fail('app shell has no frame-ancestors header');
+  if (origin.startsWith('https:') && !/max-age=\d{7,}/.test(h['strict-transport-security'] || '')) fail('no HSTS header');
+  if (!/noindex/.test(h['x-robots-tag'] || '')) fail('app shell is not noindex');
+
+  // Data stays behind the session and the origin gate.
+  const sync = await get('/api/sync?since=0');
+  if (sync.status() !== 401) fail(`GET /api/sync without a session answered ${sync.status()}, not 401`);
+  const forged = await get('/api/sync', { method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'application/json' }, data: '{}' });
+  if (forged.status() !== 403) fail(`cross-origin POST /api/sync answered ${forged.status()}, not 403`);
+
+  // Installable PWA: manifest and its icons load.
+  const manifest = await get('/manifest.webmanifest');
+  if (!manifest.ok()) fail(`manifest answered ${manifest.status()}`);
+  else {
+    const m = await manifest.json().catch(() => null);
+    if (!m?.icons?.length) fail('manifest has no icons');
+    for (const icon of m?.icons || []) {
+      const r = await get(new URL(icon.src, origin + '/').pathname);
+      if (!r.ok()) fail(`manifest icon ${icon.src} answered ${r.status()}`);
+    }
+  }
+
+  // The minute tick (reminders, debrief, scheduled mail) is alive.
+  const health = await get('/api/health');
+  const body = await health.json().catch(() => null);
+  if (!health.ok() || !body?.ok) fail(`/api/health answered ${health.status()}`);
+  else if (!preview) {
+    const age = (Date.now() - (body.lastTickAt || 0)) / 60000;
+    if (!(age < 10)) fail(`cron tick last ran ${body.lastTickAt ? Math.round(age) + ' minutes ago' : 'never'}`);
+  }
+
+  if (!preview) return;
+
+  // Preview only, on the throwaway database: sign in, add a task, and read it
+  // back on a second device. One device per view keeps the run short.
+  let password;
+  try { password = readFileSync(PREVIEW_PASSWORD_FILE, 'utf8').trim(); }
+  catch { fail(`cannot run the signed-in flow: ${PREVIEW_PASSWORD_FILE} is missing`); return; }
+  await signIn(page, password).catch((e) => fail(`sign-in failed (${e.message.split('\n')[0]})`));
+  if (!(await page.locator('.card').count())) return;
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 1) fail(`signed-in home scrolls sideways (${overflow}px too wide)`);
+  if (view !== 'desktop') return;
+
+  const title = `launch-check ${new Date().toISOString()}`;
+  try {
+    await page.locator('.tasks-add-stub').first().click();
+    await page.locator('.tasks-add-input').fill(title);
+    const pushed = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.ok(), { timeout: 20000 });
+    await page.locator('.tasks-add-submit').click();
+    await page.getByText(title).first().waitFor({ state: 'attached', timeout: 10000 });
+    await pushed;
+  } catch (e) { fail(`adding a task failed (${e.message.split('\n')[0]})`); return; }
+
+  const second = await context.browser().newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const p2 = await second.newPage();
+    await p2.goto(url, { waitUntil: 'load' });
+    await signIn(p2, password);
+    await p2.getByText(title).first().waitFor({ state: 'attached', timeout: 20000 });
+  } catch (e) { fail(`task added on one device did not reach a second (${e.message.split('\n')[0]})`); }
+  finally { await second.close(); }
+};

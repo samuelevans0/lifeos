@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { syncStatusLabel, startSyncing, reconnectAction } from "../../client/main.js";
+import { syncStatusLabel, startSyncing, reconnectAction, settleWithin } from "../../client/main.js";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
 
@@ -141,5 +141,18 @@ describe("reconnectAction", () => {
     expect(reconnectAction(false, "shell")).toBe("none");
     expect(reconnectAction(false, "login")).toBe("none");
     expect(reconnectAction(false, "shell-offline")).toBe("none");
+  });
+});
+
+// boot() waits this long for the session check before opening the cached
+// shell offline, so a weak signal never leaves the owner on a black screen.
+describe("settleWithin", () => {
+  it("returns the answer when it arrives in time", async () => {
+    await expect(settleWithin(Promise.resolve("authenticated"), 50, null)).resolves.toBe("authenticated");
+  });
+
+  it("returns the fallback when the answer is slower than the wait", async () => {
+    const slow = new Promise((resolve) => setTimeout(() => resolve("authenticated"), 200));
+    await expect(settleWithin(slow, 20, null)).resolves.toBeNull();
   });
 });

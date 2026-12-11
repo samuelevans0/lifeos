@@ -762,21 +762,23 @@ export function reconnectAction(offline, screen) {
   return "shell";
 }
 
+function applySession(result) {
+  const action = reconnectAction(shellOffline, screenFor(result));
+  if (action === "login") {
+    mountLoginScreen();
+    return;
+  }
+  // Remount rather than patch. Going online means starting a sync engine,
+  // dropping the banner and re-reading every card from a store that is
+  // about to be written to -- which is precisely what enterShell(false)
+  // already does, correctly, in one place.
+  if (action === "shell") enterShell(false);
+}
+
 function reconnect() {
   if (!shellOffline) return;
   checkSession(fetch)
-    .then((result) => {
-      const action = reconnectAction(shellOffline, screenFor(result));
-      if (action === "login") {
-        mountLoginScreen();
-        return;
-      }
-      // Remount rather than patch. Going online means starting a sync engine,
-      // dropping the banner and re-reading every card from a store that is
-      // about to be written to -- which is precisely what enterShell(false)
-      // already does, correctly, in one place.
-      if (action === "shell") enterShell(false);
-    })
+    .then(applySession)
     .catch(() => {
       // checkSession rejecting IS the offline answer. Nothing to do but wait.
     });
@@ -849,8 +851,31 @@ function mountLoginScreen() {
 // enterShell()'s "shell" branch is the first authenticated call site in
 // main.js, and wireSync()'s guardedFetch is what routes a 401 back through
 // mountLoginScreen() -- see startSyncing() and wireSync() above.
+// How long boot waits for the session check before showing the cached shell.
+// On a weak signal the check can take many seconds, and until it answers the
+// screen is black even though the shell and the owner's data are already on
+// the device. Past this wait the app opens offline with last time's data and
+// takes the late answer (online shell or login) when it lands.
+const BOOT_WAIT_MS = 2000;
+
+// Resolves with the promise's value, or with `fallback` once `ms` passes.
+export function settleWithin(promise, ms, fallback) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function boot() {
-  const screen = screenFor(await checkSession(fetch));
+  const session = checkSession(fetch);
+  const first = await settleWithin(session, BOOT_WAIT_MS, null);
+  if (first === null) {
+    enterShell(true);
+    session.then(applySession);
+    return;
+  }
+  const screen = screenFor(first);
   if (screen === "login") {
     mountLoginScreen();
     return;
