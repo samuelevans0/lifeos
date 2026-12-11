@@ -86,6 +86,10 @@ export default async ({ page, context, url, view, fail, warn }) => {
   if (!(await page.locator('.card').count())) return;
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 1) fail(`signed-in home scrolls sideways (${overflow}px too wide)`);
+  // Habits is the other daily card: it must mount, not show its error line.
+  const habits = page.locator('[data-card="habits"]');
+  if (!(await habits.count())) fail('signed-in home has no Habits card');
+  else if (await habits.locator('.habits-error').count()) fail('the Habits card shows an error');
   if (view !== 'desktop') return;
 
   const started = Date.now();
