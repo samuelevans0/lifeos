@@ -27,6 +27,11 @@ CREATE TABLE records (
 -- updated_at is this index's leftmost column, so every query the old one
 -- served is served here too, and carrying both would cost writes for nothing.
 CREATE INDEX idx_records_updated_id ON records(updated_at, id);
+-- The every-minute tick, the debrief and mail push all read one type
+-- (`reminder`) with `WHERE type = ? AND deleted = 0`. Without this index each
+-- of those calls scanned every record: 1.8M D1 rows read a day in 2026-12,
+-- growing with the table, against an account-wide 5M/day free-tier cap.
+CREATE INDEX idx_records_type ON records(type, deleted);
 
 CREATE TABLE sessions (
   token       TEXT    PRIMARY KEY,

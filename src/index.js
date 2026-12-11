@@ -70,6 +70,16 @@ function withHeaders(response) {
   r.headers.set("X-Robots-Tag", NOINDEX);
   r.headers.set("X-Content-Type-Options", "nosniff");
   r.headers.set("Referrer-Policy", "no-referrer");
+  r.headers.set("Strict-Transport-Security", "max-age=31536000");
+  // frame-ancestors is ignored in a <meta> CSP, so framing is refused here.
+  // The mail and tempmail bodies carry their own CSP and are framed by the
+  // app itself, so they allow same-origin framing only.
+  if (r.headers.has("Content-Security-Policy")) {
+    r.headers.set("X-Frame-Options", "SAMEORIGIN");
+  } else {
+    r.headers.set("X-Frame-Options", "DENY");
+    r.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  }
   return r;
 }
 
@@ -78,7 +88,12 @@ async function route(request, env, ctx) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
 
-  if (path === "/api/health") return json({ ok: true });
+  // lastTickAt is the cron pinger's heartbeat (debrief_state.last_tick_at, ms),
+  // public so the uptime monitor can alert when the minute tick stops.
+  if (path === "/api/health") {
+    const row = await env.DB.prepare("SELECT last_tick_at FROM debrief_state WHERE id = 1").first();
+    return json({ ok: true, lastTickAt: row?.last_tick_at ?? null });
+  }
 
   // Machine endpoint: own auth (HMAC, src/lib/hmac.js), no origin check, no
   // session. This branch MUST come before both gates below -- a

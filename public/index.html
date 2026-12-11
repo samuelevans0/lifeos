@@ -15,8 +15,11 @@
 <!-- Pinned by tests/client/csp-policy.test.js. style-src stays 'self' with no
      'unsafe-inline': CSSOM writes (el.style.x, style.setProperty) are not
      governed by CSP, so the runtime drag offsets and column counts work; only
-     style="..." markup and setAttribute("style") are blocked. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'">
+     style="..." markup and setAttribute("style") are blocked.
+     cloudflareinsights.com is the zone's own injected analytics beacon.
+     frame-ancestors is not here: browsers ignore it in a meta tag, so
+     src/index.js sends it (and X-Frame-Options) as a header. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://cloudflareinsights.com; img-src 'self' data:; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>SamuelOS</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">

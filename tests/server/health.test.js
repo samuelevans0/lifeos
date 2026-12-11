@@ -21,10 +21,29 @@ describe("health", () => {
     await env.DB.prepare("DELETE FROM sessions").run();
   });
 
-  it("returns ok", async () => {
+  it("returns ok with no tick recorded yet", async () => {
+    await env.DB.prepare("DELETE FROM debrief_state").run();
     const res = await call("/api/health");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, lastTickAt: null });
+  });
+
+  // The uptime monitor reads this field to alert when the minute tick stops.
+  it("reports the cron pinger's last tick", async () => {
+    await env.DB.prepare(
+      "INSERT INTO debrief_state (id, last_tick_at) VALUES (1, 1796000000000) ON CONFLICT(id) DO UPDATE SET last_tick_at = excluded.last_tick_at",
+    ).run();
+    const res = await call("/api/health");
+    expect(await res.json()).toEqual({ ok: true, lastTickAt: 1796000000000 });
+  });
+
+  // frame-ancestors in public/index.html's meta CSP is ignored by browsers,
+  // so these headers are the only thing stopping another site framing the app.
+  it("refuses framing and pins HTTPS on every response", async () => {
+    const res = await call("/api/health");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
   });
 
   it("noindexes every response", async () => {

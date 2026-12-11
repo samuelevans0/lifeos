@@ -40,8 +40,11 @@ describe("the app shell CSP", () => {
     expect(csp, "no CSP meta tag in public/index.html").not.toBeNull();
   });
 
-  it("allows no script but this origin's own bundle", () => {
-    expect(policy["script-src"]).toEqual(["'self'"]);
+  // Cloudflare injects its analytics beacon into every HTML response on the
+  // 374585.xyz zone; without these two sources the page logs a CSP error on
+  // every load. Nothing else from off-origin may run or be called.
+  it("allows no script but this origin's own bundle and the zone's beacon", () => {
+    expect(policy["script-src"]).toEqual(["'self'", "https://static.cloudflareinsights.com"]);
   });
 
   it("allows no inline style; CSSOM writes do not need it", () => {
@@ -50,13 +53,18 @@ describe("the app shell CSP", () => {
 
   it("defaults to this origin only, and names the dangerous sinks", () => {
     expect(policy["default-src"]).toEqual(["'self'"]);
-    expect(policy["connect-src"]).toEqual(["'self'"]);
+    expect(policy["connect-src"]).toEqual(["'self'", "https://cloudflareinsights.com"]);
     expect(policy["font-src"]).toEqual(["'self'"]);
     expect(policy["img-src"]).toEqual(["'self'", "data:"]);
     expect(policy["base-uri"]).toEqual(["'none'"]);
     expect(policy["form-action"]).toEqual(["'none'"]);
-    expect(policy["frame-ancestors"]).toEqual(["'none'"]);
     expect(policy["object-src"]).toEqual(["'none'"]);
+  });
+
+  // Browsers ignore frame-ancestors in a meta tag and log an error for it.
+  // src/index.js sends it as a header instead (tests/server/health.test.js).
+  it("leaves frame-ancestors to the response header", () => {
+    expect(policy["frame-ancestors"]).toBeUndefined();
   });
 
   it("lets no image in from the network -- remote images in mail would track the reader", () => {
