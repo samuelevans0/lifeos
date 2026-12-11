@@ -12,7 +12,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="theme-color" content="#101312">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<!-- See tests/client/csp-policy.test.js, which pins every rule below.
+     style-src carries 'unsafe-inline' because twelve places in client/ set a
+     computed value through CSSOM rather than a class -- dnd.js's drag
+     transform, shell.js's card count, the mail and tempmail swipe offsets,
+     the gym column count, the address-usage bars. None of those can be a
+     stylesheet class, because the value is measured at runtime. Under a bare
+     `style-src 'self'` Chrome refuses every one of them and logs a violation,
+     which silently stops the drag from following the pointer and pins the
+     home grid to its 2-column fallback. Inline CSS cannot run script, and
+     every string in this app goes in through textContent (no innerHTML), so
+     the allowance costs nothing. script-src stays 'self' with no exception. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'">
 <title>SamuelOS</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
