@@ -3,13 +3,36 @@
   "build": "npm run build && node --no-warnings scripts/schema-check.mjs samuelos-db samuelos-preview",
   "preview": "npx wrangler@4 pages deploy public --project-name samuelos --branch preview --commit-dirty=true",
   "deploy": "npx wrangler@4 pages deploy public --project-name samuelos --branch main --commit-dirty=true",
-  "url": ["https://os.374585.xyz/"],
+  "url": [
+    "https://os.374585.xyz/"
+  ],
   "index": false,
   "pages_project": "samuelos",
   "checks": "launch-checks.mjs",
-  "auth_gated": ["/api/sessions"],
+  "auth_gated": [
+    "/api/sessions"
+  ],
   "other_units": {
     "cron-pinger": "Minute tick Worker, unchanged since 2026-08-21; checked by the /api/health heartbeat (lastTickAt within 15 minutes, deliveredOk true)"
   },
-  "monitor": {"heartbeats": [{"url": "https://os.374585.xyz/api/health", "field": "lastTickAt", "max_age_min": 15, "ok_field": "deliveredOk"}]}
+  "monitor": {
+    "heartbeats": [
+      {
+        "url": "https://os.374585.xyz/api/health",
+        "field": "lastTickAt",
+        "max_age_min": 15,
+        "ok_field": "deliveredOk"
+      }
+    ]
+  },
+  "limits": [
+    {
+      "path": "/api/login",
+      "cap": 10,
+      "body": {
+        "authToken": "wrong",
+        "deviceId": "ship-limit-check"
+      }
+    }
+  ]
 }

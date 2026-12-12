@@ -17,7 +17,7 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 | Hand out and read throwaway addresses | Temp Mail | server tests |
 | Track gym, finances, wishlist | Cards | unit tests |
 | Change password, see and sign out other devices | Settings | server tests (password change signs out every other session; per-device revoke) |
-| Back up and restore his data | Settings, Backup | client tests (export, replace, merge); no off-Cloudflare server backup yet (open, below) |
+| Back up and restore his data | Settings, Backup | client tests (export, replace, merge); nightly copy of `samuelos-db` and the `samuelos-mail` bucket off Cloudflare (`Home Server/cloudflare-backup`, run from the Dell) |
 | Use mail and tasks from Claude | MCP connector Worker (`mcp/`) | `mcp/ship.json`: server tests, signed-out checks only (`/health`, OAuth metadata, `/mcp` refuses without a token); no client is registered and no mail is sent |
 | Keep the minute tick running | Pinger Worker (`cron-pinger/`) | `other_units` in `ship.json`; the `/api/health` heartbeat proves it runs |
 | Quick capture from the laptop | Omarchy helper (`omarchy/`) | no wrangler config, nothing deployed; unit tests |
@@ -93,7 +93,7 @@ Things nobody listed
 - Clients overwriting server values: not re-audited today; judge pass.
 - Search: noindex everywhere is intended (private app).
 - Security basics: innerHTML only for fixed icon markup and no style attributes (pinned in `tests/client/csp-policy.test.js`).
-- Sign-in guessing: there was no limit; now 10 tries per IPv4 address or IPv6 /64 and 100 overall per 15 minutes, counted atomically before the password check, on `/api/login` and `/api/password` (fixed today; parallel requests proved on preview).
+- Sign-in guessing: there was no limit; now 10 tries per IPv4 address or IPv6 /64 and 100 overall per 15 minutes, counted atomically before the password check, on `/api/login` and `/api/password` (fixed today). `ship.json` `limits` fires 15 parallel wrong logins at the preview on every ship and refuses if more than 10 get past the limiter. `/api/password` shares the same counter but sits behind the session gate, so its race is covered by server tests, not by `limits`.
 - Sessions surviving a password change: changing the password signs out every other device (fixed today; proved on preview). Active sessions list device, browser and last seen, with Sign out per device; no device ids or tokens leave the server.
 - Unset secrets: mail and Temp Mail ingest refuse every request when their secret is unset (an unset secret signed as the key "undefined").
 - Preview bound to the production database: it had no bindings at all (every data route 500); now bound to `samuelos-preview` only.
@@ -103,7 +103,7 @@ Things nobody listed
 - Reduced motion: one global rule stops every transition and animation, and list drag skips its glide (fixed today).
 - Deployable units: the MCP Worker has its own `ship.json`; the pinger is in `other_units`; `omarchy/` deploys nothing.
 - Launch-check debris: the check tombstones the task it adds; the earlier test rows on the preview database were tombstoned (preview only).
-- Off-platform backup: open. D1 and R2 have no scheduled copy off Cloudflare; owned by the parent thread as a Dell backup handoff.
+- Off-platform backup: the nightly Dell job (`Home Server/cloudflare-backup/backup.py`) exports `samuelos-db` and the `samuelos-mail` bucket; `ship` refuses an R2 bucket that job does not list. Built and owned by the parent thread, not checked here.
 
 Checks that lied
 - Plan-authored tests: the checks drive the real UI on a real deployment and read results back on a second device.
@@ -154,5 +154,5 @@ Each line dated 2026-12-11 in `AIbrain/Knowledge/Misses Samuel has caught.md`, a
 - Missing deployable unit, map from an old hub view: this map was rebuilt from the code (calendar removed; MCP, pinger and omarchy rows added).
 - Dropped clause of a numbered item: each finding ID is mapped to evidence in `docs/PROGRESS.md`.
 - Checkable facts left unverified: the guessing limit and session revocation were proved on preview, not assumed.
-- No off-platform backup: open, owned by the parent (above).
+- No off-platform backup: covered by the nightly Dell job (above).
 - Launch-check debris: fixed.
