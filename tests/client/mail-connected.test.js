@@ -15,6 +15,7 @@ function node() {
     set textContent(next) { value = next; if (next === "") children.length = 0; },
     get childElementCount() { return children.length; },
     append(...items) { children.push(...items); },
+    replaceChildren(...items) { children.length = 0; children.push(...items); },
     insertBefore(item, before) { children.splice(children.indexOf(before), 0, item); },
     setAttribute() {},
     addEventListener(type, listener) { listeners.set(type, listener); },
@@ -27,7 +28,7 @@ function node() {
 afterEach(() => { clearCachedInboxes(); vi.unstubAllGlobals(); });
 
 it("shows a retry after a temporary inbox error and loads conversations on retry", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   let attempts = 0;
   const fetchImpl = vi.fn(async () => {
     attempts++;
@@ -51,7 +52,7 @@ it("shows a retry after a temporary inbox error and loads conversations on retry
 });
 
 it("shows the previous Gmail inbox immediately while revalidating it", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   const account = { id: "cached-gmail", email: "cached@example.test" };
   const firstRoot = node();
   const first = mountConnectedInbox(firstRoot, {
@@ -74,7 +75,7 @@ it("shows the previous Gmail inbox immediately while revalidating it", async () 
 });
 
 it("paints a saved unified inbox before account discovery or Gmail responds", () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   const stored = new Map();
   vi.stubGlobal("localStorage", {
     getItem: (key) => stored.get(key) ?? null,
@@ -107,7 +108,7 @@ it("paints a saved unified inbox before account discovery or Gmail responds", ()
 });
 
 it("shows the SamuelOS address in the same selectable inbox UI and archives selected mail", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   const calls = [];
   const fetchImpl = vi.fn(async (path, init) => {
     calls.push([path, init]);
@@ -132,7 +133,7 @@ it("shows the SamuelOS address in the same selectable inbox UI and archives sele
 });
 
 it("combines native and Gmail conversations with the same avatar and checkbox rows", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   const actions = [];
   const fetchImpl = vi.fn(async (path, init) => {
     if (init?.method) { actions.push([path, init]); return Response.json({ ok: true }); }
@@ -157,7 +158,7 @@ it("combines native and Gmail conversations with the same avatar and checkbox ro
 });
 
 it("keeps the native inbox visible when connected account listing fails", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   const fetchImpl = vi.fn(async (path) => {
     if (path === "/api/mail/accounts") return new Response("{}", { status: 502 });
     if (path === "/api/mail/addresses") return Response.json({ addresses: [{ email: "samuel@samuelevans.me" }] });
@@ -172,7 +173,7 @@ it("keeps the native inbox visible when connected account listing fails", async 
 });
 
 it("keeps saved conversations visible while a background account refresh fails", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   const store = new Map();
   vi.stubGlobal("localStorage", {
     getItem: (key) => store.get(key) ?? null,
@@ -194,7 +195,7 @@ it("keeps saved conversations visible while a background account refresh fails",
 });
 
 it("recovers a conversation view after its first load fails", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   let attempts = 0;
   const fetchImpl = vi.fn(async () => {
     attempts++;
@@ -216,7 +217,7 @@ it("recovers a conversation view after its first load fails", async () => {
 });
 
 it("retries a failed connected-account conversation without leaving Mail", async () => {
-  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
   let attempts = 0;
   const fetchImpl = vi.fn(async () => {
     attempts++;
