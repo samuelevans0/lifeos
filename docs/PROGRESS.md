@@ -1,5 +1,16 @@
 # Build log
 
+## Quality audit round 2, 2026-12-12
+
+- Security: F1-F6 fixed. Login limiter is atomic, keyed per IPv4 or /64, with a 10-per-IP and 100-global cap shared by `/api/password`; a password change signs out every other session; unset secrets fail closed; send endpoints are rate limited, and failed sends no longer use up the cooldown or daily cap.
+- Proved on preview: F3 (session B answers 401 after a password change from A, then restored) and F2 (25 parallel wrong logins: 401 x9, 429 x16, Retry-After set).
+- K1 `/api/health` reports `deliveredOk` and problems; K2 the launch check tombstones its own task; schema check runs in the build against both databases.
+- Phone dock: one column per tile, wrapping 11px labels, launch check fails on any label wider than its tile. Unicode arrow icons replaced with SVG line icons.
+- Production `82f0c9ed` (launch check 0 failures, 2 transient delivery warnings), rollback `c5764622`. MCP Worker shipped through `ship`: version `13b831fd`, launch check 0/0.
+- Not in production yet: the dock and icon fixes. Ship's `limits` race stops every ship because its urllib requests get Cloudflare 403 (error 1010, default User-Agent) and ship counts 403 as "got through". Fix belongs in assistant-stack `quality/ship`.
+- Known limit: at 320px wide the dock labels still overflow.
+- Suite 834/834.
+
 ## Quality audit, 2026-12-11
 
 - Fallback model's handover reviewed: its `style-src 'unsafe-inline'` was based on a false CSSOM claim (Chromium 143 applies `el.style` writes under `style-src 'self'`); reverted and pinned in `tests/client/csp-policy.test.js`. Its `labelSpan` and test-script stamp kept.
