@@ -1131,7 +1131,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     }
   }
 
-  async function refreshPrices() {
+  async function refreshPrices(fresh = false) {
     const symbols = [...new Set(holdings
       .filter((h) => !Number.isFinite(h.manualPrice))
       .map(priceSymbol)
@@ -1142,7 +1142,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     renderSummary();
     let result = null;
     try {
-      const res = await fetchImpl(`/api/prices?symbols=${encodeURIComponent(symbols.join(","))}`);
+      const res = await fetchImpl(`/api/prices?symbols=${encodeURIComponent(symbols.join(","))}${fresh ? "&fresh=1" : ""}`);
       if (res.ok) result = await res.json();
     } catch {
       result = null;
@@ -1170,7 +1170,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     renderAll();
     store.setMeta(HIDDEN_KEY, hidden).catch(() => {});
   });
-  refreshButton.addEventListener("click", refreshPrices);
+  refreshButton.addEventListener("click", () => refreshPrices(true));
 
   function onKeydown(event) {
     if (event.key !== "Escape") return;

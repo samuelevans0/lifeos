@@ -4,7 +4,11 @@
 //
 // Yahoo's chart endpoint covers stocks, crypto (BTC-USD) and metal futures
 // (GC=F etc.) with one request per symbol. Each answer is kept in the edge
-// cache for 15 minutes, so reopening the app does not hit Yahoo again.
+// cache for 15 minutes, so reopening the app does not hit Yahoo again;
+// ?fresh=1 (the Refresh prices button) skips the cached copy.
+//
+// Metals are asked for by their futures symbols, but valued at the spot
+// price from gold-api.com, falling back to the futures price if it fails.
 import { json, HttpError } from "../lib/http.js";
 
 const SYMBOL = /^[A-Z0-9^][A-Z0-9.=^-]{0,19}$/;
@@ -42,7 +46,26 @@ export async function searchCoins(ticker, fetchImpl = fetch) {
   return [...coins].map(([symbol, name]) => ({ symbol, name }));
 }
 
+const SPOT = { "GC=F": "XAU", "SI=F": "XAG", "PL=F": "XPT", "PA=F": "XPD" };
+
+async function fetchSpot(metal, fetchImpl) {
+  try {
+    const res = await fetchImpl(`https://api.gold-api.com/price/${metal}`);
+    if (!res.ok) return null;
+    const body = await res.json();
+    if (body?.currency !== "USD" || !Number.isFinite(body.price) || body.price <= 0) return null;
+    const asOf = Date.parse(body.updatedAt);
+    return { price: body.price, name: `${body.name || metal} spot`, asOf: Number.isFinite(asOf) ? asOf : Date.now() };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchQuote(symbol, { fetchImpl = fetch } = {}) {
+  if (SPOT[symbol]) {
+    const spot = await fetchSpot(SPOT[symbol], fetchImpl);
+    if (spot) return spot;
+  }
   const quote = await fetchChart(symbol, fetchImpl);
   if (quote.error !== "not found" || !/^[A-Z0-9]+-USD$/.test(symbol)) return quote;
   // A coin saved before ids were picked (TRUMP-USD) takes the top numbered
@@ -97,11 +120,12 @@ export function parseSymbols(raw) {
 
 export async function handlePrices(request, env, url, { fetchImpl = fetch, cache = globalThis.caches?.default } = {}) {
   const symbols = parseSymbols(url.searchParams.get("symbols"));
+  const fresh = url.searchParams.get("fresh") === "1";
   const prices = {};
   const errors = {};
   await Promise.all(symbols.map(async (symbol) => {
     const key = cacheKey(symbol);
-    const hit = cache && await cache.match(key);
+    const hit = cache && !fresh && await cache.match(key);
     const quote = hit ? await hit.json() : await fetchQuote(symbol, { fetchImpl });
     if (quote.error) { errors[symbol] = quote.error; return; }
     prices[symbol] = quote;

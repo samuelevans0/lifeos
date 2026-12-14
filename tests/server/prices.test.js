@@ -72,6 +72,29 @@ describe("/api/prices", () => {
     expect(body.prices["GC=F"].price).toBe(4000);
   });
 
+  it("skips the cached copy when fresh=1", async () => {
+    const cache = memoryCache();
+    await call("AAPL", { fetchImpl: stubFetch({ AAPL: chart({ regularMarketPrice: 1, currency: "USD" }) }).fetchImpl, cache });
+    const again = stubFetch({ AAPL: chart({ regularMarketPrice: 2, currency: "USD" }) });
+    const body = await handlePrices(new Request(`${ORIGIN}/api/prices`), env,
+      new URL(`${ORIGIN}/api/prices?symbols=AAPL&fresh=1`), { fetchImpl: again.fetchImpl, cache }).then((r) => r.json());
+    expect(body.prices.AAPL.price).toBe(2);
+    expect((await call("AAPL", { fetchImpl: stubFetch({}).fetchImpl, cache })).prices.AAPL.price).toBe(2);
+  });
+
+  it("values metals at spot and falls back to futures when spot fails", async () => {
+    const spot = (body) => new Response(JSON.stringify(body), { status: 200 });
+    const { fetchImpl, calls } = stubFetch({
+      XAG: spot({ currency: "USD", name: "Silver", price: 41.85, updatedAt: "2026-12-14T23:43:30Z" }),
+      XAU: spot({ currency: "EUR", name: "Gold", price: 3000 }),
+      "GC=F": chart({ regularMarketPrice: 3682.3, currency: "USD", shortName: "Gold" }),
+    });
+    const body = await call("SI=F,GC=F", { fetchImpl, cache: memoryCache() });
+    expect(body.prices["SI=F"]).toEqual({ price: 41.85, name: "Silver spot", asOf: Date.parse("2026-12-14T23:43:30Z") });
+    expect(body.prices["GC=F"].price).toBe(3682.3);
+    expect(calls).not.toContain("SI=F");
+  });
+
   it("does not cache failures", async () => {
     const cache = memoryCache();
     await call("AAPL", { fetchImpl: stubFetch({ AAPL: new Error("down") }).fetchImpl, cache });
