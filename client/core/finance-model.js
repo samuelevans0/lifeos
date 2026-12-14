@@ -46,6 +46,11 @@ export const METALS = {
   palladium: { label: "Palladium", symbol: "PA=F" },
 };
 
+// Bank accounts, cash and CDs can be held in these; totals are in USD at
+// the live rate (Yahoo's EURUSD=X style pairs).
+export const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "MXN", "JPY", "CNY", "AUD", "NZD", "CHF", "INR", "KRW", "BRL", "SEK", "NOK", "DKK", "HKD", "SGD", "ZAR", "PLN"];
+export const currencyOf = (holding) => (CURRENCIES.includes(holding?.currency) ? holding.currency : "USD");
+
 export const TXN_KINDS = {
   deposit: { label: "Deposit", liquid: true, sign: 1 },
   withdraw: { label: "Withdrawal", liquid: true, sign: -1 },
@@ -124,7 +129,13 @@ export function normaliseHolding(fields = {}, existing = {}) {
     body.quantity = cleanAmount(merged.quantity, "the weight");
     body.manualPrice = cleanAmount(merged.manualPrice, "the price", { optional: true });
     body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
-  } else if (kind === "cd") {
+  }
+  if (!KINDS[kind].priced) {
+    const currency = String(merged.currency ?? "USD").toUpperCase();
+    if (!CURRENCIES.includes(currency)) throw new FinanceValidationError("Pick a currency.");
+    body.currency = currency;
+  }
+  if (kind === "cd") {
     // Without an opening date, growth starts the day it was added; without
     // a starting value, the current value typed in is the start.
     const blank = (v) => v === "" || v === null || v === undefined;
@@ -138,7 +149,7 @@ export function normaliseHolding(fields = {}, existing = {}) {
     body.payTo = merged.payTo;
     const same = existing.principal === body.principal && existing.rate === body.rate && existing.opened === body.opened;
     if (same && existing.override) body.override = existing.override;
-  } else {
+  } else if (!KINDS[kind].priced) {
     body.balance = cleanAmount(merged.balance, "the balance");
     if (kind === "bank" && !name) throw new FinanceValidationError("Name the account.");
     if (kind === "bank") {
@@ -179,7 +190,8 @@ export function priceSymbol(holding) {
   if (holding.kind === "stock") return holding.symbol;
   if (holding.kind === "crypto") return `${holding.symbol}-USD`;
   if (holding.kind === "metal") return METALS[holding.metal]?.symbol ?? null;
-  return null;
+  const currency = currencyOf(holding);
+  return currency === "USD" ? null : `${currency}USD=X`;
 }
 
 export function displayName(holding) {
@@ -194,7 +206,12 @@ export function displayName(holding) {
 // troy ounce; gram holdings are converted.
 export function valueHolding(holding, prices = {}) {
   if (!KINDS[holding.kind]?.priced) {
-    return { value: holding.balance ?? 0, unitPrice: null, source: "entered" };
+    const amount = holding.balance ?? 0;
+    const symbol = priceSymbol(holding);
+    if (!symbol) return { value: amount, unitPrice: null, source: "entered" };
+    const quote = prices[symbol];
+    if (!quote || !Number.isFinite(quote.price)) return { value: null, unitPrice: null, source: "missing" };
+    return { value: amount * quote.price, unitPrice: null, rate: quote.price, source: quote.stale ? "stale" : "live", asOf: quote.asOf };
   }
   const ounces = holding.kind === "metal" && holding.unit === "g"
     ? holding.quantity / GRAMS_PER_TROY_OZ
@@ -276,6 +293,7 @@ export function normaliseTransaction(fields, byId, existing = {}) {
     const to = byId.get(merged.to);
     if (!to || !isLiquid(to)) throw new FinanceValidationError("Pick where the money goes.");
     if (to.id === from.id) throw new FinanceValidationError("Pick a different account to move it to.");
+    if (currencyOf(to) !== currencyOf(from)) throw new FinanceValidationError("Transfers need both accounts in the same currency.");
     body.to = to.id;
   }
   return body;
@@ -444,6 +462,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
     if (body.kind !== "cd") return;
     const to = (await store.get(body.payTo));
     if (to?.type !== HOLDING_TYPE || !isLiquid(to.body)) throw new FinanceValidationError("Pick the account it pays into.");
+    if (currencyOf(to.body) !== currencyOf(body)) throw new FinanceValidationError("It has to pay into an account in the same currency.");
   }
 
   // A typed current value that differs from the grown one becomes the new
@@ -527,6 +546,9 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
       if (own.length) {
         if (isLiquid(body) !== isLiquid(row.body)) {
           throw new FinanceValidationError("This has transactions, so it can't switch between an account and an investment.");
+        }
+        if (currencyOf(body) !== currencyOf(row.body)) {
+          throw new FinanceValidationError("This has transactions, so its currency can't change.");
         }
         if (body.kind === "metal" && body.unit !== row.body.unit) {
           throw new FinanceValidationError("This has transactions, so its unit can't change.");
