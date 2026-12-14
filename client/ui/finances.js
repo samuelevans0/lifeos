@@ -360,12 +360,12 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const illiquid = input("", { type: "checkbox" });
     const illiquidField = el("label", "finance-field finance-check");
     illiquidField.append(illiquid, el("span", "finance-label", "Illiquid"));
-    const principal = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal" });
+    const principal = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal", placeholder: "Optional" });
     const principalField = field("Starting value", principal);
     const rate = input("finance-input", { type: "number", min: "0", max: "100", step: "any", inputMode: "decimal" });
     const rateField = field("Rate (APY %)", rate);
     const opened = input("finance-input", { type: "date" });
-    const openedField = field("Opened", opened);
+    const openedField = field("Opened (optional)", opened);
     const matures = input("finance-input", { type: "date" });
     const maturesField = field("Matures", matures);
     const current = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal" });

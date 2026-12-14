@@ -53,6 +53,19 @@ describe("illiquid accounts, CDs and interest", () => {
     expect(byId(await model.holdings(), cd)).toMatchObject({ name: "Renamed", balance: 1100 });
   });
 
+  it("takes a CD with no opening date or starting value and grows it from the day it was added", async () => {
+    let clock = Date.parse("2026-03-01T12:00:00");
+    const model = await fresh(() => clock);
+    const checking = await model.add({ kind: "bank", name: "Checking", balance: "0" });
+    await expect(model.add({ kind: "cd", rate: "5", matures: "2027-03-01", payTo: checking }))
+      .rejects.toThrow("starting value or the current value");
+    const cd = await model.add({ kind: "cd", rate: "5", matures: "2027-03-01", payTo: checking, current: "3000" });
+    expect(byId(await model.holdings(), cd).balance).toBe(3000);
+    clock = Date.parse("2027-04-01T12:00:00");
+    await model.settle();
+    expect(byId(await model.holdings(), checking).balance).toBe(3150);
+  });
+
   it("refuses a CD without a valid account and an account a CD pays into", async () => {
     const model = await fresh(() => Date.parse("2026-03-01T12:00:00"));
     const stock = await model.add({ kind: "stock", symbol: "AAPL", quantity: "1" });

@@ -125,11 +125,15 @@ export function normaliseHolding(fields = {}, existing = {}) {
     body.manualPrice = cleanAmount(merged.manualPrice, "the price", { optional: true });
     body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
   } else if (kind === "cd") {
-    body.principal = cleanPositive(merged.principal, "the starting value");
+    // Without an opening date, growth starts the day it was added; without
+    // a starting value, the current value typed in is the start.
+    const blank = (v) => v === "" || v === null || v === undefined;
+    if (blank(merged.principal) && blank(merged.current)) throw new FinanceValidationError("Enter the starting value or the current value.");
+    body.principal = cleanPositive(blank(merged.principal) ? merged.current : merged.principal, "the starting value");
     body.rate = cleanRate(merged.rate);
-    body.opened = cleanDate(merged.opened, "Pick the date it was opened.");
+    body.opened = blank(merged.opened) ? null : cleanDate(merged.opened, "Pick the date it was opened.");
     body.matures = cleanDate(merged.matures, "Pick the maturity date.");
-    if (body.matures <= body.opened) throw new FinanceValidationError("It has to mature after it was opened.");
+    if (body.opened && body.matures <= body.opened) throw new FinanceValidationError("It has to mature after it was opened.");
     if (typeof merged.payTo !== "string" || !merged.payTo) throw new FinanceValidationError("Pick the account it pays into.");
     body.payTo = merged.payTo;
     const same = existing.principal === body.principal && existing.rate === body.rate && existing.opened === body.opened;
@@ -159,7 +163,7 @@ const dayMs = (date) => { const [y, m, d] = date.split("-").map(Number); return 
 // A CD's value on a date: grown daily at its APY from the opening value, or
 // from the value last typed in, and no further than its maturity date.
 export function cdValue(cd, date) {
-  const base = cd.override ?? { date: cd.opened, value: cd.principal };
+  const base = cd.override ?? { date: cd.opened ?? cd.since, value: cd.principal };
   const end = date < cd.matures ? date : cd.matures;
   const days = Math.max(0, (dayMs(end) - dayMs(base.date)) / 86400000);
   return cents(base.value * (1 + cd.rate / 100) ** (days / 365));
@@ -446,6 +450,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
   // starting point; an APY newly set starts crediting from next month.
   function stamp(body, fields, existing = {}) {
     if (body.kind === "cd") {
+      if (!body.opened) body.since = existing.since ?? today();
       const typed = fields.current;
       if (typed !== "" && typed !== null && typed !== undefined) {
         const value = cleanAmount(typed, "the current value");
