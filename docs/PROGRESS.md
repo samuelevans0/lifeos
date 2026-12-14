@@ -5,7 +5,8 @@
 - Bank accounts: "Illiquid" flag (counts only toward net worth, not Liquid or Assets) and optional "APY %". With an APY set, `settle()` credits an "Interest" deposit dated the 1st for each whole month after the APY was set, on the balance the month ended with; `interestThrough` on the account stops repeats, so a deleted interest row stays deleted.
 - CDs (`kind: "cd"`): starting value, APY, opened, matures, pays-into account, optional current value. Value grows daily from the APY until maturity; a typed current value becomes the new starting point. On or after maturity `settle()` deposits the maturity value into the pay-to account (`cd-payout-<id>`) and removes the CD. CDs count in Assets. An account a CD pays into can't be removed.
 - `settle()` runs on open and after a sync pull, only once the device has synced (store cursor set). Record ids are fixed per account-month and per CD, so two devices settling offline write the same rows.
-- Suite 839/839. Browser check `scripts/verify-finance-cd.mjs` handed to the Dell (no browser on the VM).
+- Suite 839/839. Browser check `scripts/verify-finance-cd.mjs` 11/11 on the Dell at 390 and 1280px (screenshots `docs/screenshots/finances-cd-*.png`).
+- Shipped: production `1aba20c6`, launch check 0/0. First ship attempt failed only because the launch check hit the new preview before it propagated (404s that were 200 a minute later); rerun passed.
 
 ## Quality audit round 2, 2026-12-12
 
