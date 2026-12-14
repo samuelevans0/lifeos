@@ -1,5 +1,12 @@
 # Build log
 
+## Finances: other currencies, 2026-12-14
+
+- Bank, cash and CD holdings take a currency (20 common ones). Amounts stay in that currency; totals convert to USD through `/api/prices` using `USD{CCY}=X` quotes inverted on the server (the `{CCY}USD=X` quotes are rounded to 4 decimals, about 6% off for KRW).
+- Without a rate the holding shows "No rate found" and stays out of totals; a stale rate shows "Last known rate".
+- Transfers and CD payouts must stay in one currency; a holding with transactions can't change currency.
+- Code landed through auto-sync commits f2a890a and 772f65b.
+
 ## Finances: illiquid accounts, CDs, interest, 2026-12-14
 
 - Bank accounts: "Illiquid" flag (counts only toward net worth, not Liquid or Assets) and optional "APY %". With an APY set, `settle()` credits an "Interest" deposit dated the 1st for each whole month after the APY was set, on the balance the month ended with; `interestThrough` on the account stops repeats, so a deleted interest row stays deleted.
