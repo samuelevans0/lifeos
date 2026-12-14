@@ -1,5 +1,11 @@
 # Build log
 
+## Finances: spot metal prices and fresh refresh, 2026-12-14
+
+- Gold, silver, platinum and palladium are valued at spot from api.gold-api.com (free, no key), falling back to the Yahoo futures price if it fails. Holdings still store the futures symbols, so no data changes.
+- Refresh prices sends `fresh=1`, which skips the 15-minute edge cache for that request and refills it.
+- Code landed through auto-sync commit 9de6dcd.
+
 ## Finances: other currencies, 2026-12-14
 
 - Bank, cash and CD holdings take a currency (20 common ones). Amounts stay in that currency; totals convert to USD through `/api/prices` using `USD{CCY}=X` quotes inverted on the server (the `{CCY}USD=X` quotes are rounded to 4 decimals, about 6% off for KRW).
