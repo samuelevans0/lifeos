@@ -184,6 +184,9 @@ check("removing the CD's account is refused", err.includes("A CD pays into"), er
 await page.keyboard.press("Escape");
 await page.screenshot({ path: `${SHOTS}/finances-cd-390.png`, fullPage: true });
 await page.setViewport({ width: 1280, height: 900 });
+await page.goto(`${ORIGIN}/#/finances`, { waitUntil: "networkidle0" });
+await page.waitForSelector(".finance-row", { timeout: 15000 });
+await waitForPrices(page);
 await page.screenshot({ path: `${SHOTS}/finances-cd-1280.png` });
 check("no page errors", !errors.length, errors.join("; "));
 await browser.close();
