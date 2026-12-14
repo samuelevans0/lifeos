@@ -7,6 +7,7 @@
 - `settle()` runs on open and after a sync pull, only once the device has synced (store cursor set). Record ids are fixed per account-month and per CD, so two devices settling offline write the same rows.
 - Suite 839/839. Browser check `scripts/verify-finance-cd.mjs` 11/11 on the Dell at 390 and 1280px (screenshots `docs/screenshots/finances-cd-*.png`).
 - CD opening date and starting value are optional (f7a820c): with no opening date the CD grows from the day it was added (`since`); with no starting value the typed current value is the start. Suite 840/840.
+- Optional-date CDs shipped as production `20e1da2d` (back-to-back ships trip the preview login limiter; clear `login_failures` on samuelos-preview to retry at once).
 - Shipped: production `1aba20c6`, launch check 0/0. First ship attempt failed only because the launch check hit the new preview before it propagated (404s that were 200 a minute later); rerun passed.
 
 ## Quality audit round 2, 2026-12-12
