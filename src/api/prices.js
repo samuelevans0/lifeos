@@ -67,6 +67,18 @@ async function fetchChart(symbol, fetchImpl) {
   try { meta = (await res.json())?.chart?.result?.[0]?.meta; }
   catch { return { error: "unavailable" }; }
   if (!meta || !Number.isFinite(meta.regularMarketPrice)) return { error: "not found" };
+  // USDEUR=X quotes euros per dollar to more places than EURUSD=X quotes
+  // dollars per euro (KRWUSD=X is 0.0008, 6% off), so it is asked for and
+  // turned into dollars per unit.
+  const pair = /^USD([A-Z]{3})=X$/.exec(symbol);
+  if (pair) {
+    if (meta.currency !== pair[1] || meta.regularMarketPrice <= 0) return { error: "not found" };
+    return {
+      price: 1 / meta.regularMarketPrice,
+      name: pair[1],
+      asOf: Number.isFinite(meta.regularMarketTime) ? meta.regularMarketTime * 1000 : Date.now(),
+    };
+  }
   if (meta.currency && meta.currency !== "USD") return { error: "not USD" };
   return {
     price: meta.regularMarketPrice,

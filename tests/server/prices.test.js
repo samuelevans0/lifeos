@@ -52,6 +52,16 @@ describe("/api/prices", () => {
     expect(body.errors).toEqual({ "VWRL.L": "not USD", "BTC-USD": "unavailable", NOPE: "not found" });
   });
 
+  it("turns USDxxx=X currency pairs into dollars per unit", async () => {
+    const { fetchImpl } = stubFetch({
+      "USDKRW=X": chart({ regularMarketPrice: 1250, currency: "KRW", regularMarketTime: 1794949201 }),
+      "USDEUR=X": chart({ regularMarketPrice: 0.9, currency: "USD" }),
+    });
+    const body = await call("USDKRW=X,USDEUR=X", { fetchImpl, cache: memoryCache() });
+    expect(body.prices).toEqual({ "USDKRW=X": { price: 0.0008, name: "KRW", asOf: 1794949201000 } });
+    expect(body.errors).toEqual({ "USDEUR=X": "not found" });
+  });
+
   it("serves repeat requests from the cache without calling upstream", async () => {
     const cache = memoryCache();
     const first = stubFetch({ "GC=F": chart({ regularMarketPrice: 4000, currency: "USD" }) });

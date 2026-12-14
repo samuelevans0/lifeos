@@ -6,7 +6,7 @@
 
 import {
   createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
-  priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, isPriced, gainOf,
+  priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, isPriced, gainOf, CURRENCIES, currencyOf,
 } from "../core/finance-model.js";
 import { makeSortable } from "./dnd.js";
 
@@ -20,6 +20,13 @@ const RECENT = 20;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const usdWhole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const qty = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
+const currencyFormats = new Map();
+// An amount in a holding's own currency.
+function native(n, currency) {
+  if (currency === "USD") return usd.format(n);
+  if (!currencyFormats.has(currency)) currencyFormats.set(currency, new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "narrowSymbol" }));
+  return currencyFormats.get(currency).format(n);
+}
 const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const longDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
@@ -122,6 +129,7 @@ function holdingDetail(holding, valuation, hidden) {
   if (holding.kind === "stock") parts.push(`${holding.symbol} · ${qty.format(holding.quantity)} ${holding.quantity === 1 ? "share" : "shares"}`);
   if (holding.kind === "crypto") parts.push(`${qty.format(holding.quantity)} ${coinTicker(holding.symbol)}`);
   if (holding.kind === "metal") parts.push(`${qty.format(holding.quantity)} ${holding.unit} ${METALS[holding.metal].label.toLowerCase()}`);
+  if (!isPriced(holding) && currencyOf(holding) !== "USD") parts.push(`${native(holding.balance ?? 0, currencyOf(holding))} ${currencyOf(holding)}`);
   if (holding.kind === "cd") parts.push(`${holding.rate}% APY`, `matures ${longDate.format(dateFromKey(holding.matures))}`);
   if (holding.kind === "bank" && holding.apy) parts.push(`${holding.apy}% APY`);
   if (valuation.unitPrice !== null) {
@@ -285,6 +293,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   root.append(overlay);
 
   const money = (n) => (hidden ? MASK : usd.format(n));
+  const billMoney = (bill) => (hidden ? MASK : native(bill.amount, currencyOf(holdings.filter((h) => h.id === bill.holding)[0])));
 
   function buildForm() {
     const node = el("form", "finance-form");
@@ -370,6 +379,9 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const maturesField = field("Matures", matures);
     const current = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal" });
     const currentField = field("Current value", current);
+    const currency = select("finance-input", "Currency");
+    for (const c of CURRENCIES) currency.append(new Option(c, c));
+    const currencyField = field("Currency", currency);
     const payTo = select("finance-input", "Pays into");
     const payToField = field("Pays into", payTo);
     let shownCurrent = "";
@@ -397,7 +409,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     actions.append(save, cancel, addTxn, remove);
     const fields = el("div", "finance-fields");
     fields.append(symbolField, coinField, metalField, quantityField, balanceField, costField, nameField, manualField,
-      principalField, rateField, openedField, maturesField, currentField, payToField, apyField, illiquidField);
+      principalField, rateField, openedField, maturesField, currentField, payToField, apyField, illiquidField, currencyField);
     const own = el("div", "finance-list finance-own");
     node.append(kindGroup, fields, error, actions, own);
 
@@ -420,6 +432,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       balanceField.hidden = KINDS[k].priced || k === "cd";
       for (const f of [principalField, rateField, openedField, maturesField, currentField, payToField]) f.hidden = k !== "cd";
       apyField.hidden = k !== "bank";
+      currencyField.hidden = KINDS[k].priced;
       illiquidField.hidden = k !== "bank";
       balanceField.firstChild.textContent = k === "cash" ? "Amount" : "Balance";
       name.placeholder = { stock: "Optional", crypto: "Optional, e.g. Coinbase", metal: "Optional, e.g. Coins in safe", bank: "e.g. Checking", cd: "Optional, e.g. Ally 12-month", cash: "Optional, e.g. Wallet" }[k];
@@ -447,6 +460,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       manualPrice.value = h.manualPrice ?? "";
       cost.value = h.cost ?? "";
       apy.value = h.apy ?? "";
+      currency.value = currencyOf(h);
       illiquid.checked = h.illiquid === true;
       principal.value = h.principal ?? "";
       rate.value = h.rate ?? "";
@@ -492,7 +506,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
         kind: kind(), name: name.value, symbol: kind() === "crypto" ? coinId() : symbol.value, metal: metal.value, unit: unit.value,
         quantity: quantity.value, balance: balance.value, manualPrice: manualPrice.value, cost: cost.value,
         apy: apy.value, illiquid: illiquid.checked, principal: principal.value, rate: rate.value,
-        opened: opened.value, matures: matures.value, payTo: payTo.value,
+        opened: opened.value, matures: matures.value, payTo: payTo.value, currency: currency.value,
         current: current.value === shownCurrent ? "" : current.value,
       };
       try {
@@ -566,7 +580,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       paidField.hidden = k !== "buy";
       fillSelect(to, holdings.filter((h) => isLiquid(h) && h.id !== holding.value).map((h) => [h.id, label(h)]));
       const h = choices.find((c) => c.id === holding.value);
-      amountField.firstChild.textContent = liquidKind || !h ? "Amount"
+      amountField.firstChild.textContent = liquidKind ? (h && currencyOf(h) !== "USD" ? `Amount (${currencyOf(h)})` : "Amount")
+        : !h ? "Amount"
         : h.kind === "stock" ? "Shares"
           : h.kind === "crypto" ? `Amount of ${h.symbol}`
             : `Weight (${h.unit === "g" ? "grams" : "troy oz"})`;
@@ -730,7 +745,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       el("span", "finance-row-detail", [TXN_KINDS[t.kind].label, dayLabel(t.date), t.note].filter(Boolean).join(" · ")));
     const sign = t.kind === "transfer" ? "" : TXN_KINDS[t.kind].sign > 0 ? "+" : "−";
     const figure = TXN_KINDS[t.kind].liquid
-      ? (hidden ? MASK : `${sign}${usd.format(t.amount)}`)
+      ? (hidden ? MASK : `${sign}${native(t.amount, currencyOf(from))}`)
       : (hidden ? "••" : `${sign}${qty.format(t.amount)} ${unitWord(from, t.amount)}`.trim());
     row.append(info, el("span", "finance-row-value", figure));
     row.addEventListener("click", () => txnForm.open(t));
@@ -784,11 +799,12 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const tags = el("span", "finance-row-tags");
     if (h.illiquid) tags.append(el("span", "finance-tag", "Illiquid"));
     if (v.source === "manual") tags.append(el("span", "finance-tag", "Your price"));
-    if (v.source === "stale" && !refreshing) tags.append(el("span", "finance-tag finance-tag-warn", "Last known price"));
-    if (v.source === "missing") tags.append(el("span", "finance-tag finance-tag-bad", "No price found"));
+    const word = isPriced(h) ? "price" : "rate";
+    if (v.source === "stale" && !refreshing) tags.append(el("span", "finance-tag finance-tag-warn", `Last known ${word}`));
+    if (v.source === "missing") tags.append(el("span", "finance-tag finance-tag-bad", `No ${word} found`));
     if (tags.childElementCount) info.append(tags);
     const figure = el("span", "finance-row-figure");
-    figure.append(el("span", "finance-row-value", v.value === null ? "No price" : money(v.value)));
+    figure.append(el("span", "finance-row-value", v.value === null ? `No ${isPriced(h) ? "price" : "rate"}` : money(v.value)));
     const g = gainOf(h, prices);
     if (g) {
       const line = el("span", `finance-row-gain ${g.gain > 0 ? "finance-up" : g.gain < 0 ? "finance-down" : ""}`.trim(), gainText(g.gain, g.pct));
@@ -1047,7 +1063,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       skip.addEventListener("click", () => act(model.skipRecurring));
       const buttons = el("span", "finance-due-actions");
       buttons.append(pay, skip);
-      row.append(info, el("span", "finance-row-value", money(bill.amount)), buttons, error);
+      row.append(info, el("span", "finance-row-value", billMoney(bill)), buttons, error);
       dueSection.append(row);
     }
   }
@@ -1077,7 +1093,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       const info = el("span", "finance-row-info");
       info.append(el("span", "finance-row-name", bill.name),
         el("span", "finance-row-detail", `${EVERY[bill.every]} · ${holdingName(bill.holding)} · next ${dayLabel(bill.next)}`));
-      row.append(info, el("span", "finance-row-value", money(bill.amount)));
+      row.append(info, el("span", "finance-row-value", billMoney(bill)));
       row.addEventListener("click", () => billForm.open(bill));
       billList.append(row);
     }

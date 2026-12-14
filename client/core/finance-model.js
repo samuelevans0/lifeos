@@ -47,7 +47,7 @@ export const METALS = {
 };
 
 // Bank accounts, cash and CDs can be held in these; totals are in USD at
-// the live rate (Yahoo's EURUSD=X style pairs).
+// the live rate (the price endpoint turns USDEUR=X into dollars per euro).
 export const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "MXN", "JPY", "CNY", "AUD", "NZD", "CHF", "INR", "KRW", "BRL", "SEK", "NOK", "DKK", "HKD", "SGD", "ZAR", "PLN"];
 export const currencyOf = (holding) => (CURRENCIES.includes(holding?.currency) ? holding.currency : "USD");
 
@@ -191,7 +191,7 @@ export function priceSymbol(holding) {
   if (holding.kind === "crypto") return `${holding.symbol}-USD`;
   if (holding.kind === "metal") return METALS[holding.metal]?.symbol ?? null;
   const currency = currencyOf(holding);
-  return currency === "USD" ? null : `${currency}USD=X`;
+  return currency === "USD" ? null : `USD${currency}=X`;
 }
 
 export function displayName(holding) {

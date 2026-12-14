@@ -100,3 +100,30 @@ describe("illiquid accounts, CDs and interest", () => {
     expect(await model.settle()).toBe(false);
   });
 });
+
+describe("other currencies", () => {
+  it("values non-USD accounts at the live rate and keeps them out of totals until a rate arrives", async () => {
+    const { valueHolding, priceSymbol, normaliseHolding } = await import("../../client/core/finance-model.js");
+    const eur = normaliseHolding({ kind: "bank", name: "Euro", balance: "100", currency: "eur" });
+    expect(eur.currency).toBe("EUR");
+    expect(priceSymbol(eur)).toBe("USDEUR=X");
+    expect(priceSymbol({ kind: "bank", name: "Checking", balance: 1 })).toBeNull();
+    expect(valueHolding(eur, { "USDEUR=X": { price: 1.08, asOf: 1 } })).toMatchObject({ value: 108, source: "live" });
+    expect(valueHolding(eur, {})).toMatchObject({ value: null, source: "missing" });
+    expect(totals([eur, { kind: "cash", balance: 5 }], { "USDEUR=X": { price: 1.1 } })).toMatchObject({ net: 115, liquid: 115 });
+    expect(() => normaliseHolding({ kind: "cash", balance: "1", currency: "XYZ" })).toThrow("Pick a currency.");
+    expect(normaliseHolding({ kind: "stock", symbol: "AAPL", quantity: "1", currency: "EUR" }).currency).toBeUndefined();
+  });
+
+  it("refuses transfers and CD payouts across currencies", async () => {
+    const model = await fresh(() => Date.parse("2026-03-01T12:00:00"));
+    const usd = await model.add({ kind: "bank", name: "Checking", balance: "100" });
+    const eur = await model.add({ kind: "bank", name: "Euro", balance: "100", currency: "EUR" });
+    await expect(model.addTransaction({ kind: "transfer", holding: usd, to: eur, amount: "10", date: "2026-03-01" }))
+      .rejects.toThrow("same currency");
+    await expect(model.add({ kind: "cd", principal: "1", rate: "1", matures: "2027-01-01", payTo: eur }))
+      .rejects.toThrow("same currency");
+    await model.addTransaction({ kind: "deposit", holding: eur, amount: "10", date: "2026-03-01" });
+    await expect(model.update(eur, { currency: "GBP" })).rejects.toThrow("currency can't change");
+  });
+});
