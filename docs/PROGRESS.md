@@ -5,7 +5,7 @@
 - Bank, cash and CD holdings take a currency (20 common ones). Amounts stay in that currency; totals convert to USD through `/api/prices` using `USD{CCY}=X` quotes inverted on the server (the `{CCY}USD=X` quotes are rounded to 4 decimals, about 6% off for KRW).
 - Without a rate the holding shows "No rate found" and stays out of totals; a stale rate shows "Last known rate".
 - Transfers and CD payouts must stay in one currency; a holding with transactions can't change currency.
-- Code landed through auto-sync commits f2a890a and 772f65b.
+- Code landed through auto-sync commits f2a890a and 772f65b (currency model, form, price pairs, tests).
 
 ## Finances: illiquid accounts, CDs, interest, 2026-12-14
 
