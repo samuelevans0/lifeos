@@ -6,7 +6,7 @@
 
 import {
   createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
-  priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, gainOf,
+  priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, isPriced, gainOf,
 } from "../core/finance-model.js";
 import { makeSortable } from "./dnd.js";
 
@@ -122,6 +122,8 @@ function holdingDetail(holding, valuation, hidden) {
   if (holding.kind === "stock") parts.push(`${holding.symbol} · ${qty.format(holding.quantity)} ${holding.quantity === 1 ? "share" : "shares"}`);
   if (holding.kind === "crypto") parts.push(`${qty.format(holding.quantity)} ${coinTicker(holding.symbol)}`);
   if (holding.kind === "metal") parts.push(`${qty.format(holding.quantity)} ${holding.unit} ${METALS[holding.metal].label.toLowerCase()}`);
+  if (holding.kind === "cd") parts.push(`${holding.rate}% APY`, `matures ${longDate.format(dateFromKey(holding.matures))}`);
+  if (holding.kind === "bank" && holding.apy) parts.push(`${holding.apy}% APY`);
   if (valuation.unitPrice !== null) {
     parts.push(`${usd.format(valuation.unitPrice)}${holding.kind === "metal" ? "/oz" : ""}`);
   }
@@ -173,7 +175,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   addMenu.hidden = true;
   const choices = [
     ["Transaction", "Deposit, withdrawal, transfer, buy or sell", () => txnForm.open(null)],
-    ["Account or holding", "Bank account, cash, stock, coin or metal", () => { closeForms(); form.open(null); }],
+    ["Account or holding", "Bank account, CD, cash, stock, coin or metal", () => { closeForms(); form.open(null); }],
     ["Recurring bill", "Rent, subscriptions, anything regular", () => billForm.open(null)],
   ];
   // Transactions and bills need an account to come from.
@@ -295,7 +297,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       const option = el("label", "finance-kind");
       const radio = input("finance-kind-radio", { type: "radio", name: "kind", value: kind });
       kindInputs[kind] = radio;
-      option.append(radio, el("span", "", label === "Bank accounts" ? "Bank" : label));
+      option.append(radio, el("span", "", { "Bank accounts": "Bank", CDs: "CD" }[label] ?? label));
       kindGroup.append(option);
     }
 
@@ -353,6 +355,24 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const quantityField = field("Shares", quantityRow);
     const balance = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal" });
     const balanceField = field("Balance", balance);
+    const apy = input("finance-input", { type: "number", min: "0", max: "100", step: "any", inputMode: "decimal", placeholder: "Optional" });
+    const apyField = field("APY %", apy);
+    const illiquid = input("", { type: "checkbox" });
+    const illiquidField = el("label", "finance-field finance-check");
+    illiquidField.append(illiquid, el("span", "finance-label", "Illiquid"));
+    const principal = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal" });
+    const principalField = field("Starting value", principal);
+    const rate = input("finance-input", { type: "number", min: "0", max: "100", step: "any", inputMode: "decimal" });
+    const rateField = field("Rate (APY %)", rate);
+    const opened = input("finance-input", { type: "date" });
+    const openedField = field("Opened", opened);
+    const matures = input("finance-input", { type: "date" });
+    const maturesField = field("Matures", matures);
+    const current = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal" });
+    const currentField = field("Current value", current);
+    const payTo = select("finance-input", "Pays into");
+    const payToField = field("Pays into", payTo);
+    let shownCurrent = "";
     const name = input("finance-input", { type: "text", autocomplete: "off", maxLength: 80 });
     const nameField = field("Name", name);
     // Coins given the same name are listed together as one wallet, so the
@@ -376,7 +396,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const addTxn = button("finance-button", "Add transaction");
     actions.append(save, cancel, addTxn, remove);
     const fields = el("div", "finance-fields");
-    fields.append(symbolField, coinField, metalField, quantityField, balanceField, costField, nameField, manualField);
+    fields.append(symbolField, coinField, metalField, quantityField, balanceField, costField, nameField, manualField,
+      principalField, rateField, openedField, maturesField, currentField, payToField, apyField, illiquidField);
     const own = el("div", "finance-list finance-own");
     node.append(kindGroup, fields, error, actions, own);
 
@@ -396,9 +417,12 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       quantityField.hidden = !KINDS[k].priced;
       quantityField.firstChild.textContent = k === "stock" ? "Shares" : k === "metal" ? "Weight" : "Amount";
       unit.hidden = k !== "metal";
-      balanceField.hidden = KINDS[k].priced;
+      balanceField.hidden = KINDS[k].priced || k === "cd";
+      for (const f of [principalField, rateField, openedField, maturesField, currentField, payToField]) f.hidden = k !== "cd";
+      apyField.hidden = k !== "bank";
+      illiquidField.hidden = k !== "bank";
       balanceField.firstChild.textContent = k === "cash" ? "Amount" : "Balance";
-      name.placeholder = { stock: "Optional", crypto: "Optional, e.g. Coinbase", metal: "Optional, e.g. Coins in safe", bank: "e.g. Checking", cash: "Optional, e.g. Wallet" }[k];
+      name.placeholder = { stock: "Optional", crypto: "Optional, e.g. Coinbase", metal: "Optional, e.g. Coins in safe", bank: "e.g. Checking", cd: "Optional, e.g. Ally 12-month", cash: "Optional, e.g. Wallet" }[k];
       nameField.firstChild.textContent = k === "bank" ? "Account" : "Name";
       manualField.hidden = !KINDS[k].priced;
       costField.hidden = !KINDS[k].priced;
@@ -422,8 +446,18 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       walletList.replaceChildren(...walletNames().map((w) => new Option(w)));
       manualPrice.value = h.manualPrice ?? "";
       cost.value = h.cost ?? "";
+      apy.value = h.apy ?? "";
+      illiquid.checked = h.illiquid === true;
+      principal.value = h.principal ?? "";
+      rate.value = h.rate ?? "";
+      opened.value = h.opened ?? "";
+      matures.value = h.matures ?? "";
+      shownCurrent = h.kind === "cd" ? String(h.balance) : "";
+      current.value = shownCurrent;
+      current.placeholder = "Grows from the rate";
+      fillSelect(payTo, holdings.filter(isLiquid).map((a) => [a.id, label(a)]), h.payTo ?? "");
       remove.hidden = !holding;
-      addTxn.hidden = !holding;
+      addTxn.hidden = !holding || h.kind === "cd";
       own.textContent = "";
       const mine = holding ? txns.filter((t) => t.holding === holding.id || t.to === holding.id) : [];
       if (mine.length) {
@@ -457,6 +491,9 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       const fieldsIn = {
         kind: kind(), name: name.value, symbol: kind() === "crypto" ? coinId() : symbol.value, metal: metal.value, unit: unit.value,
         quantity: quantity.value, balance: balance.value, manualPrice: manualPrice.value, cost: cost.value,
+        apy: apy.value, illiquid: illiquid.checked, principal: principal.value, rate: rate.value,
+        opened: opened.value, matures: matures.value, payTo: payTo.value,
+        current: current.value === shownCurrent ? "" : current.value,
       };
       try {
         if (editingId) await model.update(editingId, fieldsIn);
@@ -478,8 +515,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
         closeForm();
         await reload();
         await recordSnapshot();
-      } catch {
-        error.textContent = "Couldn't remove that. Try again.";
+      } catch (err) {
+        error.textContent = err instanceof FinanceValidationError ? err.message : "Couldn't remove that. Try again.";
       }
     });
 
@@ -522,7 +559,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     function layout() {
       const k = kind();
       const liquidKind = TXN_KINDS[k].liquid;
-      const choices = holdings.filter((h) => isLiquid(h) === liquidKind);
+      const choices = holdings.filter((h) => (liquidKind ? isLiquid(h) : isPriced(h)));
       fillSelect(holding, choices.map((h) => [h.id, label(h)]));
       holdingField.firstChild.textContent = k === "transfer" ? "From" : liquidKind ? "Account" : "Holding";
       toField.hidden = k !== "transfer";
@@ -745,6 +782,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const detail = holdingDetail(h, v, hidden);
     if (detail) info.append(el("span", "finance-row-detail", detail));
     const tags = el("span", "finance-row-tags");
+    if (h.illiquid) tags.append(el("span", "finance-tag", "Illiquid"));
     if (v.source === "manual") tags.append(el("span", "finance-tag", "Your price"));
     if (v.source === "stale" && !refreshing) tags.append(el("span", "finance-tag finance-tag-warn", "Last known price"));
     if (v.source === "missing") tags.append(el("span", "finance-tag finance-tag-bad", "No price found"));
@@ -1053,6 +1091,13 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     renderTxns();
   }
 
+  // Pays out matured CDs and credits monthly interest. Waits for this
+  // device's first sync, so a new device never works from half its data.
+  async function settle() {
+    if (!(await store.meta("cursor"))) return;
+    if (await model.settle()) await reload();
+  }
+
   async function reload() {
     [holdings, snapshots, txns, bills, kindOrder] = await Promise.all([
       model.holdings(), model.snapshots(), model.transactions(), model.recurring(), model.kindOrder(),
@@ -1118,7 +1163,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     else location.hash = "";
   }
   function onSyncApplied() {
-    reload().catch(() => { priceStatus.textContent = "Couldn't refresh Finances. Reload to try again."; });
+    reload().then(settle).catch(() => { priceStatus.textContent = "Couldn't refresh Finances. Reload to try again."; });
   }
   document.addEventListener("keydown", onKeydown);
   window.addEventListener("samuelos-sync-applied", onSyncApplied);
@@ -1133,6 +1178,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       lastFetched = saved.lastFetched ?? null;
     }
     await reload();
+    await settle();
     await refreshPrices();
   })().catch(() => { priceStatus.textContent = "Couldn't load Finances. Reload to try again."; });
 

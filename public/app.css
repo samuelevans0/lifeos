@@ -2152,6 +2152,9 @@ body.dnd-active {
 .finance-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
 .finance-field { display: grid; gap: 0.3rem; min-width: 0; }
 .finance-field[hidden] { display: none; }
+.finance-check { display: flex; align-items: center; gap: 0.5rem; align-self: end; min-height: 2.35rem; cursor: pointer; }
+.finance-check input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+.finance-check[hidden] { display: none; }
 .finance-input {
   width: 100%;
   min-width: 0;

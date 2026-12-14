@@ -253,9 +253,9 @@ describe("finance order", () => {
 
   it("saves the section order and fills in types it has not seen", async () => {
     const finance = await fresh();
-    expect(await finance.kindOrder()).toEqual(["stock", "crypto", "metal", "bank", "cash"]);
-    await finance.setKindOrder(["bank", "cash", "crypto", "stock", "metal"]);
-    expect(await finance.kindOrder()).toEqual(["bank", "cash", "crypto", "stock", "metal"]);
+    expect(await finance.kindOrder()).toEqual(["stock", "crypto", "metal", "bank", "cd", "cash"]);
+    await finance.setKindOrder(["bank", "cash", "crypto", "stock", "metal", "cd"]);
+    expect(await finance.kindOrder()).toEqual(["bank", "cash", "crypto", "stock", "metal", "cd"]);
     await expect(finance.setKindOrder(["bank"])).rejects.toThrow(FinanceValidationError);
   });
 });

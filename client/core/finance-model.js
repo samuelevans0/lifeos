@@ -3,6 +3,10 @@
 // does not (bank accounts, cash). Assets only, USD only.
 //
 // Bank accounts and cash are liquid; everything else counts as assets.
+// A bank account marked illiquid counts only toward net worth. CDs are
+// assets whose value grows from their rate each day until maturity, when
+// they pay out into an account. Bank accounts with an APY are credited
+// interest once a month.
 //
 // Transactions are records of their own. A holding stores its starting
 // balance or quantity and the current figure is that plus its transactions,
@@ -31,6 +35,7 @@ export const KINDS = {
   crypto: { label: "Crypto", priced: true },
   metal: { label: "Metals", priced: true },
   bank: { label: "Bank accounts", priced: false },
+  cd: { label: "CDs", priced: false },
   cash: { label: "Cash", priced: false },
 };
 
@@ -51,9 +56,19 @@ export const TXN_KINDS = {
 
 export const EVERY = { week: "Weekly", month: "Monthly", year: "Yearly" };
 
+// "Liquid" here means an account money moves in and out of; whether it
+// counts in the Liquid total is countsAs().
 export const isLiquid = (holding) => holding.kind === "bank" || holding.kind === "cash";
-const amountField = (holding) => (isLiquid(holding) ? "balance" : "quantity");
+export const isPriced = (holding) => Boolean(KINDS[holding.kind]?.priced);
+const amountField = (holding) => (isPriced(holding) ? "quantity" : "balance");
+
+// Which total a holding counts toward besides net worth, or null for none.
+export function countsAs(holding) {
+  if (isLiquid(holding)) return holding.illiquid ? null : "liquid";
+  return "assets";
+}
 const tidy = (n) => Math.round(n * 1e8) / 1e8;
+const cents = (n) => Math.round(n * 100) / 100;
 
 export class FinanceValidationError extends Error {}
 
@@ -109,11 +124,45 @@ export function normaliseHolding(fields = {}, existing = {}) {
     body.quantity = cleanAmount(merged.quantity, "the weight");
     body.manualPrice = cleanAmount(merged.manualPrice, "the price", { optional: true });
     body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
+  } else if (kind === "cd") {
+    body.principal = cleanPositive(merged.principal, "the starting value");
+    body.rate = cleanRate(merged.rate);
+    body.opened = cleanDate(merged.opened, "Pick the date it was opened.");
+    body.matures = cleanDate(merged.matures, "Pick the maturity date.");
+    if (body.matures <= body.opened) throw new FinanceValidationError("It has to mature after it was opened.");
+    if (typeof merged.payTo !== "string" || !merged.payTo) throw new FinanceValidationError("Pick the account it pays into.");
+    body.payTo = merged.payTo;
+    const same = existing.principal === body.principal && existing.rate === body.rate && existing.opened === body.opened;
+    if (same && existing.override) body.override = existing.override;
   } else {
     body.balance = cleanAmount(merged.balance, "the balance");
     if (kind === "bank" && !name) throw new FinanceValidationError("Name the account.");
+    if (kind === "bank") {
+      body.illiquid = merged.illiquid === true;
+      body.apy = merged.apy === "" || merged.apy === null || merged.apy === undefined ? null : cleanRate(merged.apy);
+      if (body.apy && existing.apy && typeof existing.interestThrough === "string") body.interestThrough = existing.interestThrough;
+    }
   }
   return body;
+}
+
+function cleanRate(value) {
+  const rate = Number(value);
+  if (value === "" || value === null || value === undefined || !Number.isFinite(rate) || rate < 0 || rate > 100) {
+    throw new FinanceValidationError("Enter a rate between 0 and 100%.");
+  }
+  return rate;
+}
+
+const dayMs = (date) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+
+// A CD's value on a date: grown daily at its APY from the opening value, or
+// from the value last typed in, and no further than its maturity date.
+export function cdValue(cd, date) {
+  const base = cd.override ?? { date: cd.opened, value: cd.principal };
+  const end = date < cd.matures ? date : cd.matures;
+  const days = Math.max(0, (dayMs(end) - dayMs(base.date)) / 86400000);
+  return cents(base.value * (1 + cd.rate / 100) ** (days / 365));
 }
 
 // The ticker people know a coin by. Yahoo numbers coins that share a ticker
@@ -133,6 +182,7 @@ export function displayName(holding) {
   if (holding.name) return holding.name;
   if (holding.kind === "metal") return METALS[holding.metal]?.label ?? "Metal";
   if (holding.kind === "cash") return "Cash";
+  if (holding.kind === "cd") return "CD";
   return holding.symbol || "Holding";
 }
 
@@ -158,7 +208,6 @@ export function valueHolding(holding, prices = {}) {
   };
 }
 
-const cents = (n) => Math.round(n * 100) / 100;
 
 export function totals(holdings, prices = {}) {
   let net = 0;
@@ -173,19 +222,20 @@ export function totals(holdings, prices = {}) {
     if (value === null) { missing += 1; continue; }
     if (source === "stale") stale += 1;
     net += value;
-    if (isLiquid(holding)) liquid += value;
-    else assets += value;
-    if (!isLiquid(holding) && Number.isFinite(holding.cost)) { paid += holding.cost; worth += value; }
+    const bucket = countsAs(holding);
+    if (bucket === "liquid") liquid += value;
+    else if (bucket === "assets") assets += value;
+    if (isPriced(holding) && Number.isFinite(holding.cost)) { paid += holding.cost; worth += value; }
   }
   // gain covers only the investments whose cost is known.
   return { net: cents(net), liquid: cents(liquid), assets: cents(assets), paid: cents(paid), gain: cents(worth - paid), missing, stale };
 }
 
-function cleanDate(value) {
+function cleanDate(value, message = "Pick a date.") {
   const text = String(value ?? "");
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   const d = match && new Date(+match[1], +match[2] - 1, +match[3]);
-  if (!d || d.getMonth() !== +match[2] - 1) throw new FinanceValidationError("Pick a date.");
+  if (!d || d.getMonth() !== +match[2] - 1) throw new FinanceValidationError(message);
   return text;
 }
 
@@ -204,7 +254,7 @@ export function normaliseTransaction(fields, byId, existing = {}) {
   if (!kind) throw new FinanceValidationError("Pick a type.");
   const from = byId.get(merged.holding);
   if (!from) throw new FinanceValidationError(kind.liquid ? "Pick an account." : "Pick a holding.");
-  if (isLiquid(from) !== kind.liquid) {
+  if (kind.liquid ? !isLiquid(from) : !isPriced(from)) {
     throw new FinanceValidationError(kind.liquid
       ? "Deposits, withdrawals and transfers are for bank accounts and cash."
       : "Buys and sells are for stocks, crypto and metals.");
@@ -272,14 +322,14 @@ export function applyTransactions(holdings, txns) {
     const delta = sums.get(holding.id);
     const key = amountField(holding);
     const out = delta ? { ...holding, [key]: tidy((holding[key] ?? 0) + delta) } : { ...holding };
-    if (!isLiquid(holding)) out.cost = trackCost(holding.id, holding.quantity, holding.cost, chrono);
+    if (isPriced(holding)) out.cost = trackCost(holding.id, holding.quantity, holding.cost, chrono);
     return out;
   });
 }
 
 // { gain, pct } for an investment with a known cost and value, else null.
 export function gainOf(holding, prices = {}) {
-  if (isLiquid(holding) || !Number.isFinite(holding.cost)) return null;
+  if (!isPriced(holding) || !Number.isFinite(holding.cost)) return null;
   const { value } = valueHolding(holding, prices);
   if (value === null) return null;
   const gain = value - holding.cost;
@@ -313,6 +363,14 @@ export function advanceDate(date, every, day) {
   const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
   target.setDate(Math.min(day || d, last));
   return localDate(target.getTime());
+}
+
+// Interest for each whole month since the APY was set, credited on the 1st
+// of the next month on the balance the month ended with.
+const monthOf = (date) => date.slice(0, 7);
+function nextMonth(month) {
+  const [y, m] = month.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
 }
 
 export function localDate(ms = Date.now()) {
@@ -375,14 +433,80 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
     return id;
   }
 
+  const today = () => localDate(now());
+  const withCdValues = (list) => list.map((h) => (h.kind === "cd" ? { ...h, balance: cdValue(h, today()) } : h));
+
+  async function checkPayTo(body) {
+    if (body.kind !== "cd") return;
+    const to = (await store.get(body.payTo));
+    if (to?.type !== HOLDING_TYPE || !isLiquid(to.body)) throw new FinanceValidationError("Pick the account it pays into.");
+  }
+
+  // A typed current value that differs from the grown one becomes the new
+  // starting point; an APY newly set starts crediting from next month.
+  function stamp(body, fields, existing = {}) {
+    if (body.kind === "cd") {
+      const typed = fields.current;
+      if (typed !== "" && typed !== null && typed !== undefined) {
+        const value = cleanAmount(typed, "the current value");
+        if (Math.abs(value - cdValue(body, today())) >= 0.005) body.override = { date: today(), value };
+      }
+    }
+    if (body.kind === "bank" && body.apy && !body.interestThrough) body.interestThrough = monthOf(today());
+    return body;
+  }
+
+  // Due CD payouts and month-end interest. Record ids are fixed per CD and
+  // per account-month, so two devices doing this offline write the same rows.
+  async function settle() {
+    let changed = false;
+    const date = today();
+    for (const cd of (await rawHoldings()).filter((h) => h.kind === "cd" && h.matures <= date)) {
+      const to = await store.get(cd.payTo);
+      if (to?.type !== HOLDING_TYPE || !isLiquid(to.body)) continue;
+      await store.put(TXN_TYPE, `cd-payout-${cd.id}`, {
+        holding: cd.payTo, kind: "deposit", amount: cdValue(cd, cd.matures), date: cd.matures,
+        note: `${cd.name || "CD"} matured`.slice(0, 80), addedAt: dayMs(cd.matures),
+      });
+      await store.remove(cd.id);
+      changed = true;
+    }
+    const current = monthOf(date);
+    for (const bank of (await rawHoldings()).filter((h) => h.kind === "bank" && h.apy && h.interestThrough)) {
+      let month = bank.interestThrough;
+      if (nextMonth(month) >= current) continue;
+      const own = (await transactions()).filter((t) => t.holding === bank.id || t.to === bank.id);
+      const monthly = (1 + bank.apy / 100) ** (1 / 12) - 1;
+      while (nextMonth(month) < current) {
+        month = nextMonth(month);
+        const credited = `${nextMonth(month)}-01`;
+        const ended = own.filter((t) => t.date < credited);
+        const balance = (bank.balance ?? 0) + (sumsById(ended).get(bank.id) ?? 0);
+        const amount = cents(Math.max(0, balance) * monthly);
+        if (amount >= 0.01) {
+          const txn = { holding: bank.id, kind: "deposit", amount, date: credited, note: "Interest", addedAt: dayMs(credited) };
+          await store.put(TXN_TYPE, `interest-${bank.id}-${month}`, txn);
+          own.push(txn);
+        }
+      }
+      const { id, updatedAt, ...body } = bank;
+      await store.put(HOLDING_TYPE, id, { ...body, interestThrough: month });
+      changed = true;
+    }
+    return changed;
+  }
+
   return {
-    holdings: async () => applyTransactions(...await Promise.all([rawHoldings(), transactions()])),
+    holdings: async () => withCdValues(applyTransactions(...await Promise.all([rawHoldings(), transactions()]))),
+    settle,
     transactions,
     recurring,
 
     async add(fields) {
       const id = crypto.randomUUID();
-      await store.put(HOLDING_TYPE, id, normaliseHolding(fields));
+      const body = stamp(normaliseHolding(fields), fields);
+      await checkPayTo(body);
+      await store.put(HOLDING_TYPE, id, body);
       return id;
     },
 
@@ -391,7 +515,8 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
     async update(id, fields) {
       const row = await store.get(id);
       if (!row || row.type !== HOLDING_TYPE) return undefined;
-      const body = normaliseHolding(fields, row.body);
+      const body = stamp(normaliseHolding(fields, row.body), fields, row.body);
+      await checkPayTo(body);
       if (!("cost" in fields) && "cost" in body) body.cost = row.body.cost ?? null;
       const own = (await transactions()).filter((t) => t.holding === id || t.to === id);
       if (own.length) {
@@ -452,7 +577,10 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
     },
 
     async remove(id) {
-      const [txns, bills] = await Promise.all([transactions(), recurring()]);
+      const [txns, bills, raw] = await Promise.all([transactions(), recurring(), rawHoldings()]);
+      if (raw.some((h) => h.kind === "cd" && h.payTo === id)) {
+        throw new FinanceValidationError("A CD pays into this account. Change that first.");
+      }
       const keep = new Map();
       for (const t of txns) {
         if (t.kind !== "transfer") continue;
@@ -510,7 +638,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
 
     skipRecurring: advanceRecurring,
 
-    today: () => localDate(now()),
+    today,
 
     async snapshots() {
       return (await store.list(SNAPSHOT_TYPE))
