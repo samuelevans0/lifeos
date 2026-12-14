@@ -1,5 +1,12 @@
 # Build log
 
+## Finances: illiquid accounts, CDs, interest, 2026-12-14
+
+- Bank accounts: "Illiquid" flag (counts only toward net worth, not Liquid or Assets) and optional "APY %". With an APY set, `settle()` credits an "Interest" deposit dated the 1st for each whole month after the APY was set, on the balance the month ended with; `interestThrough` on the account stops repeats, so a deleted interest row stays deleted.
+- CDs (`kind: "cd"`): starting value, APY, opened, matures, pays-into account, optional current value. Value grows daily from the APY until maturity; a typed current value becomes the new starting point. On or after maturity `settle()` deposits the maturity value into the pay-to account (`cd-payout-<id>`) and removes the CD. CDs count in Assets. An account a CD pays into can't be removed.
+- `settle()` runs on open and after a sync pull, only once the device has synced (store cursor set). Record ids are fixed per account-month and per CD, so two devices settling offline write the same rows.
+- Suite 839/839. Browser check `scripts/verify-finance-cd.mjs` handed to the Dell (no browser on the VM).
+
 ## Quality audit round 2, 2026-12-12
 
 - Security: F1-F6 fixed. Login limiter is atomic, keyed per IPv4 or /64, with a 10-per-IP and 100-global cap shared by `/api/password`; a password change signs out every other session; unset secrets fail closed; send endpoints are rate limited, and failed sends no longer use up the cooldown or daily cap.
