@@ -12,7 +12,6 @@ import { renderShell } from "./ui/shell.js";
 import { createHabitsModel } from "./core/habits-model.js";
 import { mountHabits } from "./ui/habits.js";
 import { createTasksModel } from "./core/tasks-model.js";
-import { mountTasks } from "./ui/tasks.js";
 import { mountTodo } from "./ui/todo.js";
 import { mountSettings } from "./ui/settings.js";
 import { mountGym } from "./ui/gym.js";
@@ -174,31 +173,7 @@ function habitsCard() {
   };
 }
 
-function tasksCard() {
-  return {
-    id: "tasks",
-    title: "Tasks",
-    mount(el) {
-      // Same rejection-handling shape as habitsCard() above (Task 14 review
-      // fix): a failure anywhere in getStore()/mountTasks would otherwise be
-      // a silent unhandled promise rejection -- the card simply never
-      // paints, with nothing visible to the owner.
-      getStore()
-        .then((store) => mountTasks(el, createTasksModel(store)))
-        .then((card) => cardRefreshers.set("tasks", card.refresh))
-        .catch((err) => {
-          console.error("tasks card failed to mount:", err);
-          el.textContent = "";
-          const message = document.createElement("p");
-          message.className = "tasks-error";
-          message.textContent = "Couldn't load tasks. Reload to try again.";
-          el.append(message);
-        });
-    },
-  };
-}
-
-// Between Habits and Tasks on desktop (swapped 2026-11-27); first on a phone.
+// Under Habits on every width; the only task list since 2026-12-15.
 function todoCard() {
   return {
     id: "todo",
@@ -226,7 +201,6 @@ function todoCard() {
 const CARDS = [
   habitsCard(),
   todoCard(),
-  tasksCard(),
 ];
 
 // Eight slots. "mail" replaces the never-built "timer" placeholder --

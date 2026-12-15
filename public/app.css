@@ -252,11 +252,7 @@ body.app-open .grid { overflow: hidden; }
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* To-do first: what he wants done soon is the thing worth seeing without
-     scrolling for it. `order` rather than reordering CARDS in client/main.js,
-     because the desktop three-column layout keeps Habits first and
-     renderShell already stamps data-card on every section. */
-  .card[data-card="todo"] { order: -1; }
+  /* Habits first, To-do under it (his call, 2026-12-15): CARDS order. */
 
   /* min-height: auto, undoing the base rule's `min-height: 0`.
 

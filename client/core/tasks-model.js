@@ -172,11 +172,19 @@ export function createTasksModel(store) {
       return true;
     },
 
-    // The To-do card's list: open, top-level, flagged.
+    // The To-do card's list: every open top-level task (2026-12-15: the Tasks
+    // card is gone, its tasks joined the bottom of this list). Flagged ones
+    // first, then the rest in the order the Tasks card showed them: no project,
+    // then each project in its order.
     async todos() {
+      const projectRank = new Map((await readProjects()).map((p, i) => [p.id, i + 1]));
+      const rank = (t) => (t.project ? projectRank.get(t.project) ?? Infinity : 0);
       return (await readTasks())
-        .filter((t) => t.todo && !t.parentId && !t.completedAt)
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
+        .filter((t) => !t.parentId && !t.completedAt)
+        .sort((a, b) => Number(!a.todo) - Number(!b.todo)
+          || (a.todo ? 0 : rank(a) - rank(b))
+          || (a.order ?? 0) - (b.order ?? 0)
+          || (a.createdAt ?? 0) - (b.createdAt ?? 0));
     },
 
     // Completion cascades DOWN, never up, and never un-cascades:
