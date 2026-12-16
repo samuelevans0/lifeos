@@ -27,7 +27,7 @@
 // { type: "module" } (iOS 16.4+ only); nothing here does that, and nothing
 // here needs to.
 
-const CACHE_NAME = "samuelos-shell-v1";
+const CACHE_NAME = "samuelos-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/app.css",
@@ -36,7 +36,7 @@ const SHELL_ASSETS = [
   // One variable face now covers every weight in the app. An offline cold
   // start without it renders every row in the system fallback, which is the
   // look this rework existed to replace.
-  "/fonts/space-grotesk.woff2",
+  "/fonts/geist.woff2",
 ];
 
 // Shown when a push arrives with no usable {title, body} -- an absent or

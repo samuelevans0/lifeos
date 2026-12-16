@@ -1,5 +1,6 @@
 import { currentToday } from "../core/habits-model.js";
 import { makeSortable } from "./dnd.js";
+import { progressRing } from "./progress-ring.js";
 
 // ---------------------------------------------------------------------------
 // View. No business logic: every decision here reads a field mountHabits was
@@ -14,12 +15,14 @@ import { makeSortable } from "./dnd.js";
 function buildRow(habit, model, refresh) {
   const row = document.createElement("li");
   row.className = "habit-row";
+  row.classList.toggle("habit-row-done", habit.done);
   row.dataset.id = habit.id;
 
   const control = document.createElement("div");
   control.className = "habit-control";
 
   if (habit.kind === "quantity") {
+    row.classList.add("habit-row-quantity");
     const stepper = document.createElement("div");
     stepper.className = "habit-stepper";
 
@@ -57,11 +60,25 @@ function buildRow(habit, model, refresh) {
     checkbox.className = "habit-checkbox check";
     checkbox.checked = habit.done;
     checkbox.setAttribute("aria-label", habit.name);
+    // Disabled while it saves, so a double tap cannot tick and untick.
     checkbox.addEventListener("change", async () => {
+      checkbox.disabled = true;
+      row.classList.toggle("habit-row-done", checkbox.checked);
       await model.toggle(habit.id, currentToday());
       await refresh();
     });
     control.append(checkbox);
+
+    // The whole tile is the button. More than 5px of movement was a drag or
+    // a scroll, not a tap.
+    let downAt = null;
+    row.addEventListener("pointerdown", (event) => { downAt = { x: event.clientX, y: event.clientY }; });
+    row.addEventListener("click", (event) => {
+      if (event.target.closest("button, input, select, form, .row-menu")) return;
+      if (row.dataset.dndSuppressClick) return;
+      if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 5) return;
+      checkbox.click();
+    });
   }
 
   const info = document.createElement("div");
@@ -463,6 +480,13 @@ function freezeLabel(habit, today) {
   const head = until === today ? "Frozen for today" : `Frozen until ${when}`;
   return habit.freezeReason ? `${head}: ${habit.freezeReason}` : head;
 }
+
+// A frozen habit is not asked for today, so it only counts once it is done.
+export function dayProgress(habits) {
+  const asked = habits.filter((h) => h.done || !h.frozen);
+  return { done: asked.filter((h) => h.done).length, total: asked.length };
+}
+
 export async function mountHabits(el, model) {
   el.textContent = "";
 
@@ -471,13 +495,15 @@ export async function mountHabits(el, model) {
 
   const head = document.createElement("div");
   head.className = "habits-head";
-  const number = document.createElement("div");
-  number.className = "habits-number";
-  number.textContent = "0";
-  const caption = document.createElement("div");
+  const ring = progressRing();
+  const words = document.createElement("div");
+  const left = document.createElement("p");
+  left.className = "habits-left";
+  left.setAttribute("aria-live", "polite");
+  const caption = document.createElement("p");
   caption.className = "habits-caption";
-  caption.textContent = "day streak · every habit, every day";
-  head.append(number, caption);
+  words.append(left, caption);
+  head.append(ring.el, words);
 
   const list = document.createElement("ul");
   list.className = "habits-list";
@@ -488,7 +514,11 @@ export async function mountHabits(el, model) {
 
   async function refresh() {
     const state = await model.load(currentToday());
-    number.textContent = String(state.overall);
+    const day = dayProgress(state.habits);
+    head.hidden = day.total === 0;
+    ring.set(day.done, day.total);
+    left.textContent = day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
+    caption.textContent = `${state.overall} day streak`;
     list.textContent = "";
     if (state.habits.length === 0) {
       list.append(empty);

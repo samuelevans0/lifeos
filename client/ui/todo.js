@@ -273,6 +273,9 @@ export async function mountTodo(root, { store, tasksModel }) {
   const content = el("div", "todo-content");
   root.textContent = "";
   root.append(addTodo, content);
+  // How many are left, beside the card's own title.
+  const count = el("span", "todo-count");
+  root.closest(".card")?.querySelector("h2")?.append(count);
 
   async function refresh() {
     const today = currentToday();
@@ -282,6 +285,7 @@ export async function mountTodo(root, { store, tasksModel }) {
       remindersModel.list(),
     ]);
     const all = todoList(todos, reminders, today);
+    count.textContent = all.length ? String(all.length) : "";
 
     content.textContent = "";
     // One list in the Tasks card's "tasks" drag group, so to-dos move between

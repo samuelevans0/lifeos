@@ -4,7 +4,7 @@ import { frameEmailHtml, mailBodyResponse } from "../../src/lib/email-frame.js";
 it("gives a bare email a dark reading baseline while hiding blocked images", () => {
   const html = frameEmailHtml("<p>Hello Samuel</p>");
   expect(html).toContain('data-samuelos-email-base');
-  expect(html).toContain('background: #101312 !important');
+  expect(html).toContain('background: #060609 !important');
   expect(html).toContain('color: #d6dbd2 !important');
   expect(html).toContain('body :not(svg):not(svg *)');
   expect(html).toContain('img[data-mail-src]:not([src]) { display: none !important; }');

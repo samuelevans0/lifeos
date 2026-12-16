@@ -584,6 +584,7 @@ function onIntent(id) {
 }
 
 function onNavigate(id) {
+  if (id === "home") location.hash = "#/";
   if (id === "settings") location.hash = "#/settings";
   if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";

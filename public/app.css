@@ -1,350 +1,180 @@
 :root {
-  --bg: #101312; --panel: #181c1a; --line: #2a302c;
-  --ink: #d6dbd2; --dim: #7d857c;
-  --ok: #8fd460; --bad: #ff6b57; --warn: #ffb454;
-  --accent: #7fd4c1;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --sans: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --scrim: #090b0a;
-  --dock-h: 4.5rem;
-  /* Type: six steps; nothing under 11px. Display sizes use clamp() where set. */
-  --t-xs: 0.6875rem; --t-sm: 0.8125rem; --t-md: 0.875rem; --t-base: 1rem; --t-lg: 1.375rem; --t-xl: 2rem;
-  /* Corners: four steps, plus 0 and 50% for circles. */
-  --r-xs: 0.25rem; --r-sm: 0.35rem; --r-md: 0.6rem; --r-lg: 1rem;
+  color-scheme: dark;
+  --bg: #060609; --panel: #101016; --field: #17171f; --line: rgba(255, 255, 255, 0.09);
+  --glass: rgba(255, 255, 255, 0.035); --glass-strong: rgba(17, 17, 24, 0.78);
+  --ink: #f2f2f5; --dim: #9a9aa8;
+  --ok: #8fd460; --bad: #ff7a68; --warn: #ffb454;
+  --accent: #7ddcec;
+  /* Earned progress only: finished habits and the day's ring. */
+  --violet: #a78bfa; --cyan: #22d3ee;
+  --earned: linear-gradient(135deg, var(--violet), var(--cyan));
+  /* Apple devices use their own face; everything else gets Geist. */
+  --sans: -apple-system, "Geist", system-ui, "Segoe UI", sans-serif;
+  --scrim: rgba(3, 3, 6, 0.72);
+  /* Type: six steps; nothing under 12px but the tab labels. */
+  --t-xs: 0.75rem; --t-sm: 0.8125rem; --t-md: 0.9375rem; --t-base: 1rem; --t-lg: 1.375rem; --t-xl: 2rem;
+  /* Corners: four steps, plus 0, full pills and circles. */
+  --r-xs: 0.375rem; --r-sm: 0.625rem; --r-md: 1rem; --r-lg: 1.5rem;
+  --rail: 0px;
 }
 
-/* ONE variable face for the entire app, weight axis 300-700.
-   Replaces three static files (Space Grotesk Bold + two IBM Plex Sans cuts)
-   with a single 22KB download, so every weight the CSS asks for is a real
-   design rather than a browser-synthesised one -- including the 600 that six
-   submit buttons use.
-
-   Self-hosted, because this app's CSP (default-src 'self') blocks a
-   cross-origin font request outright and it would fall back silently with no
-   console error.
-
-   font-display: swap, not block: body text must never be invisible while a
-   font loads. The greeting can afford block; body text cannot, and one face
-   now serves both. */
+/* Self-hosted: the CSP (default-src 'self') blocks a cross-origin font. */
 @font-face {
-  font-family: "Space Grotesk";
-  src: url("/fonts/space-grotesk.woff2") format("woff2");
-  font-weight: 300 700;
+  font-family: "Geist";
+  src: url("/fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: swap;
 }
 
-* { box-sizing: border-box; margin: 0; }
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; }
+button, input, select, textarea { font-family: inherit; }
 
 /* overscroll-behavior: none -- no rubber-band. Dragging past the end of a
-   list on iOS peels the whole document away from the viewport edges and
-   shows what is behind it, which on a dark app reads as a rendering bug.
-   It also stops a scroll inside a card chaining out to the document. */
-html { overscroll-behavior: none; }
+   list on iOS peels the whole document away from the viewport edges, and it
+   stops a scroll inside a card chaining out to the document. */
+html { overscroll-behavior: none; background: var(--bg); }
 
 body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
-  /* Kills the double-tap-to-zoom gesture, and with it the 300ms delay every
-     tap used to wait out to find out whether a second one was coming.
-     "manipulation" keeps panning and pinching working as gestures -- pinch
-     is blocked separately, in client/core/zoom-lock.js, because on iOS it
-     cannot be blocked from CSS or from the viewport meta at all. */
+  /* Kills double-tap-to-zoom and its 300ms delay. Pinch is blocked in
+     client/core/zoom-lock.js, because iOS allows it nowhere else. */
   touch-action: manipulation;
 }
 
-#root { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+/* The only light in the room: two dim glows behind the glass. */
+#root {
+  position: relative;
+  height: 100dvh;
+  background:
+    radial-gradient(34rem 26rem at 4% -8%, rgba(124, 92, 255, 0.2), transparent 70%),
+    radial-gradient(30rem 30rem at 104% 22%, rgba(34, 211, 238, 0.09), transparent 70%),
+    var(--bg);
+}
 
-/* Set by client/main.js while any dock app is open. The apps are windows over
-   the dashboard; the dashboard must hold still underneath them.
-
-   BOTH elements, because which one is the SCROLLING ELEMENT is not something
-   you can assume: overflow:hidden on body alone left the dashboard scrolling
-   freely behind an open app on mobile, caught by the harness (scrollY 0 -> 170
-   with body overflow already hidden) and not by reading it. Kept even though
-   #root is one viewport tall on every width now and the document should no
-   longer be able to scroll at all -- it costs nothing and it is the belt to
-   the .grid rule below's braces. */
+/* Set by client/main.js while any app is open. BOTH elements, because which
+   one is the scrolling element is not something you can assume, and the card
+   list too, which is the real scroller on a phone. */
 html:has(body.app-open), body.app-open { overflow: hidden; }
-/* And the card list itself, which on mobile is now the real scroller -- the
-   two rules above only reach the document. Without this the dashboard still
-   scrolled behind an open app, exactly the bug those rules were added for. */
 body.app-open .grid { overflow: hidden; }
 
-.greeting {
-  font-family: var(--sans);
-  font-weight: 700;
-  font-size: clamp(2rem, 6vw, 4.5rem);
-  letter-spacing: -0.02em;
-  padding: clamp(1rem, 3vh, 2.5rem) 1.25rem 0.75rem;
-  text-align: center;
-}
-
-.offline-banner {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--warn);
-  margin-top: 0.5rem;
-}
-
+/* Phone first: one scrolling column under a floating tab bar. THE DOCUMENT
+   NEVER SCROLLS and the bar is absolute inside the viewport-high root, not
+   fixed: iOS pins `fixed; bottom: 0` to an edge that is not the one you see,
+   and the page showed through underneath it. */
+.shell { height: 100%; }
 .grid {
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   display: grid;
-  gap: 0.75rem;
-  padding: 0 0.75rem 0.75rem;
-  min-height: 0;
-  grid-template-columns: repeat(var(--cards, 2), minmax(0, 1fr));
+  gap: 0.875rem;
+  /* start, or auto rows stretch to fill; minmax(0, 1fr), or one wide child
+     makes the whole page scroll sideways. */
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  padding: max(1.25rem, calc(env(safe-area-inset-top) + 0.5rem)) 1rem calc(6.5rem + env(safe-area-inset-bottom));
 }
 
+.greeting { padding: 0.25rem 0.25rem 0.375rem; min-width: 0; }
+.greeting-date { color: var(--dim); font-size: var(--t-md); }
+.greeting-name { font-weight: 700; font-size: clamp(2rem, 8vw, 2.5rem); letter-spacing: -0.035em; line-height: 1.15; overflow-wrap: anywhere; }
+.offline-banner { font-size: var(--t-xs); color: var(--dim); margin-top: 0.25rem; }
+
+/* min-height stays auto here: with 0, grid rows shrank below their content
+   and the cards painted over each other. */
 .card {
-  background: var(--panel);
+  position: relative;
+  background: var(--glass);
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  display: grid;
-  grid-template-rows: auto 1fr;
-  min-height: 0;
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  min-width: 0;
 }
+/* An open row menu hangs over the next card. */
+.card:has(.row-menu-button[aria-expanded="true"]) { z-index: 2; }
+.card > h2 { font-size: var(--t-base); font-weight: 600; letter-spacing: -0.01em; padding: 1rem 1.125rem 0.75rem; }
+.card-body { padding: 0 1.125rem 1.125rem; }
 
-.card > h2 {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  color: var(--dim);
-  padding: 0.85rem 1rem 0.6rem;
-}
-
-/* Cards scroll internally; the page itself never scrolls on desktop. */
-.card-body { overflow-y: auto; padding: 0 1rem 1rem; min-height: 0; }
-
-/* Custom checkbox shared by Tasks and Habits (replaces the browser default
-   on both cards). `.task-checkbox`/`.habit-checkbox` below layer on top of
-   this -- they come later in the cascade, so their width/height wins where
-   they still declare it (habit's is intentionally the larger of the two). */
 .check {
   appearance: none;
-  width: 1.05rem; height: 1.05rem;
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
+  position: relative;
+  width: 1.5rem; height: 1.5rem;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
   background: transparent;
   cursor: pointer;
   display: grid; place-content: center;
   flex: none;
+  transition: background-color 140ms, border-color 140ms, transform 140ms;
 }
-.check:hover { border-color: var(--accent); }
-.check:checked { background: var(--accent); border-color: var(--accent); }
+/* The target is a thumb, the circle is not. */
+.check::before { content: ""; position: absolute; inset: -0.625rem; }
+.check:active { transform: scale(0.88); }
+.check:checked { background: var(--earned); border-color: transparent; }
 .check:checked::after {
   content: "";
-  width: 0.3rem; height: 0.55rem;
-  border: solid var(--bg);
+  width: 0.375rem; height: 0.6875rem;
+  border: solid #08080d;
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
 .check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .check:indeterminate { border-color: var(--accent); }
-.check:indeterminate::after { content: ""; width: 0.55rem; height: 2px; background: var(--accent); }
+.check:indeterminate::after { content: ""; width: 0.6rem; height: 2px; background: var(--accent); }
 
+/* Tab bar on a phone, rail on a computer. */
 .dock {
-  height: var(--dock-h);
-  /* Was `2px solid var(--ink)`. --ink is #d6dbd2 -- near-white on a
-     near-black app, which is the bright line the owner asked to be rid of.
-     A separator should be a separator, not a rule. */
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding-bottom: env(safe-area-inset-bottom);
+  position: absolute;
+  z-index: 10;
+  left: 0.75rem; right: 0.75rem;
+  bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - 0.25rem));
+  padding: 0.375rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 2.25rem;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
-
+.dock-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .tile {
-  display: grid; place-items: center; gap: 0.2rem;
-  min-width: 2.75rem; min-height: 2.75rem;
-  padding: 0.3rem 0.5rem;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
+  display: grid; place-items: center; align-content: center; gap: 0.25rem;
+  min-width: 0; min-height: 3.375rem;
+  padding: 0.25rem 0;
+  border: 0;
+  border-radius: 1.875rem;
+  background: transparent;
+  color: var(--dim);
   cursor: pointer;
+  transition: background-color 140ms, color 140ms, transform 140ms;
 }
-.tile:hover { border-color: var(--accent); }
-
-.tile-mark {
-  font-family: var(--mono);
-  font-size: var(--t-sm);
-  letter-spacing: 0.1em;
-  line-height: 1;
-}
-.tile-label {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--dim);
-  line-height: 1;
-  white-space: nowrap;
-}
-
-/* The open app, so the bar says where you are and not only where you can go. */
-.tile-active { border-color: var(--accent); }
-.tile-active .tile-mark, .tile-active .tile-label { color: var(--accent); }
-
-/* Pending tiles are dim but fully clickable. Using :disabled here would
-   make them unfocusable and swallow the click silently -- which is the
-   exact behaviour that made four of five tiles read as broken. */
+.tile:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tile-mark { display: grid; }
+/* Sized by the bar, not the text size, so six labels always fit. */
+.tile-label { font-size: min(0.6875rem, 2.85vw); font-weight: 500; line-height: 1.1; white-space: nowrap; }
+.tile-active { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+.tile-home { display: none; }
 .tile-pending { opacity: 0.35; }
-.tile-pending:hover { opacity: 0.6; border-color: var(--line); }
-
-.dock-tiles { display: flex; gap: 0.75rem; align-items: center; justify-content: center; }
-
-/* Only ever visible right after tapping an unbuilt tile. It no longer has to
-   name the tile you tapped -- every tile carries its own label now -- so it
-   also no longer reserves height for a string that is usually absent. */
-.dock-caption {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--dim);
-  text-align: center;
-  margin-top: 0.3rem;
-}
+.dock-caption { font-size: var(--t-xs); color: var(--dim); text-align: center; margin-top: 0.25rem; }
 .dock-caption[hidden] { display: none; }
 
+@media (hover: hover) {
+  .check:hover { border-color: var(--accent); }
+  .tile:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+  .tile-active:hover { background: rgba(255, 255, 255, 0.1); }
+}
+
 @media (max-width: 860px) {
-  /* Mobile: one column, and THE DOCUMENT DOES NOT SCROLL. The card list does.
-     
-     This was `#root { height: auto; min-height: 100dvh }` with a fixed dock, and
-     the owner photographed the result: task rows visible in a strip BELOW the
-     app bar. That is what a fixed `bottom: 0` does on iOS. Safari sizes the
-     layout viewport to the toolbar-hidden height, so the bar pins to a bottom
-     edge that is not the one you can see, and the still-scrolling page shows
-     through the difference. Chasing it with dvh units or extra padding only
-     moves the seam around, because the seam is the scrolling document itself.
-     
-     Pinning the root to exactly one viewport removes the class of bug rather
-     than this instance of it: there is no document scroll, so there is no
-     gap to scroll anything into, and the dock goes back to being an ordinary
-     third grid row that is always the last thing on screen. It also holds the
-     toolbars expanded (Safari collapses them in response to page scroll, and
-     there is none), so 100dvh stops moving. */
-  #root { height: 100dvh; }
-  .grid {
-    /* The scroller. min-height: 0 (set in the base rule) is what lets this
-       1fr row shrink below its content instead of pushing the dock off the
-       bottom -- without it "overflow-y: auto" has nothing to overflow. */
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
-    /* Required the moment .grid stopped being content-height. A grid's
-       default align-content is stretch, so with spare room in the row every
-       auto-sized card grows to absorb it -- which is the same dead space
-       under the Calendar card that min-height: 60vh used to cause. */
-    align-content: start;
-    /* minmax(0, 1fr), NOT 1fr. A bare 1fr track refuses to shrink below its
-       content's min-content width, so one wide child pushes the whole grid
-       past the viewport and the entire page scrolls sideways. Latent here
-       until the repeat cluster gave it something wide enough to push with --
-       the desktop rule above has always had the minmax. */
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* Habits first, To-do under it (his call, 2026-12-15): CARDS order. */
-
-  /* min-height: auto, undoing the base rule's `min-height: 0`.
-
-     THE CARDS OVERLAPPED. He photographed the Habits rows painting straight
-     through the Tasks card below them, and both cards' footers drawn on top
-     of each other at the bottom of the list.
-
-     Measured: the habits card's box was 267px holding 410px of content, and
-     the tasks card's 267px holding 498px -- identical heights, and the three
-     rows summed to exactly the scroller's height. That sum is the tell.
-     `min-height: 0` removes a grid item's AUTOMATIC MINIMUM SIZE, so the
-     grid's auto rows were free to size a card smaller than its content and
-     split the viewport between them instead. `overflow-y: visible` on the
-     body then did what it says and painted the remainder outside the card,
-     over whatever came next.
-
-     Latent until this media query stopped the document scrolling. With an
-     auto-height .grid the free space is infinite and every track grows to
-     max-content, so nothing ever shrank; giving .grid a definite height is
-     what made the negative-free-space case reachable at all.
-
-     The base rule stays as it is. On desktop the page does not scroll and
-     each card scrolls its own body -- shrinking a card below its content is
-     exactly what has to happen there, and `min-height: 0` is what permits
-     it. The two layouts want opposite things from the same declaration. */
-  .card { min-height: auto; }
-
-  /* NO min-height here either. Cards size to their content -- a card holding
-     two rows is two rows tall. The rule that used to live here
-     (`min-height: 60vh`) padded every card to 60% of the viewport whether it
-     had twelve rows or two, and was the entire cause of the dead space under
-     the Calendar's list. */
-  .card-body { overflow-y: visible; }
-
-  /* A real tab bar: full width, six equal columns, 44px targets, and the
-     home-indicator inset respected.
-
-     It has been all three positioning schemes now, and the history is the
-     point. `sticky` pinned it to its own auto-height grid row rather than the
-     viewport, so it scrolled away with the page. `fixed` pinned it to an edge
-     iOS does not agree with, so the page showed underneath it. Static, in a
-     grid whose height is the viewport, is the one that has nothing left to
-     disagree with. */
-  .dock {
-    /* In flow, not `fixed`. See the #root note above: fixed is precisely what
-       let the page show underneath it. As the third row of a viewport-height
-       grid it is pinned by the layout, which no toolbar can disagree with. */
-    height: auto;
-    padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
-    /* Opaque. It was 82% + a blur so content could be seen sliding beneath
-       it; nothing passes beneath it any more, and the bar is opaque
-       everywhere now anyway. */
-    background: var(--bg);
-  }
-  .dock-tiles {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: 0.25rem;
-    width: 100%;
-  }
-  .tile {
-    width: 100%;
-    min-height: 2.9rem;
-    border: none;
-    background: transparent;
-    padding: 0.4rem 0.05rem;
-  }
-  .tile:hover { border-color: transparent; }
-  .tile-active { background: var(--panel); border-color: transparent; }
-  /* One column per tile. At 11px a long label wraps to a second line
-     rather than running into its neighbour. */
-  .tile-label { font-size: var(--t-xs); letter-spacing: 0; white-space: normal; text-align: center; line-height: 1.15; }
-
-  /* 16px EXACTLY, and it has to be 16px -- not 0.95rem, not "close enough".
-     iOS zooms the whole page in when you focus a control whose computed
-     font-size is below 16px, and it does not zoom back out afterwards, so
-     one tap on the task title box left the app permanently magnified with
-     the dock cropped off the side. Every control here was 0.85rem/13.6px.
-     Checkboxes and radios are excluded: they have no text, and forcing a
-     font-size on .check would fight the em-based tick drawn in ::after.
-
-     The :root prefix is not decoration, it is the reason this works. Every
-     control in this app is styled by a single class (.tasks-add-select,
-     .event-input, .habits-add-select, ...), and a bare `select` is one
-     element -- specificity 0,0,1 against 0,1,0, so it loses and the rule does
-     nothing. The first run of this fix silently missed every select and
-     textarea in the app for exactly that reason; the probe caught it because
-     it measured computed font-size rather than reading the rule back.
-     Prefixing with :root buys a pseudo-class and wins. Deliberately generic
-     rather than a list of the eleven classes, so the next form to be added
-     inherits the fix instead of quietly reintroducing the bug. */
+  /* 16px EXACTLY: iOS zooms the page in on focus below it and never zooms
+     back out. The :root prefix outranks each control's own class. */
   :root input:not([type="checkbox"]):not([type="radio"]),
   :root select,
   :root textarea {
@@ -352,372 +182,267 @@ body.app-open .grid { overflow: hidden; }
   }
 }
 
-/* Login / first-run setup gate. Extends the same panel/mono-label language
-   as .card and .card > h2 rather than inventing a second visual system for
-   one screen. */
-.auth {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 1.5rem;
+@media (min-width: 861px) {
+  :root { --rail: 13.5rem; }
+  .shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); }
+  .dock {
+    position: static;
+    grid-column: 1; grid-row: 1;
+    display: grid; align-content: start;
+    padding: 1.5rem 0.75rem;
+    border: 0; border-right: 1px solid var(--line); border-radius: 0;
+    background: rgba(255, 255, 255, 0.015);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: none;
+  }
+  .dock-tiles { grid-auto-flow: row; grid-auto-columns: auto; gap: 0.25rem; }
+  .tile, .tile-home {
+    display: grid; grid-template-columns: 1.375rem minmax(0, 1fr); gap: 0.75rem;
+    justify-items: start; align-items: center;
+    min-height: 2.75rem; padding: 0 0.875rem;
+    border-radius: var(--r-sm);
+  }
+  .tile:active { transform: none; }
+  .tile-label { font-size: var(--t-md); }
+  .tile[data-app="settings"] { margin-top: 1rem; }
+
+  .grid {
+    grid-column: 2; grid-row: 1;
+    width: 100%; max-width: 84rem;
+    margin-inline: auto;
+    padding: 2.5rem 2.5rem 2rem;
+    gap: 1.25rem;
+    overflow: hidden;
+    /* Each card hugs its list and scrolls inside itself once it is full. */
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .greeting { grid-column: 1 / -1; padding: 0 0.25rem 0.75rem; display: grid; grid-template-columns: 1fr auto; align-items: end; }
+  .greeting-date { grid-column: 1 / -1; }
+  .greeting-name { font-size: 2.5rem; }
+  .card { max-height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .card-body { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
+  .card > h2 { padding: 1.25rem 1.375rem 0.875rem; }
+  .card-body { padding: 0 1.375rem 1.375rem; }
 }
 
+/* Login and first-run setup. */
+.auth { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }
 .auth-panel {
   width: min(23rem, 100%);
-  background: var(--panel);
+  background: var(--glass);
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  padding: 1.75rem;
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2rem 5rem rgba(0, 0, 0, 0.5);
+  padding: 2rem 1.75rem 1.75rem;
 }
-
-
-.auth-heading {
-  font-family: var(--sans);
-  font-weight: 700;
-  font-size: var(--t-xl);
-  letter-spacing: -0.01em;
-  margin-bottom: 0.5rem;
-}
-
-.auth-hint {
-  font-size: var(--t-md);
-  line-height: 1.5;
-  color: var(--dim);
-  margin-bottom: 1.5rem;
-}
-
+.auth-heading { font-weight: 700; font-size: var(--t-xl); letter-spacing: -0.035em; margin-bottom: 0.5rem; }
+.auth-hint { font-size: var(--t-md); line-height: 1.5; color: var(--dim); margin-bottom: 1.5rem; }
 .auth-form { display: grid; }
-
-.auth-label {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-  margin-top: 1rem;
-}
+.auth-label { font-size: var(--t-sm); color: var(--dim); margin-top: 1rem; }
 .auth-label:first-child { margin-top: 0; }
-
 .auth-input {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-base);
-  padding: 0.6rem 0.7rem;
-  margin-top: 0.35rem;
+  min-height: 3rem;
+  min-width: 0;
+  padding: 0 0.875rem;
+  margin-top: 0.375rem;
 }
 .auth-input:focus { outline: none; border-color: var(--accent); }
-
 .auth-submit {
-  margin-top: 1.5rem;
-  background: var(--accent);
+  margin-top: 1.25rem;
+  min-height: 3rem;
+  background: var(--ink);
   color: var(--bg);
   border: none;
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-weight: 600;
-  font-size: var(--t-md);
-  padding: 0.7rem;
+  font-size: var(--t-base);
   cursor: pointer;
 }
 .auth-submit:hover { opacity: 0.9; }
+.auth-submit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .auth-submit:disabled { opacity: 0.5; cursor: default; }
+.auth-error { margin-top: 0.875rem; font-size: var(--t-sm); color: var(--bad); min-height: 1em; }
 
-.auth-error {
-  margin-top: 0.85rem;
-  font-size: var(--t-sm);
-  color: var(--bad);
-  min-height: 1em;
-}
-
-/* Habits card (Task 14). Same panel/mono-label language as everything
-   above: no emoji, no pill shapes, small consistent border-radius. */
+/* Habits. A tile per habit; a finished one fills with the gradient. */
 .habits { display: grid; gap: 1rem; }
+.habits-head { display: flex; align-items: center; gap: 1rem; }
+.habits-ring { position: relative; flex: none; width: 4.5rem; height: 4.5rem; display: grid; place-items: center; }
+.habits-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.habits-ring circle { fill: none; stroke-width: 7; }
+.habits-ring-track { stroke: rgba(255, 255, 255, 0.08); }
+.habits-ring-bar { stroke: url(#habits-ring-fill); stroke-linecap: round; transition: stroke-dashoffset 500ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.habits-ring-bar[hidden] { display: none; }
+.habits-ring-text { font-weight: 600; font-size: var(--t-base); letter-spacing: -0.02em; }
+.habits-left { font-weight: 600; font-size: var(--t-lg); letter-spacing: -0.025em; line-height: 1.2; }
+.habits-caption { font-size: var(--t-md); color: var(--dim); margin-top: 0.125rem; }
+.habits-number { color: var(--ink); font-weight: 600; }
 
-.habits-head { text-align: center; padding: 0.35rem 0 0.15rem; }
-
-.habits-number {
-  font-family: var(--sans);
-  font-weight: 700;
-  font-size: clamp(2.25rem, 7vw, 3.25rem);
-  line-height: 1;
-  color: var(--accent);
-}
-
-.habits-caption {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-  margin-top: 0.35rem;
-}
-
-/* padding: 0 is load-bearing. The global reset zeroes margin but NOT
-   padding, and a <ul> ships with a 40px UA padding-inline-start -- which
-   indented every row on both cards for no reason, invisible on a wide screen
-   and glaring at 390px. */
-.habits-list { list-style: none; display: grid; gap: 0.85rem; padding: 0; }
+/* padding: 0 is load-bearing: the reset zeroes margin but not the 40px a
+   <ul> ships with. */
+.habits-list { list-style: none; padding: 0; display: grid; gap: 0.625rem; grid-template-columns: repeat(auto-fill, minmax(min(9.25rem, 100%), 1fr)); }
 
 .habit-row {
+  position: relative;
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 0.75rem;
-  align-items: start;
-  cursor: grab;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.625rem;
+  align-content: space-between;
+  min-height: 6.25rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 180ms, border-color 180ms;
 }
+.habit-row-done {
+  border-color: rgba(146, 170, 250, 0.42);
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.3), rgba(34, 211, 238, 0.2));
+}
+.habit-row:has(form) { grid-column: 1 / -1; cursor: default; }
+.habit-control { grid-column: 1; grid-row: 1; display: flex; align-items: center; }
+.habit-row-quantity .habit-control { grid-column: 1 / -1; grid-row: 2; }
+.habit-info { grid-column: 1 / -1; grid-row: 2; min-width: 0; padding-right: 0.25rem; }
+.habit-row-quantity .habit-info { grid-row: 1; padding-right: 1.75rem; }
+.habit-name-row { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
+.habit-name { font-size: var(--t-md); font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+.habit-badge { font-size: var(--t-xs); color: var(--warn); }
+.habit-streak { display: block; font-size: var(--t-xs); color: var(--dim); margin-top: 0.125rem; }
+.habit-row-done .habit-streak { color: #c9c9d8; }
 
-/* One overflow control per row, replacing the stacked two-button column
-   that both cards used to carry. That column cost ~90px of height on every
-   single row -- the list showed four tasks where it should show ten -- and
-   at 390px it squeezed the habit row's badge, streak text and 30-day grid
-   into a wrapped block. Absolutely positioned so opening a menu never
-   reflows the row beneath it. */
+.habit-stepper { display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; width: 100%; }
+.habit-step {
+  position: relative;
+  flex: none;
+  display: grid; place-items: center;
+  width: 2rem; height: 2rem;
+  border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+  font-size: var(--t-base); line-height: 1;
+  cursor: pointer;
+}
+.habit-step::before { content: ""; position: absolute; inset: -0.375rem; }
+.habit-step:active { background: rgba(255, 255, 255, 0.2); }
+.habit-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.habit-qty { font-size: var(--t-sm); text-align: center; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+
+/* One overflow control per row, absolutely positioned so opening it never
+   moves the rows beneath. */
 .row-menu { position: relative; flex: none; }
-
+.habit-row > .row-menu { position: absolute; top: 0.25rem; right: 0.25rem; }
+.habit-row:has(form) > .row-menu { display: none; }
 .row-menu-button {
   background: transparent;
-  border: 1px solid transparent;
+  border: 0;
   color: var(--dim);
   cursor: pointer;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--r-sm);
+  width: 2.25rem; height: 2.25rem;
+  border-radius: 50%;
   font-size: var(--t-base);
   line-height: 1;
   padding: 0;
 }
-.row-menu-button:hover { color: var(--ink); border-color: var(--line); }
-.row-menu-button[aria-expanded="true"] { color: var(--ink); border-color: var(--line); }
-.row-menu-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
+.row-menu-button:hover, .row-menu-button[aria-expanded="true"] { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+.row-menu-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row-menu-items {
   position: absolute;
-  right: 0;
-  top: 100%;
+  right: 0; top: 100%;
   z-index: 5;
-  margin: 0.15rem 0 0;
-  padding: 0.25rem;
+  margin: 0.125rem 0 0;
+  padding: 0.375rem;
   list-style: none;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  min-width: 8.5rem;
+  background: #1a1a23;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--r-md);
+  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.6);
+  min-width: 9.5rem;
 }
-
+/* Tiles in the first column open their menu to the right. */
+.habit-row-first .row-menu-items { right: auto; left: -6rem; }
 .row-menu-item {
   display: block;
   width: 100%;
+  min-height: 2.5rem;
   text-align: left;
   background: transparent;
   border: 0;
   cursor: pointer;
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.4rem 0.5rem;
-  border-radius: var(--r-xs);
+  font-size: var(--t-md);
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--r-sm);
 }
-.row-menu-item:hover { background: var(--line); }
+.row-menu-item:hover, .row-menu-item:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
 .row-menu-item:disabled { opacity: 0.5; cursor: default; }
+/* Archive, armed and waiting for its second click. */
+.habit-action-armed, .habit-action-armed:hover { color: var(--warn); }
 
-/* Archive, armed and waiting for its second click. Amber rather than the
-   accent colour, matching .settings-badge's use of --warn for "this state
-   is temporary and wants your attention" -- and distinct enough from the
-   resting button that the row cannot be misread at a glance. */
-.habit-action-armed { border-color: var(--warn); color: var(--warn); }
-.habit-action-armed:hover { border-color: var(--warn); color: var(--warn); }
-
-.habits-rename-form { display: grid; gap: 0.4rem; }
-.habits-edit-quantity { display: grid; grid-template-columns: 5rem 1fr; gap: 0.4rem; }
-.habits-edit-quantity[hidden] { display: none; }
-.habits-edit-note { font-family: var(--mono); font-size: var(--t-xs); color: var(--dim); }
-
-.habits-rename-input {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: var(--t-md);
-  padding: 0.4rem 0.5rem;
-}
-.habits-rename-input:focus { outline: none; border-color: var(--accent); }
-
-.habits-rename-actions { display: flex; gap: 0.4rem; }
-
-.habits-rename-submit {
-  flex: 1;
-  background: var(--accent);
-  color: var(--bg);
-  border: none;
-  border-radius: var(--r-sm);
-  font-family: var(--sans);
-  font-weight: 600;
-  font-size: var(--t-sm);
-  padding: 0.5rem;
-  cursor: pointer;
-}
-.habits-rename-submit:hover { opacity: 0.9; }
-.habits-rename-submit:disabled { opacity: 0.5; cursor: default; }
-
-.habits-rename-cancel {
-  background: var(--bg);
-  color: var(--dim);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  font-family: var(--sans);
-  font-size: var(--t-sm);
-  padding: 0.5rem 0.7rem;
-  cursor: pointer;
-}
-.habits-rename-cancel:hover { border-color: var(--accent); color: var(--ink); }
-
-.habit-control { display: flex; align-items: center; padding-top: 0.15rem; }
-
-/* .check (public/app.css, shared block) draws the box and checkmark now;
-   this just keeps habits' checkbox the deliberately larger of the two --
-   it's the row's only control, vs. one of several on a task row. */
-.habit-checkbox {
-  width: 1.15rem;
-  height: 1.15rem;
-}
-
-.habit-stepper { display: flex; align-items: center; gap: 0.4rem; }
-
-.habit-step {
-  width: 1.6rem;
-  height: 1.6rem;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--ink);
-  border-radius: var(--r-sm);
-  font-family: var(--mono);
-  font-size: var(--t-md);
-  line-height: 1;
-  cursor: pointer;
-}
-.habit-step:hover { border-color: var(--accent); }
-
-.habit-qty {
-  font-family: var(--mono);
-  font-size: var(--t-sm);
-  color: var(--ink);
-  min-width: 3.75rem;
-  text-align: center;
-}
-
-.habit-info { display: grid; gap: 0.35rem; min-width: 0; }
-
-.habit-name-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-
-.habit-name { font-size: var(--t-base); color: var(--ink); }
-
-.habit-badge {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--warn);
-  border: 1px solid var(--warn);
-  border-radius: var(--r-xs);
-  padding: 0.1rem 0.35rem;
-}
-
-.habit-streak {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  color: var(--dim);
-}
-
-.habit-grid { display: flex; gap: 2px; flex-wrap: wrap; }
-
-.habit-cell {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--r-xs);
-  background: var(--line);
-}
-.habit-cell-hit { background: var(--ok); }
-.habit-cell-miss { background: var(--bad); }
-.habit-cell-paused { background: var(--warn); opacity: 0.55; }
-.habit-cell-before { background: transparent; border: 1px solid var(--line); }
-
-.habits-empty {
-  font-family: var(--mono);
-  font-size: var(--t-sm);
-  color: var(--dim);
-  text-align: center;
-  padding: 1rem 0;
-}
-
-.habits-error {
-  font-family: var(--mono);
-  font-size: var(--t-sm);
-  color: var(--bad);
-  text-align: center;
-  padding: 1rem 0;
-}
-
-.habits-add { margin-top: 0.15rem; }
-
-.habits-add-toggle {
-  width: 100%;
-  background: var(--bg);
-  border: 1px dashed var(--line);
-  color: var(--dim);
-  border-radius: var(--r-sm);
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  padding: 0.55rem;
-  cursor: pointer;
-}
-.habits-add-toggle:hover { border-color: var(--accent); color: var(--ink); }
-
-.habits-add-form { display: grid; gap: 0.55rem; margin-top: 0.65rem; }
-.habits-add-form[hidden] { display: none; }
-
+.habits-rename-form, .habits-add-form { display: grid; gap: 0.625rem; }
+.habits-edit-quantity { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem; }
+.habits-edit-quantity[hidden], .habits-add-form[hidden], .habits-add-field[hidden] { display: none; }
+.habits-edit-note { font-size: var(--t-xs); color: var(--dim); }
 .habits-add-field { display: grid; gap: 0.25rem; }
-.habits-add-field[hidden] { display: none; }
-
-.habits-add-label {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--dim);
-}
-
-.habits-add-input, .habits-add-select {
-  background: var(--bg);
+.habits-add-label { font-size: var(--t-sm); color: var(--dim); }
+.habits-rename-input, .habits-add-input, .habits-add-select {
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
-  padding: 0.45rem 0.55rem;
+  min-height: 2.75rem;
+  min-width: 0;
+  width: 100%;
+  padding: 0 0.75rem;
 }
-.habits-add-input:focus, .habits-add-select:focus { outline: none; border-color: var(--accent); }
-
-.habits-add-submit {
-  background: var(--accent);
+.habits-rename-input:focus, .habits-add-input:focus, .habits-add-select:focus { outline: none; border-color: var(--accent); }
+.habits-rename-actions { display: flex; gap: 0.5rem; }
+.habits-rename-submit, .habits-add-submit {
+  flex: 1;
+  min-height: 2.75rem;
+  background: var(--ink);
   color: var(--bg);
   border: none;
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-weight: 600;
   font-size: var(--t-md);
-  padding: 0.6rem;
   cursor: pointer;
 }
-.habits-add-submit:hover { opacity: 0.9; }
-.habits-add-submit:disabled { opacity: 0.5; cursor: default; }
+.habits-rename-submit:hover, .habits-add-submit:hover { opacity: 0.9; }
+.habits-rename-submit:disabled, .habits-add-submit:disabled { opacity: 0.5; cursor: default; }
+.habits-rename-cancel {
+  min-height: 2.75rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: var(--t-md);
+  padding: 0 1rem;
+  cursor: pointer;
+}
+.habits-empty, .habits-error { font-size: var(--t-md); color: var(--dim); padding: 0.5rem 0; grid-column: 1 / -1; }
+.habits-error { color: var(--bad); }
+.habits-add-toggle {
+  min-height: 2.75rem;
+  background: transparent;
+  border: 0;
+  color: var(--dim);
+  font-size: var(--t-md);
+  padding: 0;
+  cursor: pointer;
+}
+.habits-add-toggle:hover { color: var(--ink); }
+.habits-add-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
+.habits-add-form { margin-top: 0.5rem; }
 
 /* Tasks card (Task 15). Same panel/mono-label language as Habits -- no
    emoji, no pill shapes, same small consistent border-radius -- but the
@@ -732,12 +457,11 @@ body.app-open .grid { overflow: hidden; }
    where you would type. */
 .tasks-add-stub {
   width: 100%;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--dim);
   cursor: text;
-  font-family: var(--sans);
   font-size: var(--t-md);
   padding: 0.55rem 0.7rem;
 }
@@ -771,19 +495,15 @@ body.app-open .grid { overflow: hidden; }
 .tasks-add-field-wide { grid-column: 1 / -1; }
 
 .tasks-add-label {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--dim);
 }
 
 .tasks-add-input, .tasks-add-select, .tasks-add-textarea {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
   padding: 0.45rem 0.55rem;
   resize: vertical;
@@ -808,11 +528,10 @@ body.app-open .grid { overflow: hidden; }
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-xs);
   padding: 0.4rem 0.55rem;
   cursor: pointer;
@@ -820,7 +539,6 @@ body.app-open .grid { overflow: hidden; }
 .tasks-add-weekday-option input { accent-color: var(--accent); }
 
 .tasks-add-error {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--bad);
   margin-top: 0.35rem;
@@ -831,11 +549,10 @@ body.app-open .grid { overflow: hidden; }
 
 .tasks-add-submit {
   flex: 1;
-  background: var(--accent);
+  background: var(--ink);
   color: var(--bg);
   border: none;
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-weight: 600;
   font-size: var(--t-md);
   padding: 0.6rem;
@@ -845,11 +562,10 @@ body.app-open .grid { overflow: hidden; }
 .tasks-add-submit:disabled { opacity: 0.5; cursor: default; }
 
 .tasks-add-cancel {
-  background: var(--bg);
+  background: var(--field);
   color: var(--dim);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-size: var(--t-md);
   padding: 0.6rem 0.9rem;
   cursor: pointer;
@@ -861,10 +577,7 @@ body.app-open .grid { overflow: hidden; }
 .tasks-section { display: grid; gap: 0.5rem; }
 
 .tasks-section-heading {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
   color: var(--dim);
   border-bottom: 1px solid var(--line);
   padding-bottom: 0.3rem;
@@ -898,7 +611,6 @@ body.app-open .grid { overflow: hidden; }
   border-radius: var(--r-xs);
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-base);
   line-height: 1;
   padding: 0.2rem 0.45rem;
@@ -914,10 +626,7 @@ body.app-open .grid { overflow: hidden; }
   border: 1px solid transparent;
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   padding: 0.15rem 0.35rem;
   border-radius: var(--r-xs);
 }
@@ -935,7 +644,6 @@ body.app-open .grid { overflow: hidden; }
   gap: 0.75rem;
   flex-wrap: wrap;
   min-height: 3rem;
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
   border: 1px dashed var(--line);
@@ -952,10 +660,7 @@ body.app-open .grid { overflow: hidden; }
   border-radius: var(--r-xs);
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   padding: 0.3rem 0.55rem;
 }
 .project-empty-add:hover { border-color: var(--accent); color: var(--ink); }
@@ -1041,7 +746,6 @@ body.dnd-active {
 }
 
 .subtask-count {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
 }
@@ -1066,10 +770,7 @@ body.dnd-active {
   border-radius: var(--r-sm);
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   padding: 0.5rem;
   margin-top: 0.75rem;
 }
@@ -1083,7 +784,6 @@ body.dnd-active {
 }
 
 .tasks-error {
-  font-family: var(--mono);
   font-size: var(--t-sm);
   color: var(--bad);
   text-align: center;
@@ -1130,10 +830,7 @@ body.dnd-active {
   gap: 0.4rem;
   flex-wrap: wrap;
   align-items: center;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--dim);
 }
 
@@ -1152,11 +849,8 @@ body.dnd-active {
    heading with a full-width rule above and real space before it -- the rule
    is what separates one group from the previous group's last row. */
 .projects-group-name {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
   color: var(--accent);
   border-top: 1px solid var(--line);
   padding-top: 0.9rem;
@@ -1213,10 +907,7 @@ body.dnd-active {
 }
 
 .task-detail-project {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   color: var(--accent);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1238,7 +929,6 @@ body.dnd-active {
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   color: var(--dim);
-  font-family: var(--sans);
   font-size: var(--t-lg);
   line-height: 1;
   cursor: pointer;
@@ -1266,7 +956,6 @@ body.dnd-active {
 .task-detail-check { margin-top: 0.3rem; }
 
 .task-detail-title {
-  font-family: var(--sans);
   font-size: var(--t-base);
   font-weight: 600;
   line-height: 1.35;
@@ -1284,22 +973,16 @@ body.dnd-active {
 }
 
 .task-detail-label {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--dim);
 }
 
 .task-detail-copy {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   padding: 0.35rem 0.6rem;
   cursor: pointer;
 }
@@ -1317,14 +1000,13 @@ body.dnd-active {
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   padding: 0.7rem 0.8rem;
 }
 
 .task-detail-empty {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
 }
@@ -1332,11 +1014,10 @@ body.dnd-active {
 .task-detail-actions { display: flex; gap: 0.5rem; margin-top: 0.3rem; }
 
 .task-detail-edit {
-  background: var(--accent);
+  background: var(--ink);
   color: var(--bg);
   border: none;
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-weight: 600;
   font-size: var(--t-md);
   padding: 0.55rem 1.2rem;
@@ -1390,21 +1071,17 @@ body.dnd-active {
 }
 
 .settings-title {
-  font-family: var(--sans);
   font-weight: 700;
   font-size: var(--t-lg);
   letter-spacing: -0.01em;
 }
 
 .settings-close {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   color: var(--dim);
   border-radius: var(--r-sm);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   padding: 0.5rem 0.7rem;
   cursor: pointer;
 }
@@ -1424,10 +1101,7 @@ body.dnd-active {
 .settings-section { display: grid; gap: 0.6rem; }
 
 .settings-section-heading {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
   color: var(--dim);
   border-bottom: 1px solid var(--line);
   padding-bottom: 0.35rem;
@@ -1446,19 +1120,15 @@ body.dnd-active {
 .settings-field { display: grid; gap: 0.25rem; }
 
 .settings-label {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--dim);
 }
 
 .settings-input, .settings-select {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
   padding: 0.45rem 0.55rem;
 }
@@ -1477,11 +1147,10 @@ body.dnd-active {
 
 .settings-submit {
   justify-self: start;
-  background: var(--accent);
+  background: var(--ink);
   color: var(--bg);
   border: none;
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-weight: 600;
   font-size: var(--t-md);
   padding: 0.55rem 1rem;
@@ -1492,11 +1161,10 @@ body.dnd-active {
 
 .settings-danger {
   justify-self: start;
-  background: var(--bg);
+  background: var(--field);
   color: var(--bad);
   border: 1px solid var(--bad);
   border-radius: var(--r-sm);
-  font-family: var(--sans);
   font-weight: 600;
   font-size: var(--t-sm);
   padding: 0.55rem 1rem;
@@ -1539,7 +1207,6 @@ body.dnd-active {
 .settings-row-name { font-size: var(--t-md); color: var(--ink); }
 
 .settings-row-meta {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
 }
@@ -1547,10 +1214,7 @@ body.dnd-active {
 .settings-row-reason { flex: 1; min-width: 0; }
 
 .settings-badge {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--warn);
   border: 1px solid var(--warn);
   border-radius: var(--r-xs);
@@ -1559,14 +1223,11 @@ body.dnd-active {
 }
 
 .settings-action {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   color: var(--dim);
   border-radius: var(--r-sm);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   padding: 0.45rem 0.65rem;
   cursor: pointer;
   flex-shrink: 0;
@@ -1583,16 +1244,12 @@ body.dnd-active {
    then archived). Quieter than .settings-section-heading on purpose -- it
    is a subdivision of a section, not a section of its own. */
 .settings-subheading {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   color: var(--dim);
   margin-top: 0.35rem;
 }
 
 .settings-empty {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
   padding: 0.15rem 0;
@@ -1630,23 +1287,17 @@ body.dnd-active {
   border-bottom: 1px solid var(--line);
 }
 .gym-date, .gym-set-title, .gym-field-label, .gym-last-done {
-  font-family: var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.11em;
   color: var(--dim);
 }
 .gym-title { font-size: var(--t-lg); line-height: 1.1; letter-spacing: -0.02em; }
 .gym-close {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.08em;
   padding: 0.5rem 0.7rem;
-  text-transform: uppercase;
 }
 .gym-close:hover, .gym-close:focus-visible { border-color: var(--accent); color: var(--ink); }
 .gym-body {
@@ -1660,7 +1311,7 @@ body.dnd-active {
   display: inline-flex;
   margin-bottom: 0.9rem;
   padding: 0.2rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
 }
@@ -1672,10 +1323,7 @@ body.dnd-active {
   background: transparent;
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .gym-switch-option:hover { color: var(--ink); }
 .gym-switch-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1686,7 +1334,7 @@ body.dnd-active {
   display: grid;
   gap: 0.85rem;
   padding: 1rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
 }
@@ -1709,7 +1357,6 @@ body.dnd-active {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-sm);
   font-variant-numeric: tabular-nums;
   padding: 0.48rem 0.45rem;
@@ -1768,19 +1415,13 @@ body.dnd-active {
   border-bottom: 1px solid var(--line);
 }
 .wishlist-bought-heading, .wishlist-price, .wishlist-link {
-  font-family: var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.11em;
 }
 .wishlist-title { font-size: var(--t-lg); line-height: 1.1; letter-spacing: -0.02em; }
 .wishlist-close, .wishlist-submit, .wishlist-cancel, .wishlist-row-action {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .wishlist-close {
   padding: 0.5rem 0.7rem;
@@ -1805,18 +1446,17 @@ body.dnd-active {
   min-width: 0;
   min-height: 2.35rem;
   padding: 0.5rem 0.6rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-sm);
 }
 .wishlist-input::placeholder { color: var(--dim); opacity: 1; }
 .wishlist-input:focus { border-color: var(--accent); outline: none; }
 .wishlist-tags-input { grid-column: 1 / 4; }
 .wishlist-submit, .wishlist-cancel { min-height: 2.35rem; padding: 0.45rem 0.7rem; }
-.wishlist-submit { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.wishlist-submit { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
 .wishlist-submit:hover, .wishlist-submit:focus-visible { background: var(--ink); border-color: var(--ink); }
 .wishlist-cancel, .wishlist-row-action { background: transparent; color: var(--dim); }
 .wishlist-cancel:hover, .wishlist-cancel:focus-visible, .wishlist-row-action:hover, .wishlist-row-action:focus-visible { color: var(--ink); border-color: var(--accent); }
@@ -1839,7 +1479,6 @@ body.dnd-active {
   padding: 0;
   color: var(--dim);
   cursor: grab;
-  font-family: var(--mono);
   font-size: var(--t-base);
   line-height: 1;
 }
@@ -1859,10 +1498,7 @@ body.dnd-active {
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 .wishlist-item-actions { display: flex; gap: 0.35rem; align-items: center; }
 .wishlist-row-action { min-height: 2rem; padding: 0.3rem 0.45rem; }
@@ -1882,7 +1518,7 @@ body.dnd-active {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
-.wishlist-calculator-kicker { grid-column: 1 / -1; color: var(--dim); font-family: var(--mono); font-size: var(--t-xs); letter-spacing: 0.11em; text-transform: uppercase; }
+.wishlist-calculator-kicker { grid-column: 1 / -1; color: var(--dim); font-size: var(--t-xs); }
 .wishlist-calculator-total { font-size: var(--t-lg); font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -0.025em; }
 .wishlist-calculator-detail { min-width: 0; color: var(--dim); font-size: var(--t-sm); }
 .wishlist-calculator-inputs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 8rem; gap: 0.45rem; margin-top: 0.65rem; }
@@ -1934,8 +1570,8 @@ body.dnd-active {
   border-bottom: 1px solid var(--line);
 }
 .finance-head-actions { display: flex; gap: 0.4rem; }
-.finance-plus { min-width: 2.35rem; font-size: var(--t-base); line-height: 1; letter-spacing: 0; }
-.finance-add-menu { display: grid; gap: 0.35rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--bg); }
+.finance-plus { min-width: 2.35rem; font-size: var(--t-base); line-height: 1; }
+.finance-add-menu { display: grid; gap: 0.35rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--field); }
 .finance-add-menu[hidden] { display: none; }
 .finance-add-choice {
   display: grid;
@@ -1972,9 +1608,6 @@ body.dnd-active {
 .finance-row-figure { display: grid; justify-items: end; gap: 0.15rem; }
 .finance-row-gain { color: var(--dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .finance-label, .finance-group-title, .finance-legend, .finance-axis, .finance-scale, .finance-tag {
-  font-family: var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.11em;
 }
 .finance-title { font-size: var(--t-lg); line-height: 1.1; letter-spacing: -0.02em; }
 .finance-button, .finance-primary, .finance-range {
@@ -1982,16 +1615,13 @@ body.dnd-active {
   padding: 0.45rem 0.7rem;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--bg);
+  background: var(--field);
   color: var(--dim);
   cursor: pointer;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .finance-button:hover, .finance-button:focus-visible, .finance-range:hover, .finance-range:focus-visible { border-color: var(--accent); color: var(--ink); }
-.finance-primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.finance-primary { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
 .finance-primary:hover, .finance-primary:focus-visible { background: var(--ink); border-color: var(--ink); }
 .finance-primary:disabled { opacity: 0.6; cursor: progress; }
 .finance-remove { margin-left: auto; }
@@ -2057,7 +1687,7 @@ body.dnd-active {
   column-gap: 0.5rem;
 }
 .finance-chart > .finance-empty { grid-column: 1 / -1; grid-row: 1 / -1; align-self: center; }
-.finance-scale { display: flex; flex-direction: column; justify-content: space-between; color: var(--dim); font-size: var(--t-xs); letter-spacing: 0.04em; text-align: right; }
+.finance-scale { display: flex; flex-direction: column; justify-content: space-between; color: var(--dim); font-size: var(--t-xs); text-align: right; }
 .finance-svg { width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; overflow: visible; }
 .finance-line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .finance-line-net { stroke: var(--ink); }
@@ -2128,7 +1758,7 @@ body.dnd-active {
   padding: 0.9rem;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  background: var(--bg);
+  background: var(--field);
 }
 .finance-form[hidden] { display: none; }
 .finance-kinds { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -2160,7 +1790,6 @@ body.dnd-active {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
 }
 .finance-input::placeholder { color: var(--dim); opacity: 1; }
@@ -2190,17 +1819,13 @@ body.dnd-active {
 .event-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .event-field[hidden] { display: none; }
 .event-label {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
   color: var(--dim);
 }
 .event-input, .event-select {
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
   padding: 0.45rem 0.5rem;
   border-radius: var(--r-xs);
@@ -2228,11 +1853,10 @@ body.dnd-active {
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-xs);
   padding: 0.35rem 0.5rem;
   cursor: pointer;
@@ -2247,64 +1871,66 @@ body.dnd-active {
   display: flex; align-items: center; gap: 0.5rem;
   font-size: var(--t-sm); color: var(--ink); cursor: pointer;
 }
-.event-error { font-family: var(--mono); font-size: var(--t-xs); color: var(--bad); }
+.event-error { font-size: var(--t-xs); color: var(--bad); }
 .event-error[hidden] { display: none; }
 .event-actions { display: flex; gap: 0.5rem; margin-top: 0.2rem; }
-.event-submit, .event-cancel {
-  font-family: var(--mono); font-size: var(--t-xs);
-  text-transform: uppercase; letter-spacing: 0.12em;
+.event-submit, .event-cancel { font-size: var(--t-xs);
   padding: 0.45rem 0.9rem; border-radius: var(--r-xs); cursor: pointer;
 }
-.event-submit { background: var(--accent); color: var(--bg); border: none; font-weight: 600; }
+.event-submit { background: var(--ink); color: var(--bg); border: none; font-weight: 600; }
 .event-cancel { background: transparent; color: var(--dim); border: 1px solid var(--line); }
 .event-submit:disabled { opacity: 0.5; cursor: default; }
 
 /* --- Phase 3: the Calendar dock app ------------------------------------ */
 
 /* --- the To-do card ------------------------------------------------------ */
-.todo-add { display: flex; gap: 0.4rem; margin-bottom: 0.6rem; }
-.todo-add .tasks-add-input { flex: 1; min-width: 0; font-family: var(--sans); }
-.todo-add .tasks-add-submit { flex: none; width: auto; padding-inline: 1.1rem; }
+.todo-count { float: right; color: var(--dim); font-weight: 500; }
+.todo-add { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.todo-add .tasks-add-input { flex: 1; min-width: 0; min-height: 2.875rem; padding: 0 0.875rem; }
+.todo-add .tasks-add-submit { flex: none; width: auto; padding: 0 1.125rem; }
 .todo-rows { list-style: none; padding: 0; margin: 0; }
-.todo-row { display: flex; align-items: center; gap: 0.5rem; min-height: 2.4rem; }
-.todo-check { flex: none; }
+.todo-row { display: flex; align-items: center; gap: 0.75rem; min-height: 3.25rem; border-top: 1px solid var(--line); -webkit-touch-callout: none; }
+.todo-rows > .todo-row:first-child { border-top: 0; }
 .todo-title {
   flex: 1; min-width: 0; text-align: left;
-  background: none; border: 0; padding: 0.35rem 0; margin: 0;
-  color: var(--ink); font: inherit; font-size: var(--t-md);
-  overflow-wrap: anywhere; cursor: inherit;
+  background: none; border: 0; padding: 0.625rem 0; margin: 0;
+  color: var(--ink); font: inherit; font-size: var(--t-base); line-height: 1.35;
+  overflow-wrap: anywhere; cursor: pointer;
 }
-.todo-title:hover { color: var(--accent); }
 .todo-row:has(.todo-notes) { align-items: flex-start; }
-.todo-row:has(.todo-notes) > :not(.todo-title) { margin-top: 0.35rem; }
+.todo-row:has(.todo-notes) > :not(.todo-title) { margin-top: 0.6875rem; }
 .todo-notes {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4;
-  overflow: hidden; margin-top: 0.15rem;
+  overflow: hidden; margin-top: 0.125rem;
   font-size: var(--t-sm); line-height: 1.4; color: var(--dim); white-space: pre-wrap;
 }
 .todo-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
-.todo-when, .todo-repeat {
+.todo-when { flex: none; font-size: var(--t-sm); color: var(--dim); }
+.todo-repeat {
   flex: none;
-  font-family: var(--mono); font-size: var(--t-xs);
-  font-variant-numeric: tabular-nums; color: var(--dim);
+  font-size: var(--t-xs); color: #c5b8f5;
+  background: rgba(167, 139, 250, 0.14);
+  border-radius: 1rem; padding: 0.1875rem 0.5625rem;
 }
-.todo-repeat { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: 0.1em; }
-.todo-small, .todo-more {
+.todo-small {
   flex: none;
-  font-family: var(--mono); font-size: var(--t-xs);
-  text-transform: uppercase; letter-spacing: 0.12em;
-  background: transparent; color: var(--dim);
-  border: 1px solid var(--line); border-radius: var(--r-xs);
-  padding: 0.3rem 0.55rem; min-height: 1.9rem; cursor: pointer;
+  font-size: var(--t-sm);
+  background: rgba(255, 255, 255, 0.08); color: var(--ink);
+  border: 0; border-radius: 1.25rem;
+  padding: 0 0.875rem; min-height: 2.25rem; cursor: pointer;
 }
-.todo-small:hover, .todo-more:hover { color: var(--ink); }
+.todo-more {
+  background: none; border: 0; padding: 0; min-height: 2.75rem;
+  color: var(--dim); font-size: var(--t-md); cursor: pointer;
+}
+.todo-more:hover { color: var(--ink); }
 .todo-small:focus-visible, .todo-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .todo-small:disabled { opacity: 0.5; cursor: default; }
-.todo-delete:hover { color: var(--bad); border-color: var(--bad); }
-.todo-foot { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
-.todo-empty { font-family: var(--mono); font-size: var(--t-xs); color: var(--dim); padding: 0.3rem 0; margin: 0; }
+.todo-delete { color: var(--bad); }
+.todo-foot { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 0.25rem; border-top: 1px solid var(--line); padding-top: 0.5rem; margin-bottom: -0.5rem; }
+.todo-empty { font-size: var(--t-md); color: var(--dim); padding: 1rem 0; margin: 0; }
 
-/* Add or edit a reminder: a sheet over the whole dashboard. */
+/* Add or edit a recurring task: a sheet over the whole dashboard. */
 .todo-sheet {
   position: fixed; inset: 0; z-index: 60;
   display: grid; place-items: center;
@@ -2314,22 +1940,19 @@ body.dnd-active {
 .todo-sheet-panel {
   width: min(30rem, 100%);
   max-height: 90dvh;
-  display: grid; grid-template-rows: auto 1fr; min-height: 0;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--r-lg);
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.6);
 }
-.todo-sheet-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  padding: 0.85rem 1rem 0.7rem;
-  border-bottom: 1px solid var(--line);
-}
-.todo-sheet-title { font-family: var(--sans); font-weight: 700; font-size: var(--t-base); letter-spacing: -0.01em; margin: 0; }
-.todo-sheet-actions { display: flex; gap: 0.4rem; }
-.todo-sheet-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0.9rem 1rem 1.1rem; }
-@media (max-width: 480px) {
+.todo-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 1rem 1.125rem 0.75rem; }
+.todo-sheet-title { font-weight: 600; font-size: var(--t-base); margin: 0; }
+.todo-sheet-actions { display: flex; gap: 0.5rem; }
+.todo-sheet-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0.375rem 1.125rem max(1.125rem, env(safe-area-inset-bottom)); }
+@media (max-width: 860px) {
   .todo-sheet { padding: 3rem 0 0; align-content: end; }
-  .todo-sheet-panel { width: 100%; border-radius: var(--r-md) var(--r-md) 0 0; }
+  .todo-sheet-panel { width: 100%; border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; }
 }
 
 /* --- Phase 3: the phone -------------------------------------------------
@@ -2371,12 +1994,10 @@ body.dnd-active {
 .settings-action[hidden] { display: none; }
 .settings-action-armed { color: var(--bad); border-color: var(--bad); }
 .settings-problems { list-style: none; padding: 0; margin: 0.5rem 0 0; }
-.settings-problem-head {
-  font-family: var(--mono); font-size: var(--t-xs); color: var(--warn);
+.settings-problem-head { font-size: var(--t-xs); color: var(--warn);
   margin-bottom: 0.25rem;
 }
-.settings-problem {
-  font-family: var(--mono); font-size: var(--t-xs); color: var(--dim);
+.settings-problem { font-size: var(--t-xs); color: var(--dim);
   padding-left: 0.8rem;
 }
 
@@ -2393,11 +2014,8 @@ body.dnd-active {
 }
 
 .event-chip, .tasks-add-chip {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  background: var(--bg);
+  background: var(--field);
   color: var(--dim);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -2440,7 +2058,6 @@ body.dnd-active {
    fires on the day and has nothing to choose. A control that disappears
    without saying what replaced it reads as a bug. */
 .picker-note {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
   margin-top: 0.1rem;
@@ -2449,7 +2066,6 @@ body.dnd-active {
 
 /* A task row's time, when it has one. */
 .task-at {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
   margin-left: 0.4rem;
@@ -2491,7 +2107,6 @@ body.dnd-active {
 
 .settings-row-error {
   flex-basis: 100%;
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--bad);
   margin-top: 0.3rem;
@@ -2516,9 +2131,7 @@ body.dnd-active {
    findable in a way that "Monthly (nth weekday)" never was. */
 .tasks-add-summary, .event-summary {
   grid-column: 1 / -1;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.02em;
   color: var(--accent);
   margin-top: 0.2rem;
 }
@@ -2608,7 +2221,6 @@ body.dnd-active {
 }
 
 .tm-title {
-  font-family: var(--sans);
   font-weight: 700;
   font-size: var(--t-lg);
   letter-spacing: -0.02em;
@@ -2640,10 +2252,7 @@ body.dnd-active {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
   padding: 0.5rem 0.75rem;
   cursor: pointer;
 }
@@ -2656,8 +2265,8 @@ body.dnd-active {
 .tm-btn-back { background: var(--bg); }
 
 .tm-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--ink);
+  border-color: var(--ink);
   color: var(--bg);
   font-weight: 500;
 }
@@ -2676,7 +2285,6 @@ body.dnd-active {
 .tm-btn-armed:hover { background: var(--bad); border-color: var(--bad); color: var(--bg); }
 
 .tm-h2 {
-  font-family: var(--sans);
   font-weight: 700;
   font-size: var(--t-base);
   letter-spacing: -0.01em;
@@ -2735,7 +2343,6 @@ body.dnd-active {
   grid-column: 1;
   grid-row: 1;
   min-width: 0;
-  font-family: var(--sans);
   font-weight: 500;
   font-size: var(--t-base);
   letter-spacing: -0.005em;
@@ -2747,7 +2354,6 @@ body.dnd-active {
   grid-column: 1;
   grid-row: 2;
   min-width: 0;
-  font-family: var(--mono);
   font-size: var(--t-sm);
   color: var(--dim);
   overflow: hidden;
@@ -2760,12 +2366,11 @@ body.dnd-active {
   display: grid;
   justify-items: end;
   gap: 0.2rem;
-  font-family: var(--mono);
   font-size: var(--t-xs);
   white-space: nowrap;
 }
-.tm-addr-unread-count { color: var(--accent); font-weight: 700; letter-spacing: 0.02em; }
-.tm-addr-expiry { color: var(--dim); letter-spacing: 0.02em; }
+.tm-addr-unread-count { color: var(--accent); font-weight: 700; }
+.tm-addr-expiry { color: var(--dim); }
 
 /* The burn bar. An address here exists to be thrown away, and how much life
    it has left is the one thing about it worth seeing without reading: the
@@ -2824,7 +2429,6 @@ body.dnd-active {
 .tm-inbox-title { display: grid; gap: 0.15rem; min-width: 0; }
 .tm-inbox-meta { display: flex; align-items: baseline; gap: 0.55rem; min-width: 0; }
 .tm-inbox-name {
-  font-family: var(--sans);
   font-weight: 500;
   font-size: var(--t-base);
   overflow: hidden;
@@ -2833,9 +2437,7 @@ body.dnd-active {
 }
 .tm-inbox-email,
 .tm-inbox-expiry {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.02em;
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2885,7 +2487,6 @@ body.dnd-active {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
-  font-family: var(--sans);
   font-size: var(--t-md);
   font-weight: 500;
   color: var(--dim);
@@ -2898,9 +2499,7 @@ body.dnd-active {
 .tm-row-time {
   grid-column: 3;
   grid-row: 1;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.02em;
   color: var(--dim);
   white-space: nowrap;
 }
@@ -2972,7 +2571,6 @@ body.dnd-active {
 .tm-message-meta { margin-bottom: 1.1rem; }
 .tm-message-subject {
   margin: 0;
-  font-family: var(--sans);
   font-weight: 700;
   font-size: var(--t-lg);
   line-height: 1.25;
@@ -2988,7 +2586,6 @@ body.dnd-active {
   color: var(--ink);
 }
 .tm-message-from-addr {
-  font-family: var(--mono);
   font-size: var(--t-sm);
   color: var(--dim);
 }
@@ -3010,7 +2607,6 @@ body.dnd-active {
   border-radius: var(--r-md);
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: var(--mono);
   font-size: var(--t-sm);
   line-height: 1.6;
   color: var(--ink);
@@ -3030,7 +2626,6 @@ body.dnd-active {
   font-size: var(--t-md);
 }
 .tm-message-attachment-detail {
-  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--dim);
 }
@@ -3059,7 +2654,6 @@ body.dnd-active {
 }
 .tm-dialog-address {
   margin: 0.6rem 0 0;
-  font-family: var(--mono);
   font-size: var(--t-sm);
   color: var(--accent);
   word-break: break-all;
@@ -3068,10 +2662,7 @@ body.dnd-active {
 .tm-field { display: grid; gap: 0.4rem; margin-top: 1.1rem; }
 .tm-field[hidden] { display: none; }
 .tm-field-label {
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--dim);
 }
 .tm-field-hint { font-size: var(--t-sm); line-height: 1.4; color: var(--dim); }
@@ -3081,7 +2672,7 @@ body.dnd-active {
   width: 100%;
   box-sizing: border-box;
   padding: 0.65rem 0.75rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
@@ -3105,13 +2696,11 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   border: none;
   padding: 0;
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
 }
 .tm-input-joined input:focus { outline: none; }
 .tm-input-suffix {
   flex: none;
-  font-family: var(--mono);
   font-size: var(--t-md);
   color: var(--accent);
   white-space: nowrap;
@@ -3204,7 +2793,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 
 .ml-title {
   margin: 0;
-  font-family: var(--sans);
   font-size: var(--t-lg);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -3240,10 +2828,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 .ml-btn:hover { border-color: var(--accent); color: var(--ink); }
@@ -3255,12 +2840,12 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-btn-back { background: var(--bg); }
 
 .ml-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--ink);
+  border-color: var(--ink);
   color: var(--bg);
   font-weight: 500;
 }
-.ml-btn-primary:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.ml-btn-primary:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 
 .ml-btn-danger:hover { border-color: var(--bad); color: var(--bad); }
 .ml-btn-armed,
@@ -3274,11 +2859,10 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   width: 100%;
   min-width: 0;
   padding: 0.65rem 0.75rem;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--mono);
   font-size: var(--t-md);
 }
 .ml-input:focus { outline: none; border-color: var(--accent); }
@@ -3336,7 +2920,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-avatar-tone-2 { background: #6b6680; }
 .ml-connected-avatar-tone-3 { background: #7b655d; }
 .ml-connected-avatar-tone-4 { background: #596d7a; }
-.ml-connected-avatar:hover, .ml-connected-avatar[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.ml-connected-avatar:hover, .ml-connected-avatar[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .ml-connected-avatar:focus-visible, .ml-connected-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-connected-copy { display: grid; gap: 0.05rem; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .ml-connected-top { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
@@ -3380,7 +2964,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   border: 1px solid var(--panel);
   border-radius: var(--r-sm);
   color: var(--dim);
-  font-family: var(--sans);
   font-size: var(--t-md);
   text-align: left;
   cursor: pointer;
@@ -3388,7 +2971,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-folder-row:hover { background: var(--bg); color: var(--ink); }
 .ml-folder-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ml-folder-row-active {
-  background: var(--bg);
+  background: var(--field);
   border-color: var(--accent);
   color: var(--ink);
   font-weight: 500;
@@ -3397,10 +2980,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-folder-badge {
   min-width: 1.25rem;
   padding: 0.05rem 0.3rem;
-  background: var(--accent);
+  background: var(--ink);
   border-radius: var(--r-md);
   color: var(--bg);
-  font-family: var(--mono);
   font-size: var(--t-xs);
   font-weight: 700;
   line-height: 1.35;
@@ -3434,7 +3016,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 
 .ml-list-bulk-count {
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-sm);
   margin-right: 0.25rem;
 }
@@ -3485,7 +3066,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink);
-  font-family: var(--sans);
   font-size: var(--t-md);
 }
 .ml-thread-row-unread .ml-thread-sender { font-weight: 700; }
@@ -3503,7 +3083,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   min-width: 0;
   overflow: hidden;
   color: var(--dim);
-  font-family: var(--sans);
   font-size: var(--t-md);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3521,9 +3100,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 
 .ml-thread-time {
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
@@ -3581,7 +3158,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   border: none;
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-family: var(--sans);
   font-size: var(--t-sm);
   cursor: pointer;
 }
@@ -3617,7 +3193,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   color: var(--ink);
-  font-family: var(--sans);
   font-size: var(--t-lg);
   font-weight: 700;
   letter-spacing: -0.015em;
@@ -3636,7 +3211,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-message {
   margin: 0;
   border-bottom: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--field);
 }
 .ml-message:last-child { border-bottom: none; }
 
@@ -3663,7 +3238,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-message-from {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--sans);
   font-size: var(--t-md);
   font-weight: 500;
   text-overflow: ellipsis;
@@ -3677,9 +3251,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   margin-left: auto;
   flex: none;
   color: #a3aca2;
-  font-family: var(--mono);
   font-size: var(--t-xs);
-  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
@@ -3689,7 +3261,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   display: block;
   width: 100%;
   height: 22rem;
-  background: var(--bg);
+  background: var(--field);
   border: 0;
 }
 .ml-message-load-images { margin: 0 1.1rem 1rem; }
@@ -3725,7 +3297,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-message-attachment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-message-attachment-detail {
   color: #a3aca2;
-  font-family: var(--mono);
   font-size: var(--t-xs);
 }
 
@@ -3759,7 +3330,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-compose-files {
   width: 100%;
   color: var(--dim);
-  font-family: var(--mono);
   font-size: var(--t-sm);
 }
 .ml-compose-file-list { min-height: 0; }
@@ -3783,7 +3353,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   align-items: center;
   gap: 0.4rem;
   color: var(--dim);
-  font-family: var(--sans);
   font-size: var(--t-sm);
   cursor: pointer;
 }
@@ -3831,10 +3400,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     border-color: transparent;
     border-radius: 50%;
     color: var(--ink);
-    font-family: var(--sans);
     font-size: var(--t-lg);
-    letter-spacing: 0;
-    text-transform: none;
   }
   .ml-head .ml-mobile-close { margin-left: auto; }
   .ml-head .ml-compose-fab {
@@ -3848,12 +3414,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     margin: 0;
     padding: 0 0 0.12rem;
     border-radius: 50%;
-    font-family: var(--sans);
     font-size: var(--t-xl);
     font-weight: 400;
-    letter-spacing: 0;
     line-height: 1;
-    text-transform: none;
   }
   .ml-panel-thread-open .ml-compose-fab,
   .ml-panel-compose-open .ml-compose-fab,
@@ -3943,16 +3506,13 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     gap: 0.4rem;
     padding: 0 1.35rem;
     border: none;
-    font-family: var(--mono);
     font-size: var(--t-xs);
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     cursor: pointer;
   }
   .ml-thread-swipe-action svg { flex-shrink: 0; }
   .ml-thread-swipe-delete { justify-content: flex-end; background: var(--bad); color: var(--bg); }
-  .ml-thread-swipe-restore { justify-content: flex-start; background: var(--accent); color: var(--bg); }
+  .ml-thread-swipe-restore { justify-content: flex-start; background: var(--ink); color: var(--bg); }
   /* Only relevant in Trash, where both buttons exist in the DOM at once --
      elsewhere there is exactly one and no "-swiping-right" class ever
      applies (onTouchMove clamps a rightward drag to 0 there). */
@@ -3971,7 +3531,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     padding: 0.72rem 0.8rem;
     transform: translateX(var(--ml-swipe-x, 0));
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-    background: var(--bg);
+    background: var(--field);
     border-bottom: 1px solid var(--line);
   }
   /* No transition while a finger is actively dragging it -- the row must
@@ -3997,7 +3557,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     border: 0;
     border-radius: 50%;
     color: var(--ink);
-    font-family: var(--sans);
     font-size: var(--t-base);
     font-weight: 700;
     line-height: 1;
@@ -4008,7 +3567,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-thread-avatar-tone-3 { background: #7b655d; }
   .ml-thread-avatar-tone-4 { background: #596d7a; }
   .ml-thread-avatar-selected {
-    background: var(--accent);
+    background: var(--ink);
     color: var(--bg);
   }
   .ml-thread-row-content .ml-thread-open {
@@ -4070,7 +3629,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     justify-content: flex-end;
     gap: 0.2rem;
   }
-  .ml-thread-view-actions .ml-btn { padding-inline: 0.45rem; letter-spacing: 0.05em; }
+  .ml-thread-view-actions .ml-btn { padding-inline: 0.45rem; }
   .ml-thread-subject-head { padding: 0.9rem 1rem; font-size: var(--t-base); }
   .ml-thread-messages { padding-inline: 0; }
   .ml-message-head { padding: 0.8rem 0.85rem; gap: 0.5rem; }
@@ -4094,10 +3653,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
     color: var(--ink);
-    font-family: var(--mono);
     font-size: var(--t-xs);
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
   }
   .ml-compose-schedule { flex-wrap: wrap; }
   .ml-compose-schedule-toggle { min-height: 2.75rem; }
@@ -4146,7 +3702,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     border: none;
     border-radius: var(--r-md);
     color: var(--ink);
-    font-family: var(--sans);
     font-size: var(--t-md);
     text-align: left;
     cursor: pointer;
@@ -4165,4 +3720,35 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* --- App panes -----------------------------------------------------------
+   Every app opens the same way: a full-screen cover on a phone, and on a
+   computer a full pane beside the rail, which stays clickable. Last in the
+   file on purpose: it replaces each app's own window size. */
+.settings-overlay, .gym-overlay, .wishlist-overlay, .finance-overlay, .tm-overlay, .ml-overlay {
+  inset: 0 0 0 var(--rail);
+  padding: 0;
+  place-items: stretch;
+  background: var(--bg);
+}
+.settings-panel, .gym-panel, .wishlist-panel, .finance-panel, .tm-panel, .ml-panel {
+  width: 100%; max-width: none;
+  height: 100dvh; max-height: 100dvh;
+  border: 0; border-radius: 0;
+  background: radial-gradient(34rem 22rem at 10% -14%, rgba(124, 92, 255, 0.13), transparent 70%), var(--bg);
+}
+.settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head, .ml-head { background: transparent; }
+.settings-title, .gym-title, .wishlist-title, .finance-title, .tm-title, .ml-title { font-weight: 700; letter-spacing: -0.03em; }
+@media (max-width: 860px) {
+  .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head { padding-top: max(0.875rem, env(safe-area-inset-top)); }
+  .settings-body, .gym-body, .wishlist-body, .finance-body { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+}
+@media (min-width: 861px) {
+  .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head, .ml-head { padding: 1.5rem 2.5rem 1.125rem; }
+  .settings-title, .gym-title, .wishlist-title, .finance-title, .tm-title, .ml-title { font-size: 1.75rem; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .dock { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

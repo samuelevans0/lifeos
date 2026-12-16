@@ -1,3 +1,5 @@
+import { lineIcon } from "./line-icon.js";
+
 // Three greetings, on the owner's own boundaries. Takes MINUTES past
 // midnight, not an hour: one of the edges is 19:30, and an hour number cannot
 // express it.
@@ -23,15 +25,21 @@ export function renderShell({
 }) {
   root.textContent = "";
 
+  const shell = document.createElement("div");
+  shell.className = "shell";
+
   const header = document.createElement("header");
   header.className = "greeting";
-  header.textContent = `${greetingFor(now.getHours() * 60 + now.getMinutes())}, ${name}`;
+  const date = document.createElement("p");
+  date.className = "greeting-date";
+  date.textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const hello = document.createElement("h1");
+  hello.className = "greeting-name";
+  hello.textContent = `${greetingFor(now.getHours() * 60 + now.getMinutes())}, ${name}`;
+  header.append(date, hello);
 
-  // A quiet indicator, not a gate: `#root`'s grid-template-rows is exactly
-  // `auto 1fr auto` for exactly three direct children (header/grid/dock),
-  // so this lives *inside* the auto-sized header row rather than as a
-  // fourth root-level sibling, which would silently misalign every row
-  // below it. Added by Task 13's follow-up fix -- see docs/PROGRESS.md --
+  // A quiet indicator, not a gate: it lives inside the header, which
+  // scrolls with the cards on a phone. Added by Task 13's follow-up fix -- see docs/PROGRESS.md --
   // for the case where the boot-time session probe can't reach the server
   // at all: local-first data is still usable offline, so the shell mounts
   // anyway rather than gating behind a login form whose submission
@@ -58,7 +66,7 @@ export function renderShell({
 
   const grid = document.createElement("main");
   grid.className = "grid";
-  grid.style.setProperty("--cards", String(cards.length));
+  grid.append(header);
 
   for (const card of cards) {
     const section = document.createElement("section");
@@ -90,19 +98,15 @@ export function renderShell({
   caption.className = "dock-caption";
   caption.hidden = true;
 
-  for (const tile of dock) {
+  for (const tile of [{ id: "home", label: "Home", enabled: true }, ...dock]) {
     const button = document.createElement("button");
     button.className = "tile";
     button.type = "button";
     button.dataset.app = tile.id;
 
-    // Two-letter mono mark plus a permanent label. The mark alone is what the
-    // owner read as a bad app bar: tracked uppercase mono IS this app's
-    // language (every card header uses it), but five unlabelled pairs of
-    // letters is a puzzle, not a tab bar.
     const mark = document.createElement("span");
     mark.className = "tile-mark";
-    mark.textContent = tile.icon;
+    mark.append(lineIcon(tile.id, 22));
 
     const label = document.createElement("span");
     label.className = "tile-label";
@@ -147,7 +151,8 @@ export function renderShell({
   }
 
   bar.append(tiles, caption);
-  root.append(header, grid, bar);
+  shell.append(grid, bar);
+  root.append(shell);
 
   return {
     // client/main.js's wireSync() calls this from createSync's onStatus
@@ -165,7 +170,7 @@ export function renderShell({
     // when neither overlay is up.
     setActiveApp(id) {
       for (const button of tiles.querySelectorAll(".tile")) {
-        const on = button.dataset.app === id;
+        const on = button.dataset.app === (id ?? "home");
         button.classList.toggle("tile-active", on);
         if (on) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");

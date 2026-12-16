@@ -70,6 +70,18 @@ let active = null;
 // Reduced motion: rows jump to their new place instead of gliding there.
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Does the dragged row, held at x/y, belong before the row in `box`? A plain
+// list only looks at height. In a grid of tiles, rows that share a line are
+// ordered left to right.
+export function dropsBefore(box, x, y, isGrid) {
+  if (!isGrid) return y < box.top + box.height / 2;
+  return y < box.top || (y < box.top + box.height && x < box.left + box.width / 2);
+}
+
+function isTileGrid(rows) {
+  return rows.some((row, i) => i > 0 && row.offsetTop === rows[i - 1].offsetTop);
+}
+
 export function neighboursInList(ids, movedId) {
   const index = ids.indexOf(movedId);
   if (index === -1) return { beforeId: null, afterId: null };
@@ -352,10 +364,12 @@ function updateDrag(x, y) {
   if (target === row.parentElement && !handlers.onReorder) return;
 
   let reference = null;
-  for (const candidate of rowsOf(target)) {
+  const candidates = rowsOf(target);
+  const isGrid = isTileGrid(candidates);
+  for (const candidate of candidates) {
     if (candidate === row) continue;
     const box = candidate.getBoundingClientRect();
-    if (y < box.top + box.height / 2) { reference = candidate; break; }
+    if (dropsBefore(box, x, y, isGrid)) { reference = candidate; break; }
   }
   // No reference means the end of the list -- but before the placeholder, so
   // a row dropped into an empty project lands above its "drop a task here"
