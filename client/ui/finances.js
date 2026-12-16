@@ -167,15 +167,11 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const headActions = el("div", "finance-head-actions");
   const hideButton = el("button", "finance-button");
   hideButton.type = "button";
-  const close = el("button", "finance-button", "Close");
-  close.type = "button";
-  close.setAttribute("aria-label", "Close Finances");
-  close.addEventListener("click", () => { location.hash = ""; });
   const plus = button("finance-primary finance-plus", "+");
   plus.setAttribute("aria-label", "Add");
   plus.setAttribute("aria-expanded", "false");
   plus.setAttribute("aria-controls", "finance-add-menu");
-  headActions.append(hideButton, plus, close);
+  headActions.append(hideButton, plus);
   head.append(heading, headActions);
 
   const addMenu = el("div", "finance-add-menu");

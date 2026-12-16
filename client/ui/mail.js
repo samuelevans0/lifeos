@@ -33,13 +33,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   composeButton.type = "button";
   composeButton.className = "ml-btn ml-btn-primary";
   composeButton.textContent = "Compose";
-  const closeButton = document.createElement("button");
-  closeButton.type = "button";
-  closeButton.className = "ml-btn ml-btn-quiet";
-  closeButton.textContent = "Close";
-  closeButton.setAttribute("aria-label", "Close Mail");
-  closeButton.addEventListener("click", () => { window.location.hash = ""; });
-  head.append(mobileNav, title, composeButton, closeButton);
+  head.append(mobileNav, title, composeButton);
 
   const body = document.createElement("div");
   body.className = "ml-body";
@@ -92,8 +86,6 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
       composeButton.classList.add("ml-compose-fab");
       composeButton.textContent = "+";
       composeButton.setAttribute("aria-label", "Compose message");
-      closeButton.classList.add("ml-mobile-close");
-      closeButton.textContent = "×";
       setMobileScreen(mobileScreen);
       return;
     }
@@ -102,8 +94,6 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     composeButton.classList.remove("ml-compose-fab");
     composeButton.textContent = "Compose";
     composeButton.removeAttribute("aria-label");
-    closeButton.classList.remove("ml-mobile-close");
-    closeButton.textContent = "Close";
     title.textContent = "Mail";
   }
 

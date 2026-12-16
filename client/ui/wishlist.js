@@ -60,11 +60,7 @@ export function mountWishlist(root, { store }) {
   const head = el("header", "wishlist-head");
   const heading = el("div", "wishlist-heading");
   heading.append(el("h1", "wishlist-title", "Wishlist"));
-  const close = el("button", "wishlist-close", "Close");
-  close.type = "button";
-  close.setAttribute("aria-label", "Close Wishlist");
-  close.addEventListener("click", () => { location.hash = ""; });
-  head.append(heading, close);
+  head.append(heading);
 
   const body = el("div", "wishlist-body");
   const composer = el("form", "wishlist-composer");

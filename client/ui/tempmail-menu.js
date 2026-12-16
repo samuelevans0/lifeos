@@ -213,13 +213,7 @@ export function mountTempmail(el, { fetchImpl = fetch } = {}) {
   const title = document.createElement("h1");
   title.className = "tm-title";
   title.textContent = "Temp Mail";
-  const closeButton = document.createElement("button");
-  closeButton.type = "button";
-  closeButton.className = "tm-btn tm-btn-quiet";
-  closeButton.textContent = "Close";
-  closeButton.setAttribute("aria-label", "Close Temp Mail");
-  closeButton.addEventListener("click", () => { window.location.hash = ""; });
-  head.append(title, closeButton);
+  head.append(title);
 
   const body = document.createElement("div");
   body.className = "tm-body";

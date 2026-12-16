@@ -1385,15 +1385,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
   const title = document.createElement("h1");
   title.className = "settings-title";
   title.textContent = "Settings";
-  const closeButton = document.createElement("button");
-  closeButton.type = "button";
-  closeButton.className = "settings-close";
-  closeButton.textContent = "Close";
-  closeButton.setAttribute("aria-label", "Close settings");
-  closeButton.addEventListener("click", () => {
-    window.location.hash = "";
-  });
-  head.append(title, closeButton);
+  head.append(title);
 
   const body = document.createElement("div");
   body.className = "settings-body";

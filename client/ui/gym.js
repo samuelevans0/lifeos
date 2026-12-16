@@ -52,11 +52,7 @@ export function mountGym(root, { store }) {
   const head = el("header", "gym-head");
   const heading = el("div", "gym-heading");
   heading.append(el("h1", "gym-title", "Today’s workout"));
-  const close = el("button", "gym-close", "Close");
-  close.type = "button";
-  close.setAttribute("aria-label", "Close Training");
-  close.addEventListener("click", () => { location.hash = ""; });
-  head.append(heading, close);
+  head.append(heading);
 
   const body = el("div", "gym-body");
   const switcher = el("div", "gym-switch");
