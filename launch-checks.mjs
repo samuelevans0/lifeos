@@ -90,6 +90,11 @@ export default async ({ page, context, url, view, fail, warn }) => {
   const habits = page.locator('[data-card="habits"]');
   if (!(await habits.count())) fail('signed-in home has no Habits card');
   else if (await habits.locator('.habits-error').count()) fail('the Habits card shows an error');
+  // One task list, under Habits on every width (2026-12-15).
+  const order = await page.evaluate(() => [...document.querySelectorAll('.card[data-card]')]
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+    .map((c) => c.dataset.card).join(','));
+  if (order !== 'habits,todo') fail(`home cards are ${order}, expected habits,todo`);
   // Each dock label stays inside its own tile on a phone.
   const spill = await page.evaluate(() => [...document.querySelectorAll('.tile-label')]
     .filter((l) => l.scrollWidth > l.closest('.tile').clientWidth + 1).map((l) => l.textContent));
@@ -99,8 +104,7 @@ export default async ({ page, context, url, view, fail, warn }) => {
   const started = Date.now();
   const title = `launch-check ${new Date(started).toISOString()}`;
   try {
-    const add = page.locator('.tasks-add').first();
-    await add.locator('.tasks-add-stub').click();
+    const add = page.locator('[data-card="todo"] .todo-add');
     await add.locator('.tasks-add-input').fill(title);
     const pushed = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.ok(), { timeout: 20000 });
     await add.locator('.tasks-add-submit').click();
