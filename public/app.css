@@ -368,8 +368,8 @@ body.app-open .grid { overflow: hidden; }
   box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.6);
   min-width: 9.5rem;
 }
-/* Tiles in the first column open their menu to the right. */
-.habit-row-first .row-menu-items { right: auto; left: -6rem; }
+/* A tile at the left edge opens its menu to the right. */
+.row-menu-items-right { right: auto; left: 0; }
 .row-menu-item {
   display: block;
   width: 100%;
@@ -1077,16 +1077,6 @@ body.dnd-active {
   letter-spacing: -0.01em;
 }
 
-.settings-close {
-  background: var(--field);
-  border: 1px solid var(--line);
-  color: var(--dim);
-  border-radius: var(--r-sm);
-  font-size: var(--t-xs);
-  padding: 0.5rem 0.7rem;
-  cursor: pointer;
-}
-.settings-close:hover { border-color: var(--accent); color: var(--ink); }
 
 .settings-body {
   overflow-x: hidden;
@@ -1291,16 +1281,6 @@ body.dnd-active {
   color: var(--dim);
 }
 .gym-title { font-size: var(--t-lg); line-height: 1.1; letter-spacing: -0.02em; }
-.gym-close {
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  color: var(--dim);
-  cursor: pointer;
-  font-size: var(--t-xs);
-  padding: 0.5rem 0.7rem;
-}
-.gym-close:hover, .gym-close:focus-visible { border-color: var(--accent); color: var(--ink); }
 .gym-body {
   min-height: 0;
   overflow-y: auto;
@@ -1418,18 +1398,12 @@ body.dnd-active {
 .wishlist-bought-heading, .wishlist-price, .wishlist-link {
 }
 .wishlist-title { font-size: var(--t-lg); line-height: 1.1; letter-spacing: -0.02em; }
-.wishlist-close, .wishlist-submit, .wishlist-cancel, .wishlist-row-action {
+.wishlist-submit, .wishlist-cancel, .wishlist-row-action {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   cursor: pointer;
   font-size: var(--t-xs);
 }
-.wishlist-close {
-  padding: 0.5rem 0.7rem;
-  background: var(--bg);
-  color: var(--dim);
-}
-.wishlist-close:hover, .wishlist-close:focus-visible { border-color: var(--accent); color: var(--ink); }
 .wishlist-body {
   min-height: 0;
   overflow-y: auto;
@@ -2927,7 +2901,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-top { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
 .ml-connected-sender, .ml-connected-subject, .ml-connected-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-connected-sender { min-width: 0; flex: 1; font-weight: 500; }
-.ml-connected-time { flex: none; color: var(--dim); font: var(--t-xs) var(--mono); }
+.ml-connected-time { flex: none; color: var(--dim); font-size: var(--t-xs); }
 .ml-connected-subject { color: var(--ink); font-size: var(--t-md); }
 .ml-connected-detail { color: var(--dim); font-size: var(--t-sm); }
 .ml-connected-detail:empty { display: none; }
@@ -3390,8 +3364,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-connected-toolbar { overflow-x: auto; }
   .ml-connected-toolbar .ml-btn { flex: none; }
   .ml-connected-detail { font-size: var(--t-md); }
-  .ml-mobile-nav,
-  .ml-mobile-close {
+  .ml-mobile-nav {
     width: 2.75rem;
     height: 2.75rem;
     min-height: 2.75rem;
@@ -3403,7 +3376,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     color: var(--ink);
     font-size: var(--t-lg);
   }
-  .ml-head .ml-mobile-close { margin-left: auto; }
   .ml-head .ml-compose-fab {
     position: absolute;
     right: max(1rem, env(safe-area-inset-right));
@@ -3638,7 +3610,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-message-attachments:not(:empty) { margin-inline: 0.85rem; }
   .ml-message-iframe { height: 18rem; }
 
-  .ml-panel-compose-open .ml-mobile-close { display: none; }
   .ml-compose {
     padding: 0.8rem 0.85rem max(1rem, env(safe-area-inset-bottom));
   }

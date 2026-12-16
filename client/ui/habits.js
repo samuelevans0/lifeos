@@ -339,6 +339,9 @@ function buildRow(habit, model, refresh) {
     }
     if (opening) {
       menu.hidden = false;
+      menu.classList.remove("row-menu-items-right");
+      const edge = menu.closest(".card")?.getBoundingClientRect().left ?? 0;
+      if (menu.getBoundingClientRect().left < edge) menu.classList.add("row-menu-items-right");
       menuButton.setAttribute("aria-expanded", "true");
     } else {
       closeMenu();
