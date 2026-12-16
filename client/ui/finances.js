@@ -962,8 +962,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     if (points.length < 2) {
       readout.textContent = "";
       chartBox.append(el("p", "finance-empty", snapshots.length
-        ? "The line starts once there are two days of totals. Check back tomorrow."
-        : "Your history starts when you add your first holding."));
+        ? "One day of history so far."
+        : "No history yet."));
       return;
     }
     const W = 600;
@@ -1164,7 +1164,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       billsToggle.textContent = `${bills.length === 1 ? "1 recurring bill" : `${bills.length} recurring bills`} · next ${nextBill.name}, ${dayLabel(nextBill.next)}`;
     }
     if (holdings.length && !txns.length) {
-      txnList.append(el("p", "finance-empty", "Deposits, withdrawals, transfers, buys and sells show up here."));
+      txnList.append(el("p", "finance-empty", "No transactions yet."));
     }
     for (const t of showAllTxns ? txns : txns.slice(0, RECENT)) txnList.append(txnRow(t));
     if (txns.length > RECENT) {

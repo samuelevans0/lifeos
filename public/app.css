@@ -267,7 +267,7 @@ body.app-open .grid { overflow: hidden; }
   font-size: var(--t-base);
   cursor: pointer;
 }
-.auth-submit:hover { opacity: 0.9; }
+@media (hover: hover) { .auth-submit:hover { opacity: 0.9; } }
 .auth-submit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .auth-submit:disabled { opacity: 0.5; cursor: default; }
 .auth-error { margin-top: 0.875rem; font-size: var(--t-sm); color: var(--bad); min-height: 1em; }
@@ -354,7 +354,8 @@ body.app-open .grid { overflow: hidden; }
   line-height: 1;
   padding: 0;
 }
-.row-menu-button:hover, .row-menu-button[aria-expanded="true"] { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+.row-menu-button[aria-expanded="true"] { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+@media (hover: hover) { .row-menu-button:hover { color: var(--ink); background: rgba(255, 255, 255, 0.08); } }
 .row-menu-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row-menu-items {
   position: absolute;
@@ -384,10 +385,12 @@ body.app-open .grid { overflow: hidden; }
   padding: 0.375rem 0.625rem;
   border-radius: var(--r-sm);
 }
-.row-menu-item:hover, .row-menu-item:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
+.row-menu-item:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
+@media (hover: hover) { .row-menu-item:hover { background: rgba(255, 255, 255, 0.08); outline: none; } }
 .row-menu-item:disabled { opacity: 0.5; cursor: default; }
 /* Archive, armed and waiting for its second click. */
-.habit-action-armed, .habit-action-armed:hover { color: var(--warn); }
+.habit-action-armed { color: var(--warn); }
+@media (hover: hover) { .habit-action-armed:hover { color: var(--warn); } }
 
 .habits-rename-form, .habits-add-form { display: grid; gap: 0.625rem; }
 .habits-edit-quantity { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem; }
@@ -419,7 +422,7 @@ body.app-open .grid { overflow: hidden; }
   font-size: var(--t-md);
   cursor: pointer;
 }
-.habits-rename-submit:hover, .habits-add-submit:hover { opacity: 0.9; }
+@media (hover: hover) { .habits-rename-submit:hover, .habits-add-submit:hover { opacity: 0.9; } }
 .habits-rename-submit:disabled, .habits-add-submit:disabled { opacity: 0.5; cursor: default; }
 .habits-rename-cancel {
   min-height: 2.75rem;
@@ -442,7 +445,7 @@ body.app-open .grid { overflow: hidden; }
   padding: 0;
   cursor: pointer;
 }
-.habits-add-toggle:hover { color: var(--ink); }
+@media (hover: hover) { .habits-add-toggle:hover { color: var(--ink); } }
 .habits-add-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 .habits-add-form { margin-top: 0.5rem; }
 
@@ -467,7 +470,7 @@ body.app-open .grid { overflow: hidden; }
   font-size: var(--t-md);
   padding: 0.55rem 0.7rem;
 }
-.tasks-add-stub:hover { border-color: var(--accent); }
+@media (hover: hover) { .tasks-add-stub:hover { border-color: var(--accent); } }
 .tasks-add-stub:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Due / Scheduled / Repeat in one row. The form was seven stacked fields,
@@ -482,7 +485,7 @@ body.app-open .grid { overflow: hidden; }
 @media (max-width: 520px) {
   .tasks-add-dates { grid-template-columns: minmax(0, 1fr); }
 }
-.tasks-add-toggle:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .tasks-add-toggle:hover { border-color: var(--accent); color: var(--ink); } }
 
 .tasks-add-form { display: grid; gap: 0.55rem; margin-top: 0.65rem; }
 
@@ -560,7 +563,7 @@ body.app-open .grid { overflow: hidden; }
   padding: 0.6rem;
   cursor: pointer;
 }
-.tasks-add-submit:hover { opacity: 0.9; }
+@media (hover: hover) { .tasks-add-submit:hover { opacity: 0.9; } }
 .tasks-add-submit:disabled { opacity: 0.5; cursor: default; }
 
 .tasks-add-cancel {
@@ -572,7 +575,7 @@ body.app-open .grid { overflow: hidden; }
   padding: 0.6rem 0.9rem;
   cursor: pointer;
 }
-.tasks-add-cancel:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .tasks-add-cancel:hover { border-color: var(--accent); color: var(--ink); } }
 
 .tasks-sections { display: grid; gap: 1.1rem; }
 
@@ -617,7 +620,7 @@ body.app-open .grid { overflow: hidden; }
   line-height: 1;
   padding: 0.2rem 0.45rem;
 }
-.project-add:hover { color: var(--accent); border-color: var(--line); }
+@media (hover: hover) { .project-add:hover { color: var(--accent); border-color: var(--line); } }
 
 /* The full add-task form, opened by a project's "+" and mounted directly
    under its heading so the task appears where you asked for it. */
@@ -632,7 +635,7 @@ body.app-open .grid { overflow: hidden; }
   padding: 0.15rem 0.35rem;
   border-radius: var(--r-xs);
 }
-.project-delete:hover { color: var(--ink); border-color: var(--line); }
+@media (hover: hover) { .project-delete:hover { color: var(--ink); border-color: var(--line); } }
 
 /* An empty project still renders, so a new one is visible and can receive
    the first task. This is a LIST ITEM inside .tasks-list, not a sibling of
@@ -665,7 +668,7 @@ body.app-open .grid { overflow: hidden; }
   font-size: var(--t-xs);
   padding: 0.3rem 0.55rem;
 }
-.project-empty-add:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .project-empty-add:hover { border-color: var(--accent); color: var(--ink); } }
 
 /* A list being dragged over reads as armed. */
 body.dnd-active .project-empty { border-color: var(--accent); color: var(--ink); }
@@ -776,7 +779,7 @@ body.dnd-active {
   padding: 0.5rem;
   margin-top: 0.75rem;
 }
-.tasks-new-project:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .tasks-new-project:hover { border-color: var(--accent); color: var(--ink); } }
 
 .tasks-new-project-form {
   display: grid;
@@ -935,7 +938,7 @@ body.dnd-active {
   line-height: 1;
   cursor: pointer;
 }
-.task-detail-close:hover { color: var(--ink); border-color: var(--line); }
+@media (hover: hover) { .task-detail-close:hover { color: var(--ink); border-color: var(--line); } }
 .task-detail-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .task-detail-body {
@@ -988,7 +991,7 @@ body.dnd-active {
   padding: 0.35rem 0.6rem;
   cursor: pointer;
 }
-.task-detail-copy:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .task-detail-copy:hover { border-color: var(--accent); color: var(--ink); } }
 
 /* THE WHOLE POINT. No line clamp: the row clamps to two lines and this does
    not, so opening a task is how you read the note. `user-select: text` is not
@@ -1025,7 +1028,7 @@ body.dnd-active {
   padding: 0.55rem 1.2rem;
   cursor: pointer;
 }
-.task-detail-edit:hover { opacity: 0.9; }
+@media (hover: hover) { .task-detail-edit:hover { opacity: 0.9; } }
 
 /* The form gets the panel's full width, which is the other half of the fix
    for the thin edit box -- see the .task-row > form rule. */
@@ -1159,7 +1162,7 @@ body.dnd-active {
   padding: 0.55rem 1rem;
   cursor: pointer;
 }
-.settings-submit:hover { opacity: 0.9; }
+@media (hover: hover) { .settings-submit:hover { opacity: 0.9; } }
 .settings-submit:disabled { opacity: 0.5; cursor: default; }
 
 .settings-danger {
@@ -1173,7 +1176,7 @@ body.dnd-active {
   padding: 0.55rem 1rem;
   cursor: pointer;
 }
-.settings-danger:hover { opacity: 0.85; }
+@media (hover: hover) { .settings-danger:hover { opacity: 0.85; } }
 .settings-danger:disabled { opacity: 0.5; cursor: default; }
 
 .settings-error {
@@ -1235,7 +1238,7 @@ body.dnd-active {
   cursor: pointer;
   flex-shrink: 0;
 }
-.settings-action:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .settings-action:hover { border-color: var(--accent); color: var(--ink); } }
 .settings-action:disabled { opacity: 0.4; cursor: default; }
 .settings-action-danger { color: var(--bad); }
 .settings-gym-row { flex-wrap: wrap; }
@@ -1319,7 +1322,7 @@ body.dnd-active {
   cursor: pointer;
   font-size: var(--t-xs);
 }
-.gym-switch-option:hover { color: var(--ink); }
+@media (hover: hover) { .gym-switch-option:hover { color: var(--ink); } }
 .gym-switch-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .gym-switch-option-active { background: rgba(255, 255, 255, 0.12); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
 .gym-date { font-size: var(--t-xs); margin-bottom: 0.85rem; }
@@ -1441,9 +1444,11 @@ body.dnd-active {
 .wishlist-input:focus { border-color: var(--accent); outline: none; }
 .wishlist-submit, .wishlist-cancel, .wishlist-filter { min-height: 2.75rem; padding: 0.45rem 1.1rem; font-size: var(--t-md); }
 .wishlist-submit { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
-.wishlist-submit:hover, .wishlist-submit:focus-visible { background: var(--ink); border-color: var(--ink); }
+.wishlist-submit:focus-visible { background: var(--ink); border-color: var(--ink); }
+@media (hover: hover) { .wishlist-submit:hover { background: var(--ink); border-color: var(--ink); } }
 .wishlist-cancel, .wishlist-filter { background: transparent; color: var(--dim); }
-.wishlist-cancel:hover, .wishlist-cancel:focus-visible, .wishlist-filter:hover, .wishlist-filter:focus-visible, .wishlist-filter[aria-expanded="true"] { color: var(--ink); border-color: var(--accent); }
+.wishlist-cancel:focus-visible, .wishlist-filter:focus-visible, .wishlist-filter[aria-expanded="true"] { color: var(--ink); border-color: var(--accent); }
+@media (hover: hover) { .wishlist-cancel:hover, .wishlist-filter:hover { color: var(--ink); border-color: var(--accent); } }
 .wishlist-remove { color: var(--bad); }
 .wishlist-status { min-height: 1.25rem; margin: 0.55rem 0 0.65rem; color: var(--dim); font-size: var(--t-sm); }
 .wishlist-status-error { color: var(--bad); }
@@ -1471,7 +1476,8 @@ body.dnd-active {
   line-height: 1;
 }
 .wishlist-drag-handle:active { cursor: grabbing; }
-.wishlist-drag-handle:hover, .wishlist-drag-handle:focus-visible { color: var(--accent); outline: none; }
+.wishlist-drag-handle:focus-visible { color: var(--accent); outline: none; }
+@media (hover: hover) { .wishlist-drag-handle:hover { color: var(--accent); outline: none; } }
 .wishlist-item-dragging { opacity: 0.35; }
 .wishlist-item-drop-target { border-color: var(--accent); }
 .wishlist-check { width: 1.5rem; height: 1.5rem; }
@@ -1481,7 +1487,8 @@ body.dnd-active {
 .wishlist-price { font-size: var(--t-base); font-weight: 600; font-variant-numeric: tabular-nums; }
 .wishlist-link { font-size: var(--t-sm); padding: 0.2rem 0; }
 .wishlist-link { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
-.wishlist-link:hover, .wishlist-link:focus-visible { color: var(--ink); text-decoration: underline; }
+.wishlist-link:focus-visible { color: var(--ink); text-decoration: underline; }
+@media (hover: hover) { .wishlist-link:hover { color: var(--ink); text-decoration: underline; } }
 .wishlist-tag {
   padding: 0.11rem 0.32rem;
   border: 1px solid var(--line);
@@ -1565,7 +1572,8 @@ body.dnd-active {
   font: inherit;
   text-align: left;
 }
-.finance-add-choice:hover, .finance-add-choice:focus-visible { border-color: var(--accent); outline: none; }
+.finance-add-choice:focus-visible { border-color: var(--accent); outline: none; }
+@media (hover: hover) { .finance-add-choice:hover { border-color: var(--accent); outline: none; } }
 .finance-add-choice:disabled { cursor: not-allowed; opacity: 0.55; border-color: var(--line); }
 .finance-bills-toggle {
   width: 100%;
@@ -1582,7 +1590,8 @@ body.dnd-active {
 .finance-bills-toggle[hidden], .finance-bills[hidden] { display: none; }
 .finance-bills-toggle::after { content: " +"; color: var(--accent); }
 .finance-bills-toggle[aria-expanded="true"]::after { content: " \2212"; }
-.finance-bills-toggle:hover, .finance-bills-toggle:focus-visible { color: var(--ink); outline: none; }
+.finance-bills-toggle:focus-visible { color: var(--ink); outline: none; }
+@media (hover: hover) { .finance-bills-toggle:hover { color: var(--ink); outline: none; } }
 .finance-bills { margin-bottom: 0.4rem; }
 .finance-gain { min-height: 1em; margin-top: 0.2rem; color: var(--dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .finance-row-figure { display: grid; justify-items: end; gap: 0.15rem; }
@@ -1600,9 +1609,11 @@ body.dnd-active {
   cursor: pointer;
   font-size: var(--t-xs);
 }
-.finance-button:hover, .finance-button:focus-visible, .finance-range:hover, .finance-range:focus-visible { border-color: var(--accent); color: var(--ink); }
+.finance-button:focus-visible, .finance-range:focus-visible { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .finance-button:hover, .finance-range:hover { border-color: var(--accent); color: var(--ink); } }
 .finance-primary { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
-.finance-primary:hover, .finance-primary:focus-visible { background: var(--ink); border-color: var(--ink); }
+.finance-primary:focus-visible { background: var(--ink); border-color: var(--ink); }
+@media (hover: hover) { .finance-primary:hover { background: var(--ink); border-color: var(--ink); } }
 .finance-primary:disabled { opacity: 0.6; cursor: progress; }
 .finance-remove { margin-left: auto; }
 .finance-body {
@@ -1647,7 +1658,8 @@ body.dnd-active {
   font: inherit;
   font-size: var(--t-sm);
 }
-.finance-text-button:hover, .finance-text-button:focus-visible { color: var(--ink); text-decoration: underline; }
+.finance-text-button:focus-visible { color: var(--ink); text-decoration: underline; }
+@media (hover: hover) { .finance-text-button:hover { color: var(--ink); text-decoration: underline; } }
 .finance-text-button:disabled { color: var(--dim); cursor: progress; text-decoration: none; }
 
 .finance-history-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
@@ -1915,7 +1927,7 @@ body.dnd-active {
   background: none; border: 0; padding: 0; min-height: 2.75rem;
   color: var(--dim); font-size: var(--t-md); cursor: pointer;
 }
-.todo-more:hover { color: var(--ink); }
+@media (hover: hover) { .todo-more:hover { color: var(--ink); } }
 .todo-small:focus-visible, .todo-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .todo-small:disabled { opacity: 0.5; cursor: default; }
 .todo-delete { color: var(--bad); }
@@ -2016,7 +2028,7 @@ body.dnd-active {
   cursor: pointer;
   white-space: nowrap;
 }
-.event-chip:hover, .tasks-add-chip:hover { color: var(--ink); border-color: var(--dim); }
+@media (hover: hover) { .event-chip:hover, .tasks-add-chip:hover { color: var(--ink); border-color: var(--dim); } }
 .event-chip-on, .tasks-add-chip-on {
   background: color-mix(in srgb, var(--accent) 18%, var(--bg));
   color: var(--accent);
@@ -2033,9 +2045,11 @@ body.dnd-active {
    happens, and greying it out would read as "off" or "unavailable", which is
    the opposite of the truth. Only the cursor and the hover give it away. */
 .event-chip-fixed, .tasks-add-chip-fixed { cursor: default; }
-.event-chip-fixed:hover, .tasks-add-chip-fixed:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .event-chip-fixed:hover, .tasks-add-chip-fixed:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
 }
 
 /* A FUTURE turn of a repeating reminder -- expand.js marks the occurrences a
@@ -2250,7 +2264,7 @@ body.dnd-active {
   padding: 0.5rem 1rem;
   cursor: pointer;
 }
-.tm-btn:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .tm-btn:hover { border-color: var(--accent); color: var(--ink); } }
 .tm-btn:active { background: var(--line); }
 .tm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tm-btn[disabled] { opacity: 0.55; cursor: default; }
@@ -2264,19 +2278,21 @@ body.dnd-active {
   color: var(--bg);
   font-weight: 500;
 }
-.tm-btn-primary:hover {
-  color: var(--bg);
-  background: color-mix(in srgb, var(--accent) 88%, white);
-  border-color: color-mix(in srgb, var(--accent) 88%, white);
+@media (hover: hover) {
+  .tm-btn-primary:hover {
+    color: var(--bg);
+    background: color-mix(in srgb, var(--accent) 88%, white);
+    border-color: color-mix(in srgb, var(--accent) 88%, white);
+  }
 }
 
-.tm-btn-danger:hover { border-color: var(--bad); color: var(--bad); }
+@media (hover: hover) { .tm-btn-danger:hover { border-color: var(--bad); color: var(--bad); } }
 .tm-btn-armed {
   background: var(--bad);
   border-color: var(--bad);
   color: var(--bg);
 }
-.tm-btn-armed:hover { background: var(--bad); border-color: var(--bad); color: var(--bg); }
+@media (hover: hover) { .tm-btn-armed:hover { background: var(--bad); border-color: var(--bad); color: var(--bg); } }
 
 .tm-h2 {
   font-weight: 700;
@@ -2326,7 +2342,7 @@ body.dnd-active {
   cursor: pointer;
   overflow: hidden;
 }
-.tm-addr:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+@media (hover: hover) { .tm-addr:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); } }
 .tm-addr:active { background: var(--line); }
 .tm-addr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* An inset shadow, not a border-left: a border would shift every other
@@ -2463,7 +2479,7 @@ body.dnd-active {
   cursor: pointer;
 }
 .tm-row:last-child { border-bottom: none; }
-.tm-row:hover { background: var(--panel); }
+@media (hover: hover) { .tm-row:hover { background: var(--panel); } }
 .tm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .tm-row-dot {
@@ -2826,7 +2842,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   font-size: var(--t-xs);
   cursor: pointer;
 }
-.ml-btn:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) { .ml-btn:hover { border-color: var(--accent); color: var(--ink); } }
 .ml-btn:active { background: var(--line); }
 .ml-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-btn[disabled] { opacity: 0.55; cursor: default; }
@@ -2840,14 +2856,20 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   color: var(--bg);
   font-weight: 500;
 }
-.ml-btn-primary:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+@media (hover: hover) { .ml-btn-primary:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); } }
 
-.ml-btn-danger:hover { border-color: var(--bad); color: var(--bad); }
-.ml-btn-armed,
-.ml-btn-armed:hover {
+@media (hover: hover) { .ml-btn-danger:hover { border-color: var(--bad); color: var(--bad); } }
+.ml-btn-armed {
   background: var(--bad);
   border-color: var(--bad);
   color: var(--bg);
+}
+@media (hover: hover) {
+  .ml-btn-armed:hover {
+    background: var(--bad);
+    border-color: var(--bad);
+    color: var(--bg);
+  }
 }
 
 .ml-input {
@@ -2903,7 +2925,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   width: 100%; min-height: 4.6rem; padding: 0.55rem 1rem; border-bottom: 1px solid var(--line);
   background: transparent; color: var(--ink); text-align: left; font: inherit;
 }
-.ml-connected-row:hover { background: var(--panel); }
+@media (hover: hover) { .ml-connected-row:hover { background: var(--panel); } }
 .ml-connected-row-selected { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
 .ml-connected-check { margin: 0; }
 /* Check mark for a selected mail avatar (the initial is cleared in JS). */
@@ -2915,7 +2937,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-avatar-tone-2 { background: #6b6680; }
 .ml-connected-avatar-tone-3 { background: #7b655d; }
 .ml-connected-avatar-tone-4 { background: #596d7a; }
-.ml-connected-avatar:hover, .ml-connected-avatar[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.ml-connected-avatar[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+@media (hover: hover) { .ml-connected-avatar:hover { background: var(--ink); color: var(--bg); } }
 .ml-connected-avatar:focus-visible, .ml-connected-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-connected-copy { display: grid; gap: 0.05rem; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .ml-connected-top { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
@@ -2963,7 +2986,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   text-align: left;
   cursor: pointer;
 }
-.ml-folder-row:hover { background: var(--bg); color: var(--ink); }
+@media (hover: hover) { .ml-folder-row:hover { background: var(--bg); color: var(--ink); } }
 .ml-folder-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ml-folder-row-active {
   background: var(--field);
@@ -3033,7 +3056,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--line);
 }
-.ml-thread-row:hover { background: var(--panel); }
+@media (hover: hover) { .ml-thread-row:hover { background: var(--panel); } }
 
 .ml-thread-check {
   accent-color: var(--accent);
@@ -3108,10 +3131,10 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   pointer-events: none;
   background: var(--panel);
 }
-.ml-thread-row:hover .ml-thread-hover-actions,
 .ml-thread-row:focus-within .ml-thread-hover-actions { opacity: 1; pointer-events: auto; }
-.ml-thread-row:hover .ml-thread-time,
+@media (hover: hover) { .ml-thread-row:hover .ml-thread-hover-actions { opacity: 1; pointer-events: auto; } }
 .ml-thread-row:focus-within .ml-thread-time { opacity: 0; }
+@media (hover: hover) { .ml-thread-row:hover .ml-thread-time { opacity: 0; } }
 
 .ml-icon-btn {
   display: inline-flex;
@@ -3127,8 +3150,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   line-height: 1;
   cursor: pointer;
 }
-.ml-icon-btn:hover { background: var(--bg); color: var(--ink); }
-.ml-icon-btn-danger:hover { color: var(--bad); }
+@media (hover: hover) { .ml-icon-btn:hover { background: var(--bg); color: var(--ink); } }
+@media (hover: hover) { .ml-icon-btn-danger:hover { color: var(--bad); } }
 
 .ml-move-menu {
   position: absolute;
@@ -3156,7 +3179,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   font-size: var(--t-sm);
   cursor: pointer;
 }
-.ml-move-menu-item:hover { background: var(--bg); }
+@media (hover: hover) { .ml-move-menu-item:hover { background: var(--bg); } }
 
 /* --- Thread view -------------------------------------------------------- */
 
@@ -3223,7 +3246,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   color: var(--ink);
   cursor: pointer;
 }
-.ml-message-head:hover { background: var(--panel); }
+@media (hover: hover) { .ml-message-head:hover { background: var(--panel); } }
 .ml-message-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ml-message-open {
   background: var(--bg);
@@ -3288,7 +3311,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   font-size: var(--t-md);
   text-decoration: none;
 }
-.ml-message-attachment:hover { color: var(--accent); }
+@media (hover: hover) { .ml-message-attachment:hover { color: var(--accent); } }
 .ml-message-attachment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-message-attachment-detail {
   color: var(--dim);
@@ -3482,7 +3505,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     border-bottom: 0;
     touch-action: pan-y;
   }
-  .ml-thread-row:hover { background: transparent; }
+  @media (hover: hover) { .ml-thread-row:hover { background: transparent; } }
   /* Everywhere but Trash, swipe only ever reveals Delete (left). In Trash
      it is two-way: left permanently deletes, right restores, both real
      buttons on the same row with CSS showing only the one the current
@@ -3600,7 +3623,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     padding-top: 0.12rem;
     font-size: var(--t-xs);
   }
-  .ml-thread-row:hover .ml-thread-time { opacity: 1; }
+  @media (hover: hover) { .ml-thread-row:hover .ml-thread-time { opacity: 1; } }
 
   /* Search owns a simpler row renderer, so keep its no-checkbox rows usable
      even though swipe/selection only belongs to the folder list. */

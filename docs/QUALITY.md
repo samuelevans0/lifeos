@@ -12,7 +12,7 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 | See today at a glance (tasks, habits, reminders) | Home cards | preview: signed-in home renders, no sideways scroll |
 | Tick off today's habits | Habits card | preview: the card mounts without its error line |
 | Add, edit, complete a task in a couple of taps | To-do card (the only task list since 2026-12-15) | preview: add a task, read it on a second device |
-| Get reminders and the morning debrief on time, in his timezone | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min and `deliveredOk` (warn); monitor heartbeat 15 min with `ok_field`; debrief time compared in the saved IANA timezone (server tests) |
+| Get reminders and the morning debrief on time, in his timezone | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min and `deliveredOk` (warn); monitor heartbeat 15 min with `ok_field` (alerts off since 2026-12-13); debrief time compared in the saved IANA timezone (server tests) |
 | Read, search, reply to mail (own domain, Gmail, Outlook) | Mail | unit and server tests; no send in checks |
 | Hand out and read throwaway addresses | Temp Mail | server tests |
 | Track gym, finances, wishlist | One screen each, from the tab bar (phone) or side rail (desktop) | unit tests; preview: every screen opens and fits at normal and 200% text |
@@ -72,7 +72,7 @@ First launch and cold start
 
 Later in life
 - Editable fact duplicated as a fallback: none found; prices come live from Yahoo with a 15-minute cache and no shipped fallback numbers.
-- Scheduled jobs silently stopping: `/api/health` reports `lastTickAt` and `deliveredOk` (push failures, scheduled mail stuck or failed, a missed debrief); the monitor heartbeat alerts on either (fixed today).
+- Scheduled jobs silently stopping: `/api/health` reports `lastTickAt` and `deliveredOk` (push failures, scheduled mail stuck or failed, a missed debrief); a monitor heartbeat reads both, but monitor alerts are off since 2026-12-13, so nothing notifies him.
 - Hardcoded dates and seasons: no year literals in client code.
 - Sync cursors and queues: cursor is `(updated_at, id)` with its index; outbox drains on load, on focus and on the 5-minute timer.
 - Free-tier ceilings: tick reads were 1.86M rows a day and growing; `idx_records_type` cuts that to about 70k (fixed today).

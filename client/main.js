@@ -9,6 +9,7 @@ import { createStore } from "./core/store.js";
 import { createSync } from "./core/sync.js";
 import { mountLogin } from "./ui/login.js";
 import { renderShell } from "./ui/shell.js";
+import { currentToday } from "./ui/task-form.js";
 import { createHabitsModel } from "./core/habits-model.js";
 import { mountHabits } from "./ui/habits.js";
 import { createTasksModel } from "./core/tasks-model.js";
@@ -763,8 +764,22 @@ function reconnect() {
     });
 }
 
+// An app left open overnight must not still show yesterday. The greeting
+// follows the clock, and the cards redraw when the day they count in changes.
+let shownDay = null;
+
+function followClock() {
+  if (!shellHandle || document.visibilityState !== "visible") return;
+  shellHandle.setNow(new Date());
+  const day = currentToday();
+  if (day === shownDay) return;
+  shownDay = day;
+  refreshCards();
+}
+
 function enterShell(offline) {
   shellOffline = offline;
+  shownDay = currentToday();
   shellHandle = mountShell(offline);
 
   // Registered once for the page's whole lifetime, not once per enterShell()
@@ -787,6 +802,10 @@ function enterShell(offline) {
     // reconnect(), which no-ops unless the shell is offline.
     window.addEventListener("online", reconnect);
     window.addEventListener("focus", reconnect);
+
+    window.addEventListener("focus", followClock);
+    document.addEventListener("visibilitychange", followClock);
+    setInterval(followClock, 60 * 1000);
   }
   // Covers the direct-link case (shot.mjs navigating straight to
   // "/#/settings", per the task brief) as well as a relogin landing back on

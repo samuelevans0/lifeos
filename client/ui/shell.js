@@ -32,10 +32,13 @@ export function renderShell({
   header.className = "greeting";
   const date = document.createElement("p");
   date.className = "greeting-date";
-  date.textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const hello = document.createElement("h1");
   hello.className = "greeting-name";
-  hello.textContent = `${greetingFor(now.getHours() * 60 + now.getMinutes())}, ${name}`;
+  function setNow(at) {
+    date.textContent = at.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    hello.textContent = `${greetingFor(at.getHours() * 60 + at.getMinutes())}, ${name}`;
+  }
+  setNow(now);
   header.append(date, hello);
 
   // A quiet indicator, not a gate: it lives inside the header, which
@@ -155,6 +158,9 @@ export function renderShell({
   root.append(shell);
 
   return {
+    // The app stays open for days; client/main.js keeps this line current.
+    setNow,
+
     // client/main.js's wireSync() calls this from createSync's onStatus
     // callback, always through syncStatusLabel() first so this file never
     // has to know the raw status vocabulary. A no-op when the shell mounted

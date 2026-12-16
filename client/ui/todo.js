@@ -2,9 +2,7 @@
 // order. It took the Calendar card's place on 2026-11-25.
 //
 // One list, two kinds of record underneath:
-//   - to-dos are ordinary task records with `todo: true`. They leave the Tasks
-//     list while flagged and go back to it, project and all, when sent back
-//     (tasks-model.js setTodo).
+//   - to-dos are ordinary task records.
 //   - recurring tasks are the reminder records the Calendar used to show, so
 //     their alerts and the morning brief keep working. Ticking one rolls it to
 //     its next date (reminders-model.js complete). He calls them tasks, so the
@@ -22,7 +20,6 @@ import { applyBadge } from "../core/badge.js";
 import { currentToday } from "./task-form.js";
 import { openTaskDetail } from "./task-detail.js";
 import { buildReminderForm } from "./reminder-form.js";
-import { TASKS_CHANGE, announceTasksChange } from "./tasks.js";
 import { makeSortable } from "./dnd.js";
 
 function el(tag, className, text) {
@@ -219,8 +216,6 @@ export async function mountTodo(root, { store, tasksModel }) {
   function recurringRow(reminder, today) {
     const item = el("li", "todo-row");
     item.dataset.id = reminder.id;
-    // Not a task record, so it must not be dropped on the Tasks card.
-    item.dataset.dndLocal = "";
     item.append(check(`Done: ${reminder.title}`, async () => {
       await remindersModel.complete(reminder.id, today);
       await refresh();
@@ -232,12 +227,11 @@ export async function mountTodo(root, { store, tasksModel }) {
     return item;
   }
 
-  // Writes the drag's new position(s), each to its own record's model. A row
-  // just dragged in from Tasks is not in `items` yet and is always a task.
+  // Writes the drag's new position(s), each to its own record's model.
   async function place(items, movedId, beforeId, afterId) {
     const kinds = new Map(items.map((item) => [item.id, item.kind]));
     for (const { id, todoOrder } of placeTodo(items, movedId, beforeId, afterId)) {
-      if ((kinds.get(id) ?? "task") === "task") await tasksModel.update(id, { todoOrder });
+      if (kinds.get(id) === "task") await tasksModel.update(id, { todoOrder });
       else await remindersModel.update(id, { todoOrder });
     }
   }
@@ -288,10 +282,6 @@ export async function mountTodo(root, { store, tasksModel }) {
     count.textContent = all.length ? String(all.length) : "";
 
     content.textContent = "";
-    // One list in the Tasks card's "tasks" drag group, so to-dos move between
-    // the two cards (2026-11-27); recurring rows are marked to stay here. It
-    // always renders, with a placeholder when empty, so there is somewhere to
-    // drop.
     const rows = el("ul", "todo-rows");
     for (const item of all) {
       rows.append(item.kind === "task"
@@ -309,15 +299,6 @@ export async function mountTodo(root, { store, tasksModel }) {
         await place(all, movedId, beforeId, afterId);
         await refresh();
       },
-      // From the Tasks card. A subtask leaves its parent first, since only a
-      // top-level task can be a to-do.
-      onDropInto: async (movedId, beforeId, afterId) => {
-        await tasksModel.unnest(movedId, null);
-        await tasksModel.setTodo(movedId, true);
-        await place(all, movedId, beforeId, afterId);
-        await refresh();
-        announceTasksChange();
-      },
     });
     content.append(rows);
 
@@ -331,11 +312,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     content.append(foot);
   }
 
-  const onTasksChange = () => {
-    refresh().catch((err) => console.error("to-do card refresh failed:", err));
-  };
   if (typeof window !== "undefined") {
-    window.addEventListener(TASKS_CHANGE, onTasksChange);
     window.addEventListener("keydown", onKey);
   }
 
@@ -348,7 +325,6 @@ export async function mountTodo(root, { store, tasksModel }) {
     refresh,
     destroy() {
       if (typeof window === "undefined") return;
-      window.removeEventListener(TASKS_CHANGE, onTasksChange);
       window.removeEventListener("keydown", onKey);
     },
   };
