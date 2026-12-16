@@ -230,7 +230,7 @@ body.app-open .grid { overflow: hidden; }
 }
 
 /* Login and first-run setup. */
-.auth { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }
+.auth { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 1.5rem; }
 .auth-panel {
   width: min(23rem, 100%);
   background: var(--glass);
@@ -241,7 +241,7 @@ body.app-open .grid { overflow: hidden; }
 }
 .auth-heading { font-weight: 700; font-size: var(--t-xl); letter-spacing: -0.035em; margin-bottom: 0.5rem; }
 .auth-hint { font-size: var(--t-md); line-height: 1.5; color: var(--dim); margin-bottom: 1.5rem; }
-.auth-form { display: grid; }
+.auth-form { display: grid; grid-template-columns: minmax(0, 1fr); }
 .auth-label { font-size: var(--t-sm); color: var(--dim); margin-top: 1rem; }
 .auth-label:first-child { margin-top: 0; }
 .auth-input {
@@ -1494,16 +1494,16 @@ body.dnd-active {
 .wishlist-bought-heading { color: var(--dim); font-size: var(--t-xs); margin-bottom: 0.1rem; }
 .wishlist-empty { padding: 1rem 0; color: var(--dim); font-size: var(--t-md); }
 .wishlist-calculator {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: 0.7rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.7rem;
   align-items: baseline;
   margin: 0.25rem 0 1rem;
 }
-.wishlist-calculator-kicker { grid-column: 1 / -1; color: var(--dim); font-size: var(--t-xs); }
+.wishlist-calculator-kicker { flex: 1 0 100%; color: var(--dim); font-size: var(--t-xs); }
 .wishlist-calculator-total { font-size: var(--t-xl); font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -0.025em; }
-.wishlist-calculator-detail { min-width: 0; color: var(--dim); font-size: var(--t-sm); }
-.wishlist-calculator-inputs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 8rem; gap: 0.45rem; margin-top: 0.65rem; }
+.wishlist-calculator-detail { flex: 1; min-width: 0; color: var(--dim); font-size: var(--t-sm); }
+.wishlist-calculator-inputs { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1fr 8rem; gap: 0.45rem; margin-top: 0.65rem; }
 .wishlist-calculator-error .wishlist-calculator-detail { color: var(--bad); }
 
 @media (max-width: 640px) {
@@ -1533,6 +1533,7 @@ body.dnd-active {
   height: min(52rem, 92dvh);
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -1546,7 +1547,7 @@ body.dnd-active {
   padding: 1rem 1.25rem 0.8rem;
   border-bottom: 1px solid var(--line);
 }
-.finance-head-actions { display: flex; gap: 0.4rem; }
+.finance-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
 .finance-head .finance-button, .finance-plus { min-width: 2.75rem; min-height: 2.75rem; font-size: var(--t-md); }
 .finance-head .finance-plus { font-size: var(--t-lg); line-height: 1; }
 .finance-add-menu { display: grid; gap: 0.35rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--field); }
@@ -2765,6 +2766,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   width: min(100rem, calc(100vw - 1.5rem));
   height: calc(100dvh - 1.5rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
@@ -2783,6 +2785,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 }
 
 .ml-title {
+  min-width: 0;
   margin: 0;
   font-size: var(--t-lg);
   font-weight: 700;
@@ -3323,6 +3326,16 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   color: var(--dim);
   font-size: var(--t-sm);
 }
+.ml-compose-files::file-selector-button {
+  min-height: 2.5rem;
+  margin-right: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font-size: var(--t-xs);
+}
 .ml-compose-file-list { min-height: 0; }
 .ml-compose-file-list .ml-note { padding-block: 0.25rem; }
 
@@ -3633,16 +3646,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-compose-heading { display: none; }
   .ml-compose-form .ml-input { font-size: var(--t-base); }
   .ml-compose-body { min-height: 16rem; resize: none; }
-  .ml-compose-files::file-selector-button {
-    min-height: 2.75rem;
-    margin-right: 0.6rem;
-    padding: 0.5rem 0.7rem;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: var(--r-sm);
-    color: var(--ink);
-    font-size: var(--t-xs);
-  }
   .ml-compose-schedule { flex-wrap: wrap; }
   .ml-compose-schedule-toggle { min-height: 2.75rem; }
   .ml-compose-schedule-toggle input { width: 1.1rem; height: 1.1rem; }

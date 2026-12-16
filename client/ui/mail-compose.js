@@ -36,7 +36,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   const toInput = document.createElement("input");
   toInput.type = "text";
   toInput.className = "ml-input";
-  toInput.placeholder = "To (comma-separated)";
+  toInput.placeholder = "name@example.com";
   toInput.name = "to";
   toInput.inputMode = "email";
   toInput.autocomplete = "off";
@@ -46,14 +46,12 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   const ccInput = document.createElement("input");
   ccInput.type = "text";
   ccInput.className = "ml-input";
-  ccInput.placeholder = "Cc (optional)";
   ccInput.name = "cc";
   ccInput.inputMode = "email";
 
   const subjectInput = document.createElement("input");
   subjectInput.type = "text";
   subjectInput.className = "ml-input";
-  subjectInput.placeholder = "Subject";
   subjectInput.name = "subject";
   subjectInput.value = prefill.subject ? `Re: ${prefill.subject.replace(/^Re:\s*/i, "")}` : "";
 
@@ -102,6 +100,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   scheduleToggle.className = "ml-compose-schedule-toggle";
   const scheduleCheck = document.createElement("input");
   scheduleCheck.type = "checkbox";
+  scheduleCheck.className = "check";
   const scheduleLabel = document.createElement("span");
   scheduleLabel.textContent = "Send later";
   scheduleToggle.append(scheduleCheck, scheduleLabel);
