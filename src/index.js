@@ -15,6 +15,7 @@ import { handleDebriefSettingsGet, handleDebriefSettingsPost } from "./api/setti
 import { handlePushSubscribe, handleVapidPublicKey } from "./api/push.js";
 import { handleTick } from "./api/tick.js";
 import { handleHealth } from "./api/health.js";
+import { handleWallet, handleWalletStatus, handleWalletConnect, handleWalletDisconnect } from "./api/wallet.js";
 import { handlePrices, handleCoins } from "./api/prices.js";
 import { handleIngest } from "./tempmail/ingest.js";
 import { handleMailIngest } from "./mail/ingest.js";
@@ -131,6 +132,13 @@ async function route(request, env, ctx) {
     return handleResendWebhook(request, env);
   }
 
+  // Machine endpoint: own auth (a key in the body, src/api/wallet.js), no
+  // origin check, no session -- an iPhone Shortcut sends neither. Matched
+  // EXACTLY: /api/wallet/key below stays behind both gates.
+  if (path === "/api/wallet") {
+    return handleWallet(request, env);
+  }
+
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
     throw new HttpError(403, "origin check failed");
   }
@@ -169,6 +177,9 @@ async function route(request, env, ctx) {
   if (path === "/api/debrief-settings" && method === "POST") return handleDebriefSettingsPost(request, env);
   if (path === "/api/push/subscribe" && method === "POST") return handlePushSubscribe(request, env);
   if (path === "/api/push/vapid-key" && method === "GET") return handleVapidPublicKey(request, env);
+  if (path === "/api/wallet/key" && method === "GET") return handleWalletStatus(request, env);
+  if (path === "/api/wallet/key" && method === "POST") return handleWalletConnect(request, env);
+  if (path === "/api/wallet/key" && method === "DELETE") return handleWalletDisconnect(request, env);
   if (path === "/api/prices" && method === "GET") return handlePrices(request, env, url);
   if (path === "/api/coins" && method === "GET") return handleCoins(request, env, url);
   // Phase 5a. All ten session-gated by the block above -- deliberately

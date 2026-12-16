@@ -316,3 +316,21 @@ CREATE TABLE login_failures (
   count INTEGER NOT NULL,
   window_start INTEGER NOT NULL
 );
+
+-- Apple Pay purchases from an iPhone automation (src/api/wallet.js). The one
+-- key is kept as its SHA-256; window_start and count cap its use per hour.
+CREATE TABLE wallet_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  token_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  window_start INTEGER NOT NULL DEFAULT 0,
+  count INTEGER NOT NULL DEFAULT 0
+);
+
+-- Purchases reported in the last minute, so one reported twice is kept once.
+CREATE TABLE wallet_seen (
+  key TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  claim TEXT NOT NULL
+);

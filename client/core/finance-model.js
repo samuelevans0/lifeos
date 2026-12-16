@@ -426,10 +426,14 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
       .sort((a, b) => a.next.localeCompare(b.next) || a.name.localeCompare(b.name));
   }
 
-  // Refuses a change that would leave a touched holding below zero.
-  function assertNotNegative(raw, txns, touched) {
-    for (const holding of applyTransactions(raw, txns)) {
-      if (touched.has(holding.id) && holding[amountField(holding)] < -1e-9) {
+  // Refuses a change that would take a touched holding below zero, or further
+  // below it. Apple Pay purchases can leave an account there on their own, and
+  // the deposit or removal that brings it back up must still go through.
+  function assertNotNegative(raw, before, after, touched) {
+    const was = new Map(applyTransactions(raw, before).map((h) => [h.id, h[amountField(h)]]));
+    for (const holding of applyTransactions(raw, after)) {
+      const value = holding[amountField(holding)];
+      if (touched.has(holding.id) && value < -1e-9 && value < was.get(holding.id) - 1e-9) {
         throw new FinanceValidationError(`That would take ${displayName(holding)} below zero.`);
       }
     }
@@ -441,7 +445,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
     if (id && !existing) return undefined;
     const body = normaliseTransaction(fields, new Map(raw.map((h) => [h.id, h])), existing ?? {});
     const touched = new Set([body.holding, body.to, existing?.holding, existing?.to].filter(Boolean));
-    assertNotNegative(raw, [...txns.filter((t) => t.id !== id), body], touched);
+    assertNotNegative(raw, txns, [...txns.filter((t) => t.id !== id), body], touched);
     const txnId = id ?? crypto.randomUUID();
     await store.put(TXN_TYPE, txnId, body);
     return txnId;
@@ -625,6 +629,15 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
       await store.remove(id);
     },
 
+    // A purchase that already happened, so it is kept even when it takes the
+    // account below zero. The caller's id makes a second save the same row.
+    async recordPurchase(id, { holding, amount, date, note, addedAt }) {
+      const byId = new Map((await rawHoldings()).map((h) => [h.id, h]));
+      const body = normaliseTransaction({ kind: "withdraw", holding, amount, date, note }, byId, { addedAt });
+      await store.put(TXN_TYPE, id, body);
+      return id;
+    },
+
     addTransaction: (fields) => saveTransaction(null, fields),
     updateTransaction: (id, fields) => saveTransaction(id, fields),
 
@@ -632,7 +645,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
       const [raw, txns] = await Promise.all([rawHoldings(), transactions()]);
       const txn = txns.find((t) => t.id === id);
       if (!txn) return;
-      assertNotNegative(raw, txns.filter((t) => t.id !== id), new Set([txn.holding, txn.to].filter(Boolean)));
+      assertNotNegative(raw, txns, txns.filter((t) => t.id !== id), new Set([txn.holding, txn.to].filter(Boolean)));
       await store.remove(id);
     },
 

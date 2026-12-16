@@ -48,6 +48,7 @@ import { createHabitsModel, HabitValidationError } from "../core/habits-model.js
 import { createBodyweightModel, createGymModel, GymValidationError } from "../core/gym-model.js";
 import { buildBackupSection } from "./backup.js";
 import { section } from "./settings-section.js";
+import { buildWalletSection } from "./wallet-settings.js";
 import { clearCachedInboxes } from "./mail-cache.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
@@ -1411,6 +1412,7 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
     buildBodyweightExercisesSection(store),
     debriefSlot,
     buildNotificationsSection(fetchImpl),
+    buildWalletSection(fetchImpl, store),
     buildMailSection(fetchImpl),
     buildTempmailSection(fetchImpl),
     buildBackupSection(store),

@@ -8,6 +8,7 @@ import {
   createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
   priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, isPriced, gainOf, CURRENCIES, currencyOf,
 } from "../core/finance-model.js";
+import { createWalletModel } from "../core/wallet-model.js";
 import { makeSortable } from "./dnd.js";
 
 const PRICES_KEY = "finance-prices";
@@ -140,6 +141,7 @@ function holdingDetail(holding, valuation, hidden) {
 
 export function mountFinances(root, { store, fetchImpl = fetch }) {
   const model = createFinanceModel(store);
+  const wallet = createWalletModel(store, model);
   let hidden = false;
   let prices = {};
   let lastFetched = null;
@@ -151,6 +153,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   let snapshots = [];
   let txns = [];
   let bills = [];
+  let purchases = { unlinked: [], unfinished: [] };
   let showAllTxns = false;
   let kindOrder = Object.keys(KINDS);
   const openWallets = new Set();
@@ -232,6 +235,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const dueSection = el("section", "finance-due");
   dueSection.setAttribute("aria-label", "Bills due");
 
+  // Apple Pay purchases that need an account or an amount.
+  const walletSection = el("section", "finance-due finance-wallet-taps");
+  walletSection.setAttribute("aria-label", "Apple Pay purchases");
+
   // History
   const history = el("section", "finance-history");
   const historyHead = el("div", "finance-history-head");
@@ -288,7 +295,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   activity.append(historyTitle, history, txnList);
   columns.append(balances, activity);
 
-  body.append(summary, dueSection, billsToggle, billList, form.node, txnForm.node, billForm.node,
+  body.append(summary, walletSection, dueSection, billsToggle, billList, form.node, txnForm.node, billForm.node,
     columns);
   panel.append(head, addMenu, body);
   panel.addEventListener("pointerdown", (e) => {
@@ -1072,6 +1079,82 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     }
   }
 
+  // Runs one action on a purchase row, then redraws from what was saved.
+  function purchaseAction(controls, error, run) {
+    return async () => {
+      controls.forEach((c) => { c.disabled = true; });
+      error.textContent = "";
+      try {
+        await run();
+        await reload();
+        await recordSnapshot();
+      } catch (err) {
+        error.textContent = err instanceof FinanceValidationError ? err.message : "Couldn't save that. Try again.";
+        controls.forEach((c) => { c.disabled = false; });
+      }
+    };
+  }
+
+  function purchaseError() {
+    const error = el("p", "finance-form-error");
+    error.setAttribute("role", "alert");
+    return error;
+  }
+
+  function renderPurchases() {
+    // A sync landing mid-entry must not wipe what is being typed.
+    if (walletSection.contains(document.activeElement) && document.activeElement.value) return;
+    walletSection.textContent = "";
+    const { unlinked, unfinished } = purchases;
+    walletSection.hidden = !unlinked.length && !unfinished.length;
+    if (walletSection.hidden) return;
+    walletSection.append(el("h2", "finance-group-title", "Apple Pay"));
+    const accounts = holdings.filter(isLiquid).map((h) => [h.id, label(h)]);
+
+    for (const { name, taps } of unlinked) {
+      const row = el("div", "finance-due-row");
+      const info = el("span", "finance-row-info");
+      const last = taps[taps.length - 1];
+      info.append(el("span", "finance-row-name", name), el("span", "finance-row-detail", taps.length === 1
+        ? `${last.merchant} · ${dayLabel(last.date)}`
+        : `${taps.length} purchases · last ${last.merchant}`));
+      const known = taps.every((t) => t.amount > 0 && t.currency === "USD");
+      const value = el("span", "finance-row-value", known ? money(taps.reduce((sum, t) => sum + t.amount, 0)) : "");
+      const pick = select("finance-input", `Account for ${name}`);
+      fillSelect(pick, [["", accounts.length ? "Pick its account" : "Add an account first"], ...accounts, ["off", "Don't log this card"]], "");
+      const error = purchaseError();
+      pick.addEventListener("change", () => {
+        if (pick.value) purchaseAction([pick], error, () => wallet.link(name, pick.value === "off" ? null : pick.value))();
+      });
+      row.append(info, value, pick, error);
+      walletSection.append(row);
+    }
+
+    for (const tap of unfinished) {
+      const row = el("form", "finance-due-row");
+      row.noValidate = true;
+      const info = el("span", "finance-row-info");
+      info.append(el("span", "finance-row-name", tap.merchant),
+        el("span", "finance-row-detail", `${dayLabel(tap.date)} · ${label(tap.account)}`));
+      const amount = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal", placeholder: `Amount in ${currencyOf(tap.account)}` });
+      amount.setAttribute("aria-label", `Amount in ${currencyOf(tap.account)} at ${tap.merchant}`);
+      const add = button("finance-primary", "Add", "submit");
+      const drop = button("finance-button", "Dismiss");
+      const error = purchaseError();
+      const controls = [amount, add, drop];
+      row.addEventListener("submit", (event) => {
+        event.preventDefault();
+        add.focus();
+        purchaseAction(controls, error, () => wallet.finish(tap, amount.value))();
+      });
+      drop.addEventListener("click", purchaseAction(controls, error, () => wallet.dismiss(tap)));
+      const entry = el("span", "finance-tap-entry");
+      entry.append(amount, add, drop);
+      row.append(info, el("span", "finance-row-value", tap.amountText || ""), entry, error);
+      walletSection.append(row);
+    }
+  }
+
   function renderTxns() {
     txnList.textContent = "";
     billsToggle.hidden = !bills.length;
@@ -1105,6 +1188,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
 
   function renderAll() {
     renderSummary();
+    renderPurchases();
     renderDue();
     renderHoldings();
     renderChart();
@@ -1119,8 +1203,9 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   }
 
   async function reload() {
-    [holdings, snapshots, txns, bills, kindOrder] = await Promise.all([
-      model.holdings(), model.snapshots(), model.transactions(), model.recurring(), model.kindOrder(),
+    await wallet.settle();
+    [holdings, snapshots, txns, bills, kindOrder, purchases] = await Promise.all([
+      model.holdings(), model.snapshots(), model.transactions(), model.recurring(), model.kindOrder(), wallet.waiting(),
     ]);
     if (alive) renderAll();
   }

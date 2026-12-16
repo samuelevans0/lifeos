@@ -1694,6 +1694,11 @@ body.dnd-active {
 .finance-due-row + .finance-due-row { border-top: 1px solid var(--line); }
 .finance-due-row .finance-form-error { grid-column: 1 / -1; }
 .finance-due-actions { display: flex; gap: 0.35rem; }
+.finance-wallet-taps { border-color: var(--accent); }
+.finance-wallet-taps .finance-group-title { color: var(--accent); }
+.finance-wallet-taps .finance-due-row { grid-template-columns: minmax(0, 1fr) auto; }
+.finance-wallet-taps .finance-due-row > select, .finance-tap-entry { grid-column: 1 / -1; }
+.finance-tap-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.4rem; }
 .finance-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--line); }
 .finance-group-title { color: var(--dim); font-size: var(--t-xs); font-weight: 400; }
 [data-dnd-group] > .finance-row, [data-dnd-group] > .finance-group > .finance-group-head, .finance-wallet { cursor: grab; }
