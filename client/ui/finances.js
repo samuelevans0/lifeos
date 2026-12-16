@@ -610,7 +610,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       editing = txn?.id ?? null;
       shell.reset(!!txn, txn ? "Save" : "Add");
       const start = holdings.find((h) => h.id === (txn?.holding ?? holdingId));
-      kindInputs[txn?.kind ?? (start && !isLiquid(start) ? "buy" : "deposit")].checked = true;
+      kindInputs[txn?.kind ?? (start && !isLiquid(start) ? "buy" : "withdraw")].checked = true;
       layout();
       // A refill keeps a value only if it is still offered, so the starting
       // holding is applied once the type's choices are in.
