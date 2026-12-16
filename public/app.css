@@ -1979,6 +1979,7 @@ body.dnd-active {
 
 /* --- Phase 3: the subscribed-calendar settings section ----------------- */
 .settings-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+.settings-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem; }
 .settings-action[hidden] { display: none; }
 .settings-action-armed { color: var(--bad); border-color: var(--bad); }
 .settings-problems { list-style: none; padding: 0; margin: 0.5rem 0 0; }

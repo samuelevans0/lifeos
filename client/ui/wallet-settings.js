@@ -50,7 +50,7 @@ export function buildWalletSection(fetchImpl, store) {
 
   const state = el("p", "settings-row-meta");
   const keyBox = el("div", "settings-form");
-  const actions = el("div", "settings-wallet-actions");
+  const actions = el("div", "settings-actions");
   const connect = button("settings-submit", "Connect");
   const disconnect = button("settings-action", "Disconnect");
   const cardList = el("div", "settings-list");
