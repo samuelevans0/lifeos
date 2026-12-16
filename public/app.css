@@ -90,6 +90,7 @@ body.app-open .grid { overflow: hidden; }
 
 /* min-height stays auto here: with 0, grid rows shrank below their content
    and the cards painted over each other. */
+[hidden] { display: none !important; }
 .card {
   position: relative;
   background: var(--glass);
@@ -1085,18 +1086,29 @@ body.dnd-active {
   -webkit-overflow-scrolling: touch;
   padding: 1.1rem 1.25rem 1.5rem;
   display: grid;
-  gap: 1.4rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.625rem;
   min-height: 0;
 }
 
-.settings-section { display: grid; gap: 0.6rem; }
-
-.settings-section-heading {
-  font-size: var(--t-xs);
-  color: var(--dim);
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.35rem;
+.settings-section { background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-md); }
+.settings-section > summary {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 3.5rem; padding: 0 1.125rem;
+  border-radius: var(--r-md);
+  cursor: pointer; list-style: none;
 }
+.settings-section > summary::-webkit-details-marker { display: none; }
+.settings-section > summary::after {
+  content: ""; width: 0.5rem; height: 0.5rem; margin-right: 0.2rem;
+  border-right: 1.5px solid var(--dim); border-bottom: 1.5px solid var(--dim);
+  transform: rotate(-45deg); transition: transform 160ms ease;
+}
+.settings-section[open] > summary::after { transform: rotate(45deg); }
+.settings-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings-section > :not(summary) { margin: 0 1.125rem 0.9rem; max-width: 36rem; }
+.settings-section-heading { font-size: var(--t-base); font-weight: 500; }
 
 .settings-hint {
   font-size: var(--t-sm);
@@ -1106,7 +1118,7 @@ body.dnd-active {
 
 .settings-form { display: grid; gap: 0.55rem; }
 .settings-form, .settings-field, .settings-row, .settings-row-info { min-width: 0; max-width: 100%; }
-.settings-input, .settings-select { box-sizing: border-box; max-width: 100%; }
+.settings-input, .settings-select { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 2.75rem; }
 
 .settings-field { display: grid; gap: 0.25rem; }
 
@@ -1297,8 +1309,8 @@ body.dnd-active {
   border-radius: var(--r-sm);
 }
 .gym-switch-option {
-  min-height: 2.1rem;
-  padding: 0.35rem 0.7rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 1.1rem;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
@@ -1308,16 +1320,16 @@ body.dnd-active {
 }
 .gym-switch-option:hover { color: var(--ink); }
 .gym-switch-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.gym-switch-option-active { background: var(--panel); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
+.gym-switch-option-active { background: rgba(255, 255, 255, 0.12); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
 .gym-date { font-size: var(--t-xs); margin-bottom: 0.85rem; }
 .gym-list { display: grid; gap: 0.8rem; }
 .gym-exercise {
   display: grid;
   gap: 0.85rem;
-  padding: 1rem;
-  background: var(--field);
+  padding: 1.125rem;
+  background: var(--glass);
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-lg);
 }
 .gym-exercise-head { display: flex; align-items: center; gap: 0.45rem; min-height: 1.65rem; }
 .gym-exercise-name { font-size: var(--t-base); letter-spacing: -0.015em; }
@@ -1329,17 +1341,19 @@ body.dnd-active {
 .gym-set:first-child { padding-left: 0; }
 .gym-set:last-child { padding-right: 0; }
 .gym-set-title { font-size: var(--t-xs); }
-.gym-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.35rem; }
+.gym-field { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; gap: 0.35rem; }
 .gym-field-label { font-size: var(--t-xs); }
 .gym-input {
   min-width: 0;
   width: 100%;
-  background: transparent;
+  min-height: 2.75rem;
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--ink);
-  font-size: var(--t-sm);
+  font-size: var(--t-base);
   font-variant-numeric: tabular-nums;
+  text-align: center;
   padding: 0.48rem 0.45rem;
 }
 .gym-input::placeholder { color: var(--dim); opacity: 0.62; }
@@ -1395,10 +1409,8 @@ body.dnd-active {
   padding: 1rem 1.25rem 0.8rem;
   border-bottom: 1px solid var(--line);
 }
-.wishlist-bought-heading, .wishlist-price, .wishlist-link {
-}
 .wishlist-title { font-size: var(--t-lg); line-height: 1.1; letter-spacing: -0.02em; }
-.wishlist-submit, .wishlist-cancel, .wishlist-row-action {
+.wishlist-submit, .wishlist-cancel, .wishlist-filter {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   cursor: pointer;
@@ -1411,12 +1423,9 @@ body.dnd-active {
   -webkit-overflow-scrolling: touch;
   padding: 1rem 1.25rem 1.5rem;
 }
-.wishlist-composer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 7rem minmax(10rem, 1.25fr) auto auto;
-  gap: 0.5rem;
-  align-items: center;
-}
+.wishlist-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
+.wishlist-composer-more { grid-column: 1 / -1; display: grid; grid-template-columns: 8rem minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
+.wishlist-composer-edit { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 0.5rem; }
 .wishlist-input {
   min-width: 0;
   min-height: 2.35rem;
@@ -1429,23 +1438,26 @@ body.dnd-active {
 }
 .wishlist-input::placeholder { color: var(--dim); opacity: 1; }
 .wishlist-input:focus { border-color: var(--accent); outline: none; }
-.wishlist-tags-input { grid-column: 1 / 4; }
-.wishlist-submit, .wishlist-cancel { min-height: 2.35rem; padding: 0.45rem 0.7rem; }
+.wishlist-submit, .wishlist-cancel, .wishlist-filter { min-height: 2.75rem; padding: 0.45rem 1.1rem; font-size: var(--t-md); }
 .wishlist-submit { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
 .wishlist-submit:hover, .wishlist-submit:focus-visible { background: var(--ink); border-color: var(--ink); }
-.wishlist-cancel, .wishlist-row-action { background: transparent; color: var(--dim); }
-.wishlist-cancel:hover, .wishlist-cancel:focus-visible, .wishlist-row-action:hover, .wishlist-row-action:focus-visible { color: var(--ink); border-color: var(--accent); }
+.wishlist-cancel, .wishlist-filter { background: transparent; color: var(--dim); }
+.wishlist-cancel:hover, .wishlist-cancel:focus-visible, .wishlist-filter:hover, .wishlist-filter:focus-visible, .wishlist-filter[aria-expanded="true"] { color: var(--ink); border-color: var(--accent); }
+.wishlist-remove { color: var(--bad); }
 .wishlist-status { min-height: 1.25rem; margin: 0.55rem 0 0.65rem; color: var(--dim); font-size: var(--t-sm); }
 .wishlist-status-error { color: var(--bad); }
-.wishlist-list { display: grid; gap: 0.45rem; }
+.wishlist-list { display: grid; padding: 0.25rem 1.125rem; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .wishlist-item {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 0.75rem;
   align-items: center;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--line);
+  min-height: 3.75rem;
+  padding: 0.6rem 0;
 }
+.wishlist-item + .wishlist-item { border-top: 1px solid var(--line); }
+.wishlist-item-edit { padding: 0.35rem 0; background: none; border: 0; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.wishlist-item-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 .wishlist-drag-handle {
   display: grid;
   place-items: center;
@@ -1461,11 +1473,12 @@ body.dnd-active {
 .wishlist-drag-handle:hover, .wishlist-drag-handle:focus-visible { color: var(--accent); outline: none; }
 .wishlist-item-dragging { opacity: 0.35; }
 .wishlist-item-drop-target { border-color: var(--accent); }
-.wishlist-check { width: 1.15rem; height: 1.15rem; }
+.wishlist-check { width: 1.5rem; height: 1.5rem; }
 .wishlist-item-info { min-width: 0; }
-.wishlist-item-name { overflow-wrap: anywhere; font-size: var(--t-base); line-height: 1.25; letter-spacing: -0.012em; }
-.wishlist-item-details { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.25rem; }
-.wishlist-price, .wishlist-link { font-size: var(--t-xs); color: var(--dim); }
+.wishlist-item-name { font-weight: 400; overflow-wrap: anywhere; font-size: var(--t-base); line-height: 1.25; letter-spacing: -0.012em; }
+.wishlist-item-details { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0 0 0.35rem; }
+.wishlist-price { font-size: var(--t-base); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wishlist-link { font-size: var(--t-sm); padding: 0.2rem 0; }
 .wishlist-link { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
 .wishlist-link:hover, .wishlist-link:focus-visible { color: var(--ink); text-decoration: underline; }
 .wishlist-tag {
@@ -1475,9 +1488,6 @@ body.dnd-active {
   color: var(--dim);
   font-size: var(--t-xs);
 }
-.wishlist-item-actions { display: flex; gap: 0.35rem; align-items: center; }
-.wishlist-row-action { min-height: 2rem; padding: 0.3rem 0.45rem; }
-.wishlist-row-action-armed { border-color: var(--bad); color: var(--bad); }
 .wishlist-item-bought { opacity: 0.58; }
 .wishlist-item-bought .wishlist-item-name { text-decoration: line-through; }
 .wishlist-bought { margin-top: 1.35rem; }
@@ -1485,19 +1495,15 @@ body.dnd-active {
 .wishlist-empty { padding: 1rem 0; color: var(--dim); font-size: var(--t-md); }
 .wishlist-calculator {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 0.7rem;
   align-items: baseline;
-  margin: 0 0 0.9rem;
-  padding: 0.8rem 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  margin: 0.25rem 0 1rem;
 }
 .wishlist-calculator-kicker { grid-column: 1 / -1; color: var(--dim); font-size: var(--t-xs); }
-.wishlist-calculator-total { font-size: var(--t-lg); font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -0.025em; }
+.wishlist-calculator-total { font-size: var(--t-xl); font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -0.025em; }
 .wishlist-calculator-detail { min-width: 0; color: var(--dim); font-size: var(--t-sm); }
 .wishlist-calculator-inputs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 8rem; gap: 0.45rem; margin-top: 0.65rem; }
-.wishlist-calculator-inputs .wishlist-input { min-height: 2.1rem; font-size: var(--t-xs); }
 .wishlist-calculator-error .wishlist-calculator-detail { color: var(--bad); }
 
 @media (max-width: 640px) {
@@ -1505,15 +1511,11 @@ body.dnd-active {
   .wishlist-panel { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .wishlist-head { padding-top: max(0.75rem, env(safe-area-inset-top)); }
   .wishlist-body { padding: 0.85rem 0.8rem max(1rem, env(safe-area-inset-bottom)); }
-  .wishlist-composer { grid-template-columns: minmax(0, 1fr) 6rem auto; }
-  .wishlist-link-input { grid-column: 1 / -1; }
+  .wishlist-composer-more { grid-template-columns: 6.5rem minmax(0, 1fr); }
   .wishlist-tags-input { grid-column: 1 / -1; }
-  .wishlist-cancel { grid-column: 3; }
   .wishlist-calculator-inputs { grid-template-columns: 1fr 1fr; }
   .wishlist-adjustment-input { grid-column: 1 / -1; }
   .wishlist-item { gap: 0.55rem; }
-  .wishlist-item-actions { gap: 0.25rem; }
-  .wishlist-row-action { padding-inline: 0.35rem; }
 }
 
 /* --- Finances (2026-11-17): the Wishlist panel's shell and controls ------ */
@@ -1545,7 +1547,8 @@ body.dnd-active {
   border-bottom: 1px solid var(--line);
 }
 .finance-head-actions { display: flex; gap: 0.4rem; }
-.finance-plus { min-width: 2.35rem; font-size: var(--t-base); line-height: 1; }
+.finance-head .finance-button, .finance-plus { min-width: 2.75rem; min-height: 2.75rem; font-size: var(--t-md); }
+.finance-head .finance-plus { font-size: var(--t-lg); line-height: 1; }
 .finance-add-menu { display: grid; gap: 0.35rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--field); }
 .finance-add-menu[hidden] { display: none; }
 .finance-add-choice {
@@ -1612,10 +1615,12 @@ body.dnd-active {
 .finance-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.35rem 1rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--line);
+  gap: 0.75rem 1rem;
+  padding: 1.25rem;
+  background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-lg);
 }
+/* Net worth is the headline; the other two explain it. */
+.finance-figure:not(:first-child) .finance-figure-value { font-size: var(--t-lg); }
 .finance-figure-value {
   display: block;
   margin-top: 0.2rem;
@@ -1641,8 +1646,6 @@ body.dnd-active {
 .finance-text-button:hover, .finance-text-button:focus-visible { color: var(--ink); text-decoration: underline; }
 .finance-text-button:disabled { color: var(--dim); cursor: progress; text-decoration: none; }
 
-.finance-history { padding: 1rem 0; border-bottom: 1px solid var(--line); }
-.finance-holdings-head + .finance-history { padding-top: 0; }
 .finance-history-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .finance-legend { display: flex; gap: 0.9rem; color: var(--dim); font-size: var(--t-xs); }
 .finance-key { display: inline-flex; align-items: center; gap: 0.35rem; }
@@ -1672,7 +1675,14 @@ body.dnd-active {
 
 .finance-holdings-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1.1rem 0 0.6rem; }
 .finance-section-title { font-size: var(--t-base); letter-spacing: -0.015em; }
-.finance-groups { display: grid; gap: 1.1rem; }
+.finance-groups { display: grid; gap: 0.75rem; }
+.finance-balances, .finance-activity { min-width: 0; }
+.finance-group, .finance-history, .finance-txns:not(:empty) {
+  padding: 0.875rem 1.125rem;
+  background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-lg);
+}
+.finance-history { margin-bottom: 0.75rem; }
+.finance-group .finance-row:last-child, .finance-txns .finance-row:last-child { border-bottom: 0; }
 .finance-list { display: grid; }
 .finance-list .finance-text-button { justify-self: start; margin-top: 0.5rem; }
 .finance-own { margin-top: 0.4rem; }
@@ -1686,8 +1696,6 @@ body.dnd-active {
 .finance-due-actions { display: flex; gap: 0.35rem; }
 .finance-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--line); }
 .finance-group-title { color: var(--dim); font-size: var(--t-xs); font-weight: 400; }
-.finance-hint { color: var(--dim); font-size: var(--t-xs); }
-.finance-hint[hidden] { display: none; }
 [data-dnd-group] > .finance-row, [data-dnd-group] > .finance-group > .finance-group-head, .finance-wallet { cursor: grab; }
 .finance-row, .finance-group-head { -webkit-touch-callout: none; }
 @media (hover: none) { .finance-row, .finance-group-head { -webkit-user-select: none; user-select: none; } }
@@ -2227,8 +2235,9 @@ body.dnd-active {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--dim);
-  font-size: var(--t-xs);
-  padding: 0.5rem 0.75rem;
+  font-size: var(--t-md);
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
   cursor: pointer;
 }
 .tm-btn:hover { border-color: var(--accent); color: var(--ink); }
@@ -2278,7 +2287,7 @@ body.dnd-active {
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: clamp(1rem, 2vw, 1.75rem);
+  padding: 0 0 1rem;
 }
 
 .tm-landing-head {
@@ -2703,7 +2712,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   }
   .tm-head { padding: 0.9rem 1rem; }
   .tm-title { font-size: var(--t-lg); }
-  .tm-landing { padding: 1rem 0.85rem; }
   .tm-landing-head { flex-direction: column; align-items: stretch; }
   .tm-landing-head .tm-btn { justify-content: center; }
   .tm-inbox-head {
@@ -3720,8 +3728,18 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
      the tab bar instead of running under it. */
   .tm-panel, .ml-panel { height: calc(100dvh - var(--bar)); max-height: none; }
 }
+@media (max-width: 860px) {
+  .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head { padding-inline: 1.25rem; min-height: 4.25rem; border-bottom: 0; }
+  .settings-body, .gym-body, .wishlist-body, .finance-body, .tm-body { padding-inline: 1rem; padding-top: 0.25rem; }
+}
 @media (min-width: 861px) {
-  .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head, .ml-head { padding: 1.5rem 2.5rem 1.125rem; }
+  .ml-head { padding: 1.5rem 2.5rem 1.125rem; }
+  /* One centred column per app, its heading on the same edge as its content. */
+  .settings-panel, .wishlist-panel, .tm-panel { --column: 46rem; }
+  .gym-panel, .finance-panel { --column: 76rem; }
+  .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head { padding: 2rem max(2.5rem, (100% - var(--column)) / 2) 1rem; border-bottom: 0; }
+  .settings-body, .gym-body, .wishlist-body, .finance-body, .tm-body, .finance-add-menu { padding-inline: max(2.5rem, (100% - var(--column)) / 2); }
+  .finance-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
   .settings-title, .gym-title, .wishlist-title, .finance-title, .tm-title, .ml-title { font-size: 1.75rem; }
 }
 

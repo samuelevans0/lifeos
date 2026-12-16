@@ -308,7 +308,6 @@ const findRow = async (sel, text) => {
   for (const n of await page.$$(sel)) if ((await n.evaluate((x) => x.textContent)).includes(text)) return n;
   return null;
 };
-check("reorder hint shown", await page.$eval(".finance-hint", (n) => !n.hidden));
 await drag(page, await findRow(".finance-wallet-coins .finance-row", "ETH"), await findRow(".finance-wallet-coins .finance-row", "BTC"), "above");
 check("coin moves inside its wallet and stays", (await coinOrder()).join() === "Ethereum,Bitcoin", (await coinOrder()).join());
 check("wallet stays open after the drop", (await walletState())?.expanded === "true");

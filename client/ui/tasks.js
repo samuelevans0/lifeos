@@ -1,6 +1,7 @@
 import { buildTaskForm, currentToday } from "./task-form.js";
 import { openTaskDetail } from "./task-detail.js";
 import { makeSortable } from "./dnd.js";
+import { lineIcon } from "./line-icon.js";
 
 // ---------------------------------------------------------------------------
 // View. No business logic: every decision here reads a field the model
@@ -212,7 +213,7 @@ function buildRow(task, ctx) {
     const menuButton = document.createElement("button");
     menuButton.type = "button";
     menuButton.className = "row-menu-button";
-    menuButton.textContent = "⋯"; // MIDLINE HORIZONTAL ELLIPSIS
+    menuButton.append(lineIcon("more", 20));
     menuButton.setAttribute("aria-label", `Actions for ${task.title}`);
     menuButton.setAttribute("aria-expanded", "false");
     menuButton.setAttribute("aria-haspopup", "true");

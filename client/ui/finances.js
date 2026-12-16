@@ -178,27 +178,29 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   addMenu.id = "finance-add-menu";
   addMenu.hidden = true;
   const choices = [
-    ["Transaction", "Deposit, withdrawal, transfer, buy or sell", () => txnForm.open(null)],
-    ["Account or holding", "Bank account, CD, cash, stock, coin or metal", () => { closeForms(); form.open(null); }],
-    ["Recurring bill", "Rent, subscriptions, anything regular", () => billForm.open(null)],
+    ["Transaction", () => txnForm.open(null)],
+    ["Account or holding", () => { closeForms(); form.open(null); }],
+    ["Recurring bill", () => billForm.open(null)],
   ];
   // Transactions and bills need an account to come from.
   const needsAccount = [];
-  for (const [title, hint, run] of choices) {
+  for (const [title, run] of choices) {
     const item = button("finance-add-choice");
-    const detail = el("span", "finance-row-detail", hint);
+    const detail = el("span", "finance-row-detail");
+    detail.hidden = true;
     item.append(el("span", "finance-row-name", title), detail);
     item.addEventListener("click", () => { setMenu(false); run(); });
-    if (title !== "Account or holding") needsAccount.push([item, detail, hint]);
+    if (title !== "Account or holding") needsAccount.push([item, detail]);
     addMenu.append(item);
   }
   function setMenu(open) {
     addMenu.hidden = !open;
     plus.setAttribute("aria-expanded", String(open));
     if (!open) return;
-    for (const [item, detail, hint] of needsAccount) {
+    for (const [item, detail] of needsAccount) {
       item.disabled = !holdings.length;
-      detail.textContent = holdings.length ? hint : "Add an account first";
+      detail.textContent = "Add an account first";
+      detail.hidden = holdings.length > 0;
     }
     addMenu.querySelector("button:not(:disabled)").focus();
   }
@@ -268,8 +270,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const billForm = buildBillForm();
 
   const balancesHead = el("div", "finance-holdings-head");
-  const reorderHint = el("span", "finance-hint", "Hold and drag to reorder");
-  balancesHead.append(el("h2", "finance-section-title", "Balances"), reorderHint);
+  balancesHead.append(el("h2", "finance-section-title", "Balances"));
   const list = el("div", "finance-groups");
 
   const historyTitle = el("div", "finance-holdings-head");
@@ -279,8 +280,16 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const forms = () => [form, txnForm, billForm];
   function closeForms() { forms().forEach((f) => f.close()); }
 
+  // Side by side on a computer, one after the other on a phone.
+  const columns = el("div", "finance-columns");
+  const balances = el("section", "finance-balances");
+  balances.append(balancesHead, list);
+  const activity = el("section", "finance-activity");
+  activity.append(historyTitle, history, txnList);
+  columns.append(balances, activity);
+
   body.append(summary, dueSection, billsToggle, billList, form.node, txnForm.node, billForm.node,
-    balancesHead, list, historyTitle, history, txnList);
+    columns);
   panel.append(head, addMenu, body);
   panel.addEventListener("pointerdown", (e) => {
     if (!addMenu.hidden && !addMenu.contains(e.target) && !plus.contains(e.target)) setMenu(false);
@@ -893,7 +902,6 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     // A price refresh landing mid-drag would rebuild the list out from under
     // the finger; the drop reloads it anyway.
     if (list.querySelector(".dragging")) return;
-    reorderHint.hidden = holdings.length < 2;
     list.textContent = "";
     if (!holdings.length) {
       list.append(el("p", "finance-empty", "Nothing here yet."));

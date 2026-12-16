@@ -47,6 +47,7 @@
 import { createHabitsModel, HabitValidationError } from "../core/habits-model.js";
 import { createBodyweightModel, createGymModel, GymValidationError } from "../core/gym-model.js";
 import { buildBackupSection } from "./backup.js";
+import { section } from "./settings-section.js";
 import { clearCachedInboxes } from "./mail-cache.js";
 import { changePassword } from "../core/auth.js";
 import { todayCivil } from "../core/civil.js";
@@ -115,16 +116,6 @@ async function revokeAllSessions(fetchImpl) {
 // Small DOM helpers shared by every section, matching tasks.js/habits.js's
 // own field-wrapper conventions.
 // ---------------------------------------------------------------------------
-
-function section(heading) {
-  const wrap = document.createElement("div");
-  wrap.className = "settings-section";
-  const h = document.createElement("h3");
-  h.className = "settings-section-heading";
-  h.textContent = heading;
-  wrap.append(h);
-  return wrap;
-}
 
 function field(labelText) {
   const wrap = document.createElement("div");
@@ -1415,20 +1406,22 @@ export function mountSettings(el, { store, fetchImpl = fetch }) {
   // its answer arrives.
   const debriefSlot = document.createElement("div");
   body.append(
-    buildPasswordSection(fetchImpl),
-    debriefSlot,
-    buildNotificationsSection(fetchImpl),
-    buildTempmailSection(fetchImpl),
-    buildMailSection(fetchImpl),
     buildHabitsSection(store),
     buildGymExercisesSection(store),
     buildBodyweightExercisesSection(store),
+    debriefSlot,
+    buildNotificationsSection(fetchImpl),
+    buildMailSection(fetchImpl),
+    buildTempmailSection(fetchImpl),
     buildBackupSection(store),
+    buildPasswordSection(fetchImpl),
     buildSessionsSection(fetchImpl),
   );
 
   function fillDebrief(initial) {
-    debriefSlot.replaceChildren(buildDebriefSection(fetchImpl, store, initial));
+    const next = buildDebriefSection(fetchImpl, store, initial);
+    next.open = Boolean(debriefSlot.querySelector("details")?.open);
+    debriefSlot.replaceChildren(next);
   }
 
   // Whatever the schedule was last time this page load, shown at once. It is

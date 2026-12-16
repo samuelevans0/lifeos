@@ -52,7 +52,7 @@ function linkLabel(link) {
 export function mountWishlist(root, { store }) {
   const model = createWishlistModel(store);
   let editingId = null;
-  let deleteArmedId = null;
+  let removeArmed = false;
 
   root.textContent = "";
   const overlay = el("div", "wishlist-overlay");
@@ -88,7 +88,7 @@ export function mountWishlist(root, { store }) {
   // the model deliberately turns that common phone-paste form into https.
   // Keep the mobile URL keyboard without delegating validation to the browser.
   link.type = "text";
-  link.placeholder = "Link (optional)";
+  link.placeholder = "Link";
   link.autocomplete = "url";
   link.inputMode = "url";
   link.setAttribute("aria-label", "Website link");
@@ -96,15 +96,26 @@ export function mountWishlist(root, { store }) {
   tags.className = "wishlist-input wishlist-tags-input";
   tags.name = "tags";
   tags.type = "text";
-  tags.placeholder = "Tags (comma-separated)";
+  tags.placeholder = "Tags, with commas";
   tags.autocomplete = "off";
   tags.setAttribute("aria-label", "Tags, separated by commas");
   const submit = el("button", "wishlist-submit", "Add");
   submit.type = "submit";
   const cancel = el("button", "wishlist-cancel", "Cancel");
   cancel.type = "button";
-  cancel.hidden = true;
-  composer.append(name, price, link, tags, submit, cancel);
+  const remove = el("button", "wishlist-cancel wishlist-remove", "Remove");
+  remove.type = "button";
+  // A name and Enter is enough to add something. The rest appears once there
+  // is a name to attach it to.
+  const more = el("div", "wishlist-composer-more");
+  more.append(price, link, tags);
+  const editActions = el("div", "wishlist-composer-edit");
+  editActions.append(cancel, remove);
+  const showMore = () => { more.hidden = !editingId && !name.value.trim(); };
+  editActions.hidden = true;
+  more.hidden = true;
+  name.addEventListener("input", showMore);
+  composer.append(name, submit, more, editActions);
 
   const status = el("p", "wishlist-status");
   status.setAttribute("role", "status");
@@ -116,11 +127,11 @@ export function mountWishlist(root, { store }) {
   const calculatorInputs = el("div", "wishlist-calculator-inputs");
   const includeTags = document.createElement("input");
   includeTags.className = "wishlist-input";
-  includeTags.placeholder = "Only tags (optional)";
+  includeTags.placeholder = "Only tags";
   includeTags.setAttribute("aria-label", "Only include items with these tags");
   const excludeTags = document.createElement("input");
   excludeTags.className = "wishlist-input";
-  excludeTags.placeholder = "Skip tags (optional)";
+  excludeTags.placeholder = "Skip tags";
   excludeTags.setAttribute("aria-label", "Exclude items with these tags");
   const adjustment = document.createElement("input");
   adjustment.className = "wishlist-input wishlist-adjustment-input";
@@ -129,7 +140,20 @@ export function mountWishlist(root, { store }) {
   adjustment.placeholder = "Add / subtract";
   adjustment.setAttribute("aria-label", "Amount to add or subtract from the total");
   calculatorInputs.append(includeTags, excludeTags, adjustment);
-  calculator.append(calculatorTotal, calculatorDetail, calculatorInputs);
+  calculatorInputs.hidden = true;
+  const filter = el("button", "wishlist-filter", "Filter");
+  filter.type = "button";
+  filter.setAttribute("aria-expanded", "false");
+  // Closing the filters clears them, so the total never hides a filter that
+  // is out of sight.
+  filter.addEventListener("click", () => {
+    calculatorInputs.hidden = !calculatorInputs.hidden;
+    filter.setAttribute("aria-expanded", String(!calculatorInputs.hidden));
+    if (!calculatorInputs.hidden) { includeTags.focus(); return; }
+    for (const input of [includeTags, excludeTags, adjustment]) input.value = "";
+    includeTags.dispatchEvent(new Event("input"));
+  });
+  calculator.append(calculatorTotal, calculatorDetail, filter, calculatorInputs);
   const active = el("div", "wishlist-list");
   const boughtSection = el("section", "wishlist-bought");
   const boughtHeading = el("h2", "wishlist-bought-heading", "Bought");
@@ -148,8 +172,11 @@ export function mountWishlist(root, { store }) {
   function resetComposer() {
     editingId = null;
     composer.reset();
+    removeArmed = false;
+    remove.textContent = "Remove";
     submit.textContent = "Add";
-    cancel.hidden = true;
+    editActions.hidden = true;
+    showMore();
   }
 
   function startEditing(item) {
@@ -159,7 +186,11 @@ export function mountWishlist(root, { store }) {
     link.value = item.link || "";
     tags.value = (item.tags || []).join(", ");
     submit.textContent = "Save";
-    cancel.hidden = false;
+    removeArmed = false;
+    remove.textContent = "Remove";
+    editActions.hidden = false;
+    showMore();
+    composer.scrollIntoView({ block: "nearest" });
     name.focus();
   }
 
@@ -181,9 +212,14 @@ export function mountWishlist(root, { store }) {
     });
 
     const info = el("div", "wishlist-item-info");
-    info.append(el("h2", "wishlist-item-name", item.name));
+    const title = el("h2", "wishlist-item-name");
+    const edit = el("button", "wishlist-item-edit", item.name);
+    edit.type = "button";
+    edit.setAttribute("aria-label", `Edit ${item.name}`);
+    edit.addEventListener("click", () => startEditing(item));
+    title.append(edit);
+    info.append(title);
     const details = el("div", "wishlist-item-details");
-    if (item.price !== null && item.price !== undefined) details.append(el("span", "wishlist-price", formatWishlistPrice(item.price)));
     if (item.link) {
       const anchor = document.createElement("a");
       anchor.className = "wishlist-link";
@@ -196,23 +232,9 @@ export function mountWishlist(root, { store }) {
     for (const tag of item.tags || []) details.append(el("span", "wishlist-tag", tag));
     if (details.childElementCount) info.append(details);
 
-    const actions = el("div", "wishlist-item-actions");
-    const edit = el("button", "wishlist-row-action", "Edit");
-    edit.type = "button";
-    edit.addEventListener("click", () => startEditing(item));
-    const remove = el("button", deleteArmedId === item.id ? "wishlist-row-action wishlist-row-action-armed" : "wishlist-row-action", deleteArmedId === item.id ? "Sure?" : "Remove");
-    remove.type = "button";
-    remove.addEventListener("click", async () => {
-      if (deleteArmedId !== item.id) { deleteArmedId = item.id; refresh(); return; }
-      try {
-        await model.remove(item.id);
-        deleteArmedId = null;
-        if (editingId === item.id) resetComposer();
-        await refresh();
-      } catch { setStatus("Couldn’t remove that item. Try again.", true); }
-    });
-    actions.append(edit, remove);
-    row.append(drag, check, info, actions);
+    row.append(check, info);
+    if (item.price !== null && item.price !== undefined) row.append(el("span", "wishlist-price", formatWishlistPrice(item.price)));
+    row.append(drag);
     return row;
   }
 
@@ -281,6 +303,14 @@ export function mountWishlist(root, { store }) {
     }
   });
   cancel.addEventListener("click", resetComposer);
+  remove.addEventListener("click", async () => {
+    if (!removeArmed) { removeArmed = true; remove.textContent = "Sure?"; return; }
+    try {
+      await model.remove(editingId);
+      resetComposer();
+      await refresh();
+    } catch { setStatus("Couldn’t remove that item. Try again.", true); }
+  });
   [includeTags, excludeTags, adjustment].forEach((input) => input.addEventListener("input", async () => {
     try { updateCalculator(await model.list()); }
     catch { setStatus("Couldn’t calculate Wishlist. Reload to try again.", true); }

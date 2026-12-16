@@ -1,5 +1,6 @@
 import { currentToday } from "../core/habits-model.js";
 import { makeSortable } from "./dnd.js";
+import { lineIcon } from "./line-icon.js";
 import { progressRing } from "./progress-ring.js";
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ function buildRow(habit, model, refresh) {
 
     const streak = document.createElement("span");
     streak.className = "habit-streak";
-    streak.textContent = habit.streak === 1 ? "1 day streak" : `${habit.streak} day streak`;
+    streak.textContent = streakText(habit.streak);
 
     info.append(nameRow, streak);
   }
@@ -258,7 +259,7 @@ function buildRow(habit, model, refresh) {
   const menuButton = document.createElement("button");
   menuButton.type = "button";
   menuButton.className = "row-menu-button";
-  menuButton.textContent = "⋯"; // MIDLINE HORIZONTAL ELLIPSIS
+  menuButton.append(lineIcon("more", 20));
   menuButton.setAttribute("aria-label", `Actions for ${habit.name}`);
   menuButton.setAttribute("aria-expanded", "false");
   menuButton.setAttribute("aria-haspopup", "true");
@@ -485,6 +486,11 @@ function freezeLabel(habit, today) {
 }
 
 // A frozen habit is not asked for today, so it only counts once it is done.
+// A streak that hasn't started says nothing: "0 day streak" only discourages.
+export function streakText(days) {
+  return days > 0 ? `${days} day streak` : "";
+}
+
 export function dayProgress(habits) {
   const asked = habits.filter((h) => h.done || !h.frozen);
   return { done: asked.filter((h) => h.done).length, total: asked.length };
@@ -521,7 +527,7 @@ export async function mountHabits(el, model) {
     head.hidden = day.total === 0;
     ring.set(day.done, day.total);
     left.textContent = day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
-    caption.textContent = `${state.overall} day streak`;
+    caption.textContent = streakText(state.overall);
     list.textContent = "";
     if (state.habits.length === 0) {
       list.append(empty);

@@ -17,6 +17,7 @@
 // conflict here, so a third copy of last-write-wins can never drift from
 // the other two.
 import { incomingWins } from "../../shared/merge.js";
+import { section } from "./settings-section.js";
 
 const FORMAT = "samuelos-backup";
 const VERSION = 1;
@@ -329,14 +330,8 @@ function summarize(counts, mode) {
 }
 
 export function buildBackupSection(store) {
-  const wrap = document.createElement("div");
-  wrap.className = "settings-section";
+  const wrap = section("Backup");
   wrap.dataset.section = "backup";
-
-  const heading = document.createElement("h3");
-  heading.className = "settings-section-heading";
-  heading.textContent = "Backup";
-  wrap.append(heading);
 
   const notice = document.createElement("p");
   notice.className = "settings-hint";
