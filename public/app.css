@@ -1276,6 +1276,7 @@ body.dnd-active {
   height: 88dvh;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -1364,7 +1365,7 @@ body.dnd-active {
 .gym-status-error { color: var(--bad); }
 
 @media (min-width: 800px) {
-  .gym-list { grid-template-columns: repeat(auto-fit, minmax(31rem, 1fr)); align-items: start; }
+  .gym-list { grid-template-columns: repeat(auto-fit, minmax(min(31rem, 100%), 1fr)); align-items: start; }
 }
 
 @media (max-width: 640px) {
