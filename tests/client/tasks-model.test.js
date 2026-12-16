@@ -406,16 +406,20 @@ describe("deleting a parent", () => {
 });
 
 describe("to-do flag", () => {
-  it("moves a task off the Tasks list and onto the To-do list, and back", async () => {
+  it("lists every open top-level task: flagged first, then the rest by project order", async () => {
     const { model } = await freshModel();
-    const id = await model.add({ title: "Renew passport" });
-    await model.setTodo(id, true);
-    expect((await model.sections(TODAY)).projects.map((t) => t.id)).not.toContain(id);
-    expect((await model.todos()).map((t) => t.id)).toEqual([id]);
-
-    await model.setTodo(id, false);
-    expect((await model.sections(TODAY)).projects.map((t) => t.id)).toContain(id);
-    expect(await model.todos()).toEqual([]);
+    const home = await model.addProject("Home");
+    const work = await model.addProject("Work");
+    const w = await model.add({ title: "Report", project: work });
+    const h = await model.add({ title: "Gutter", project: home });
+    const loose = await model.add({ title: "Passport" });
+    const flagged = await model.add({ title: "Call bank", todo: true });
+    const child = await model.add({ title: "Ladder", parentId: h });
+    const done = await model.add({ title: "Old" });
+    await model.complete(done, TODAY);
+    const ids = (await model.todos()).map((t) => t.id);
+    expect(ids).toEqual([flagged, loose, h, w]);
+    expect(ids).not.toContain(child);
   });
 
   it("keeps the project when sent back", async () => {
@@ -449,7 +453,7 @@ describe("to-do flag", () => {
     const id = await model.add({ title: "Book van", todo: true });
     await model.nestUnder(id, parent);
     expect((await model.load()).find((t) => t.id === id).todo).toBe(false);
-    expect(await model.todos()).toEqual([]);
+    expect((await model.todos()).map((t) => t.id)).toEqual([parent]);
   });
 
   it("never flags a subtask", async () => {

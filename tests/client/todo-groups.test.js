@@ -10,24 +10,24 @@ const t = (id, extra = {}) => ({ id, title: id, ...extra });
 const ids = (items) => items.map((x) => x.id);
 
 describe("todoList", () => {
-  it("puts to-dos first, then only due and overdue recurring tasks by date", () => {
+  it("puts due and overdue recurring tasks first by date, then to-dos", () => {
     const list = todoList([t("a"), t("b")], [
       r("later", "2026-12-03"),
       r("tomorrow", "2026-11-26"),
       r("today", TODAY),
       r("overdue", "2026-11-20"),
     ], TODAY);
-    expect(ids(list)).toEqual(["a", "b", "overdue", "today"]);
-    expect(list.map((x) => x.kind)).toEqual(["task", "task", "reminder", "reminder"]);
+    expect(ids(list)).toEqual(["overdue", "today", "a", "b"]);
+    expect(list.map((x) => x.kind)).toEqual(["reminder", "reminder", "task", "task"]);
   });
 
-  it("mixes to-dos and recurring tasks by todoOrder, unordered ones after", () => {
+  it("keeps recurring tasks on top, each part by todoOrder with unordered ones after", () => {
     const list = todoList(
       [t("a", { todoOrder: 2 }), t("b")],
       [r("rem", TODAY, { todoOrder: 1 }), r("rem2", TODAY), r("rem0", TODAY, { todoOrder: 0 })],
       TODAY,
     );
-    expect(ids(list)).toEqual(["rem0", "rem", "a", "b", "rem2"]);
+    expect(ids(list)).toEqual(["rem0", "rem", "rem2", "a", "b"]);
   });
 
   it("drops ticked and undated recurring tasks", () => {
