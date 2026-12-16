@@ -10,7 +10,8 @@
   "pages_project": "samuelos",
   "checks": "launch-checks.mjs",
   "auth_gated": [
-    "/api/sessions"
+    "/api/sessions",
+    "/api/wallet/key"
   ],
   "other_units": {
     "cron-pinger": "Minute tick Worker, unchanged since 2026-08-21; checked by the /api/health heartbeat (lastTickAt within 15 minutes, deliveredOk true)"

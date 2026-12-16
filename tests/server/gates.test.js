@@ -48,6 +48,7 @@ describe("origin gate", () => {
     ["/api/password", { currentAuthToken: TOKEN, newAuthToken: TOKEN }],
     ["/api/sessions/revoke-all", {}],
     ["/api/sync", { rows: [] }],
+    ["/api/wallet/key", {}],
   ];
 
   it.each(NON_GET_ROUTES)("403s a cross-origin POST to %s", async (path, body) => {

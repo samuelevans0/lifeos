@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { neighboursInList } from "../../client/ui/dnd.js";
+import { dropsBefore, neighboursInList } from "../../client/ui/dnd.js";
 
 // dnd.js reorders the DOM live during the gesture, so by the time a drop
 // commits the row is already in its final position. The only decision left
@@ -40,5 +40,21 @@ describe("neighboursInList", () => {
     // neighbour, it must produce a position the caller can still write.
     expect(neighboursInList(["a", "b"], "gone"))
       .toEqual({ beforeId: null, afterId: null });
+  });
+});
+
+describe("dropsBefore", () => {
+  const box = { left: 100, top: 100, width: 80, height: 40 };
+
+  it("uses the vertical midpoint in a one-column list", () => {
+    expect(dropsBefore(box, 500, 119, false)).toBe(true);
+    expect(dropsBefore(box, 0, 121, false)).toBe(false);
+  });
+
+  it("reads a grid across, then down", () => {
+    expect(dropsBefore(box, 110, 130, true)).toBe(true);
+    expect(dropsBefore(box, 170, 110, true)).toBe(false);
+    expect(dropsBefore(box, 170, 90, true)).toBe(true);
+    expect(dropsBefore(box, 110, 150, true)).toBe(false);
   });
 });
