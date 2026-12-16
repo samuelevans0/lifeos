@@ -212,12 +212,12 @@ const CARDS = [
 // not hidden behind Settings or folded into another app. Finances (2026-11-17)
 // follows the same reasoning.
 const DOCK = [
-  { id: "mail", label: "Mail", icon: "EM", enabled: true },
-  { id: "tempmail", label: "Temp Mail", icon: "TM", enabled: true },
-  { id: "gym", label: "Gym", icon: "GY", enabled: true },
-  { id: "wishlist", label: "Wishlist", icon: "WL", enabled: true },
-  { id: "finances", label: "Finances", icon: "FN", enabled: true },
-  { id: "settings", label: "Settings", icon: "ST", enabled: true },
+  { id: "mail", label: "Mail", enabled: true },
+  { id: "tempmail", label: "Temp Mail", enabled: true },
+  { id: "gym", label: "Gym", enabled: true },
+  { id: "wishlist", label: "Wishlist", enabled: true },
+  { id: "finances", label: "Finances", enabled: true },
+  { id: "settings", label: "Settings", enabled: true },
 ];
 
 // Settings is rendered as an overlay (see client/ui/settings.js's file
@@ -584,7 +584,11 @@ function onIntent(id) {
 }
 
 function onNavigate(id) {
-  if (id === "home") location.hash = "#/";
+  if (id === "home") {
+    // Already home: back to the top, the way a phone's own tab bar does it.
+    if (!document.body.classList.contains("app-open")) root.querySelector(".grid")?.scrollTo({ top: 0 });
+    location.hash = "#/";
+  }
   if (id === "settings") location.hash = "#/settings";
   if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";

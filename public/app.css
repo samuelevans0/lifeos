@@ -11,11 +11,12 @@
   /* Apple devices use their own face; everything else gets Geist. */
   --sans: -apple-system, "Geist", system-ui, "Segoe UI", sans-serif;
   --scrim: rgba(3, 3, 6, 0.72);
-  /* Type: six steps; nothing under 12px but the tab labels. */
+  /* Type: six steps; nothing under 12px but the tab bar's labels. */
   --t-xs: 0.75rem; --t-sm: 0.8125rem; --t-md: 0.9375rem; --t-base: 1rem; --t-lg: 1.375rem; --t-xl: 2rem;
   /* Corners: four steps, plus 0, full pills and circles. */
   --r-xs: 0.375rem; --r-sm: 0.625rem; --r-md: 1rem; --r-lg: 1.5rem;
-  --rail: 0px;
+  /* The rail beside an app on a computer, the tab bar under it on a phone. */
+  --rail: 0px; --bar: calc(4.875rem + max(0.75rem, env(safe-area-inset-bottom)));
 }
 
 /* Self-hosted: the CSP (default-src 'self') blocks a cross-origin font. */
@@ -79,7 +80,7 @@ body.app-open .grid { overflow: hidden; }
      makes the whole page scroll sideways. */
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
-  padding: max(1.25rem, calc(env(safe-area-inset-top) + 0.5rem)) 1rem calc(6.5rem + env(safe-area-inset-bottom));
+  padding: max(1.25rem, calc(env(safe-area-inset-top) + 0.5rem)) 1rem calc(var(--bar) + 0.75rem);
 }
 
 .greeting { padding: 0.25rem 0.25rem 0.375rem; min-width: 0; }
@@ -132,7 +133,8 @@ body.app-open .grid { overflow: hidden; }
 /* Tab bar on a phone, rail on a computer. */
 .dock {
   position: absolute;
-  z-index: 10;
+  /* Over the apps, under sheets: one tap from anywhere to anywhere. */
+  z-index: 45;
   left: 0.75rem; right: 0.75rem;
   bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - 0.25rem));
   padding: 0.375rem;
@@ -159,9 +161,8 @@ body.app-open .grid { overflow: hidden; }
 .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tile-mark { display: grid; }
 /* Sized by the bar, not the text size, so six labels always fit. */
-.tile-label { font-size: min(0.6875rem, 2.85vw); font-weight: 500; line-height: 1.1; white-space: nowrap; }
+.tile-label { font-size: min(0.625rem, 2.56vw); font-weight: 500; line-height: 1.1; white-space: nowrap; }
 .tile-active { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
-.tile-home { display: none; }
 .tile-pending { opacity: 0.35; }
 .dock-caption { font-size: var(--t-xs); color: var(--dim); text-align: center; margin-top: 0.25rem; }
 .dock-caption[hidden] { display: none; }
@@ -183,7 +184,7 @@ body.app-open .grid { overflow: hidden; }
 }
 
 @media (min-width: 861px) {
-  :root { --rail: 13.5rem; }
+  :root { --rail: 13.5rem; --bar: 0px; }
   .shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); }
   .dock {
     position: static;
@@ -196,7 +197,7 @@ body.app-open .grid { overflow: hidden; }
     box-shadow: none;
   }
   .dock-tiles { grid-auto-flow: row; grid-auto-columns: auto; gap: 0.25rem; }
-  .tile, .tile-home {
+  .tile {
     display: grid; grid-template-columns: 1.375rem minmax(0, 1fr); gap: 0.75rem;
     justify-items: start; align-items: center;
     min-height: 2.75rem; padding: 0 0.875rem;
@@ -3723,8 +3724,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 }
 
 /* --- App panes -----------------------------------------------------------
-   Every app opens the same way: a full-screen cover on a phone, and on a
-   computer a full pane beside the rail, which stays clickable. Last in the
+   Every app opens the same way: the whole screen under the tab bar on a
+   phone, and a full pane beside the rail on a computer. Both stay tappable,
+   so no app needs a Close button. Last in the
    file on purpose: it replaces each app's own window size. */
 .settings-overlay, .gym-overlay, .wishlist-overlay, .finance-overlay, .tm-overlay, .ml-overlay {
   inset: 0 0 0 var(--rail);
@@ -3742,7 +3744,10 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .settings-title, .gym-title, .wishlist-title, .finance-title, .tm-title, .ml-title { font-weight: 700; letter-spacing: -0.03em; }
 @media (max-width: 860px) {
   .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head { padding-top: max(0.875rem, env(safe-area-inset-top)); }
-  .settings-body, .gym-body, .wishlist-body, .finance-body { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+  .settings-body, .gym-body, .wishlist-body, .finance-body { padding-bottom: calc(var(--bar) + 0.5rem); }
+  /* Mail pins its own bars and buttons to the bottom edge, so it ends above
+     the tab bar instead of running under it. */
+  .tm-panel, .ml-panel { height: calc(100dvh - var(--bar)); max-height: none; }
 }
 @media (min-width: 861px) {
   .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head, .ml-head { padding: 1.5rem 2.5rem 1.125rem; }
