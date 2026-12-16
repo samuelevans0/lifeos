@@ -4077,3 +4077,11 @@ would shift every day number by two pixels on tinted days only.
 ## 2026-11-27 -- To-do row Back button removed
 
 Removed the per-row "Back" (send to Tasks) button from To-do rows in `client/ui/todo.js`; dragging a task to the Tasks card does the same job. The recurring-task sheet's "Back" (return to the list) is unchanged. 788/788 tests pass; deployed and the live bundle no longer contains `todo-back`.
+
+## 2026-12-16 -- One task list, then the Glass redesign and Apple Pay
+
+Small changes first (live, production 8549e38f): even phone bar, Tasks card removed with its tasks appended to To-do, recurring tasks on top, Habits first on phones.
+
+Redesign: new tokens and layout in `public/app.css`, full-screen apps behind a six-app tab bar (phone) or rail (desktop), Geist font, habit tiles with a day ring. Apple Pay: `src/api/wallet.js`, `shared/wallet.js`, `client/core/wallet-model.js`, Settings and Finances sections, tables `wallet_state` and `wallet_seen` (applied to both live databases). On the preview, launch checks pass; judges owed before production.
+
+Not tested: the real iPhone automation, and any real iPhone rendering. Laptop widgets still need `omarchy/install.sh`.

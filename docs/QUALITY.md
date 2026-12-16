@@ -11,11 +11,12 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 | Unlock on a new or signed-out device | Login screen | launch-checks: form renders, 16px field on phone |
 | See today at a glance (tasks, habits, reminders) | Home cards | preview: signed-in home renders, no sideways scroll |
 | Tick off today's habits | Habits card | preview: the card mounts without its error line |
-| Add, edit, complete a task in a couple of taps | Tasks card | preview: add a task, read it on a second device |
+| Add, edit, complete a task in a couple of taps | To-do card (the only task list since 2026-12-15) | preview: add a task, read it on a second device |
 | Get reminders and the morning debrief on time, in his timezone | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min and `deliveredOk` (warn); monitor heartbeat 15 min with `ok_field`; debrief time compared in the saved IANA timezone (server tests) |
 | Read, search, reply to mail (own domain, Gmail, Outlook) | Mail | unit and server tests; no send in checks |
 | Hand out and read throwaway addresses | Temp Mail | server tests |
-| Track gym, finances, wishlist | Cards | unit tests |
+| Track gym, finances, wishlist | One screen each, from the tab bar (phone) or side rail (desktop) | unit tests; preview: every screen opens and fits at normal and 200% text |
+| Log an Apple Pay purchase without typing | iPhone Shortcuts automation to `POST /api/wallet`, then Finances | server and model tests; preview: one purchase sent twice at once appears once in Finances, and a disconnected key stops working |
 | Change password, see and sign out other devices | Settings | server tests (password change signs out every other session; per-device revoke) |
 | Back up and restore his data | Settings, Backup | client tests (export, replace, merge); nightly copy of `samuelos-db` and the `samuelos-mail` bucket off Cloudflare (`Home Server/cloudflare-backup`, run from the Dell) |
 | Use mail and tasks from Claude | MCP connector Worker (`mcp/`) | `mcp/ship.json`: server tests, signed-out checks only (`/health`, OAuth metadata, `/mcp` refuses without a token); no client is registered and no mail is sent |
@@ -125,7 +126,7 @@ Against `AIbrain/Knowledge/AI tells Samuel spots.md`, app-relevant lines only.
 - Interface text explaining internals, `--` as punctuation: Backup and Settings copy rewritten; the backup warning states the plain fact.
 - Coaching empty states: shortened to the empty fact (tasks, wishlist, finances, Temp Mail).
 - Dashboard stat cards that restate nothing: none; home cards are the lists themselves.
-- Vague benefit copy, invented facts, gradients, glass, blobs: none found.
+- Vague benefit copy, invented facts: none found. Dark glass surfaces and one violet-to-cyan "done" gradient are Samuel's own pick from five directions (2026-12-16, "Glass, lean more heavily on the dark theme").
 - Indeterminate checkboxes with no state shown: mail select-all now draws its partial state.
 
 ## Misses list re-walk (today's lines)
@@ -156,3 +157,34 @@ Each line dated 2026-12-11 in `AIbrain/Knowledge/Misses Samuel has caught.md`, a
 - Checkable facts left unverified: the guessing limit and session revocation were proved on preview, not assumed.
 - No off-platform backup: covered by the nightly Dell job (above).
 - Launch-check debris: fixed.
+
+## Redesign and Apple Pay (2026-12-16, Tier C)
+
+Tier C because Finances holds his money records, the app holds his mail, and `/api/wallet` writes without a session.
+
+His requirements and where each is checked:
+
+| Asked | Evidence |
+|---|---|
+| Rebuilt look and feel, Glass direction, dark only | `public/app.css` tokens; no light scheme exists |
+| Pushes him to do what he needs to do | Home opens on Habits with a day ring and count left, streaks, then To-do |
+| Simple and seamless | One task list, all six apps one tap away, spending form opens on Withdrawal, each app full screen on a phone |
+| Mobile first, desktop done properly | Launch checks on both; looked at 390, 820, 844x390 and 1440 |
+| Apple Pay taps log spending and lower the linked account's balance | Tests and the preview flow above; the iPhone automation itself needs his phone |
+
+Apple Pay states:
+- Unknown card: the purchase waits in Finances until he picks an account once; later taps log themselves.
+- No amount, another currency, or a balance that would go below zero: waits in Finances with Add and Dismiss.
+- Same purchase twice in 60 seconds: stored once (claimed in one batch, tested with parallel requests).
+- Phone offline or server error: the notification says it was not logged, so he adds it by hand. Nothing retries on its own.
+- Card set to "Don't log this card": nothing is stored.
+
+Apple Pay endpoint limits: a malformed key touches no table. A well-formed wrong key costs one row read and no write, so a flood costs the same per request as the open `/api/kdf` read and cannot use the write quota. The key is 256-bit random and stored only as a SHA-256, so guessing is not throttled; that is why `ship.json` `limits` does not list it. A correct key is capped at 60 purchases an hour in the statement that checks it, so at worst 1,440 purchases a day, about 10,000 rows written with indexes, against the 100,000 a day free cap. A database error refuses the purchase.
+
+Data notes: `wallet_tap` and `wallet_card` rows sync like every other record and are in the nightly `samuelos-db` copy. The in-app backup file still covers tasks, habits and settings only, as before.
+
+Comparables: Copilot Money and Monarch log card purchases from the bank feed; here the card tap is the feed, so refunds, holds that settle at another amount (gas, tips) and card payments made without Apple Pay are not seen. He edits those in Finances.
+
+Reference for the interface: Things 3 (one list, one column, quiet rows) and Apple Wallet (dark surfaces, figures first).
+
+Walk before judging: misses 160/160, AI tells 64/64. Lines that changed something here: filler line under the lock-screen heading removed; 200% text overflow fixed on login, Finances, Wishlist, Gym, mail compose and mail message, and now checked on every screen; migration applied to both databases before deploy; signed-in screens checked at 390px.
