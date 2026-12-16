@@ -162,6 +162,21 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await p2.goto(url, { waitUntil: 'load' });
     await signIn(p2, password);
     await p2.getByText(title).first().waitFor({ state: 'attached', timeout: 20000 });
+
+    // Left open overnight, then picked up again: the date, habits and due tasks are today's.
+    const p3 = await second.newPage();
+    await p3.clock.install({ time: new Date() });
+    await p3.goto(url, { waitUntil: 'load' });
+    await p3.locator('.card').first().waitFor({ timeout: 20000 });
+    const day = p3.locator('.greeting-date');
+    const before = await day.textContent();
+    await p3.locator('.todo-rows').waitFor({ state: 'attached', timeout: 20000 });
+    await p3.evaluate(() => { window.__old = document.querySelector('.todo-rows'); });
+    await p3.clock.fastForward(24 * 60 * 60 * 1000);
+    await p3.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await p3.waitForTimeout(1500);
+    if ((await day.textContent()) === before) fail('the app left open overnight still shows yesterday');
+    if (await p3.evaluate(() => window.__old.isConnected)) fail('the app left open overnight did not redraw its tasks');
   } catch (e) { fail(`task added on one device did not reach a second (${e.message.split('\n')[0]})`); }
   finally { await second.close(); }
 

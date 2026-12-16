@@ -1,4 +1,4 @@
-// Drag-and-drop for tasks, subtasks, projects and habits.
+// Drag-and-drop for to-dos, habits, finances and the wishlist.
 //
 // Built on POINTER EVENTS, not HTML5 drag-and-drop, which has no touch
 // implementation at all -- on a phone the row appears to lift (that is the
@@ -7,7 +7,7 @@
 // Bugs earlier versions shipped, all found by using the app rather than by a
 // test, and all easy to reintroduce:
 //
-//   1. NESTED CONTAINERS. tasks.js nests sortables three deep (project-groups
+//   1. NESTED CONTAINERS. the Tasks card (removed 2026-12-15) nested sortables three deep (project-groups
 //      > tasks-list > task-row > subtask-list). A bubble-phase pointerdown on
 //      each row meant every ancestor's listener also fired and overwrote the
 //      inner one, so the OUTERMOST always won: pressing a task inside a

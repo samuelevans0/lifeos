@@ -457,22 +457,6 @@ body.app-open .grid { overflow: hidden; }
 
 .tasks-add { margin-bottom: 0.15rem; }
 
-/* The collapsed add control. Styled as a field rather than a button
-   because that is the gesture people reach for on a task list -- click
-   where you would type. */
-.tasks-add-stub {
-  width: 100%;
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  color: var(--dim);
-  cursor: text;
-  font-size: var(--t-md);
-  padding: 0.55rem 0.7rem;
-}
-@media (hover: hover) { .tasks-add-stub:hover { border-color: var(--accent); } }
-.tasks-add-stub:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
 /* Due / Scheduled / Repeat in one row. The form was seven stacked fields,
    which is most of the card on a phone. Collapses to one column below
    520px, where three date controls side by side stop being legible. */
@@ -485,7 +469,6 @@ body.app-open .grid { overflow: hidden; }
 @media (max-width: 520px) {
   .tasks-add-dates { grid-template-columns: minmax(0, 1fr); }
 }
-@media (hover: hover) { .tasks-add-toggle:hover { border-color: var(--accent); color: var(--ink); } }
 
 .tasks-add-form { display: grid; gap: 0.55rem; margin-top: 0.65rem; }
 
@@ -577,101 +560,9 @@ body.app-open .grid { overflow: hidden; }
 }
 @media (hover: hover) { .tasks-add-cancel:hover { border-color: var(--accent); color: var(--ink); } }
 
-.tasks-sections { display: grid; gap: 1.1rem; }
-
-.tasks-section { display: grid; gap: 0.5rem; }
-
-.tasks-section-heading {
-  font-size: var(--t-xs);
-  color: var(--dim);
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.3rem;
-}
-
 .tasks-list { list-style: none; display: grid; gap: 0.6rem; padding: 0; }
 
-/* Unfiled tasks: no heading, but they still need separating from the dated
-   section above them, or they read as more of it. */
-.tasks-list-unfiled {
-  border-top: 1px solid var(--line);
-  padding-top: 0.9rem;
-  margin-top: 1.1rem;
-}
-
 .project-groups { display: grid; }
-
-.task-title-done { color: var(--dim); text-decoration: line-through; }
-
-/* The heading is now a row: name on the left, its controls on the right. */
-.projects-group-name { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
-
-.projects-group-actions { display: flex; align-items: center; gap: 0.15rem; flex: none; }
-
-/* Add a task straight into this project. A bare "+" rather than a labelled
-   button: it repeats on every group, so anything wordier would out-shout the
-   project names themselves. The tap target is padded well past the glyph. */
-.project-add {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r-xs);
-  color: var(--dim);
-  cursor: pointer;
-  font-size: var(--t-base);
-  line-height: 1;
-  padding: 0.2rem 0.45rem;
-}
-@media (hover: hover) { .project-add:hover { color: var(--accent); border-color: var(--line); } }
-
-/* The full add-task form, opened by a project's "+" and mounted directly
-   under its heading so the task appears where you asked for it. */
-.project-add-form { margin-bottom: 0.7rem; }
-
-.project-delete {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--dim);
-  cursor: pointer;
-  font-size: var(--t-xs);
-  padding: 0.15rem 0.35rem;
-  border-radius: var(--r-xs);
-}
-@media (hover: hover) { .project-delete:hover { color: var(--ink); border-color: var(--line); } }
-
-/* An empty project still renders, so a new one is visible and can receive
-   the first task. This is a LIST ITEM inside .tasks-list, not a sibling of
-   it: an empty ul has no height, so as a sibling it left the list with no
-   hit area and dropping into a new project was impossible. The min-height is
-   the drop target, so it has to stay comfortably bigger than a fingertip. */
-.project-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  min-height: 3rem;
-  font-size: var(--t-xs);
-  color: var(--dim);
-  border: 1px dashed var(--line);
-  border-radius: var(--r-sm);
-  padding: 0.6rem;
-  text-align: center;
-}
-
-/* Vanishes with its parent placeholder the moment the project has a task,
-   whether that task was typed here or dragged in. */
-.project-empty-add {
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
-  color: var(--dim);
-  cursor: pointer;
-  font-size: var(--t-xs);
-  padding: 0.3rem 0.55rem;
-}
-@media (hover: hover) { .project-empty-add:hover { border-color: var(--accent); color: var(--ink); } }
-
-/* A list being dragged over reads as armed. */
-body.dnd-active .project-empty { border-color: var(--accent); color: var(--ink); }
 
 /* Hovering the middle of a row while dragging nests into it. */
 .nest-target {
@@ -680,8 +571,6 @@ body.dnd-active .project-empty { border-color: var(--accent); color: var(--ink);
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.project-group { cursor: grab; }
-.project-group:active { cursor: grabbing; }
 
 /* The row in your hand. dnd.js translates it to stay under the pointer, so
    this only has to make it read as lifted off the list and let the pointer
@@ -720,11 +609,11 @@ body.dnd-active {
    iOS's own selection/callout gesture on the same press -- and the callout
    fires pointercancel, which aborts the drag. Losing text selection on a
    task title costs nothing; losing the drag was the whole feature. */
-.task-row, .habit-row, .project-group, .todo-row {
+.task-row, .habit-row, .todo-row {
   -webkit-touch-callout: none;
 }
 @media (hover: none) {
-  .task-row, .habit-row, .projects-group-name, .todo-row { -webkit-user-select: none; user-select: none; }
+  .task-row, .habit-row, .todo-row { -webkit-user-select: none; user-select: none; }
 }
 
 [data-dnd-group] > .task-row,
@@ -750,51 +639,6 @@ body.dnd-active {
   border-left: 1px solid var(--line);
 }
 
-.subtask-count {
-  font-size: var(--t-xs);
-  color: var(--dim);
-}
-
-.subtask-add-form {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 0.4rem;
-  margin: 0.45rem 0 0.1rem 1.6rem;
-}
-
-/* "+ New project" sits after the last project group, and swaps itself for
-   an inline form when clicked. Deliberately quieter than a submit button --
-   it is an occasional action sitting at the bottom of a list you scroll
-   past constantly, so it reads as a dashed affordance rather than a call to
-   action competing with the task rows above it. */
-.tasks-new-project {
-  width: 100%;
-  background: transparent;
-  border: 1px dashed var(--line);
-  border-radius: var(--r-sm);
-  color: var(--dim);
-  cursor: pointer;
-  font-size: var(--t-xs);
-  padding: 0.5rem;
-  margin-top: 0.75rem;
-}
-@media (hover: hover) { .tasks-new-project:hover { border-color: var(--accent); color: var(--ink); } }
-
-.tasks-new-project-form {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 0.4rem;
-  margin-top: 0.75rem;
-}
-
-.tasks-error {
-  font-size: var(--t-sm);
-  color: var(--bad);
-  text-align: center;
-  padding: 1rem 0;
-}
-
 /* No per-row rule. A line under every task and habit turned a short list
    into a ledger; the only separation that carries meaning is between
    projects, which .projects-group-name draws. */
@@ -818,58 +662,6 @@ body.dnd-active {
    This rule stays for the "Add subtask" form, which is still appended to a
    row and would land in exactly the same 185px trap. */
 .task-row > form { grid-column: 1 / -1; }
-
-/* .check (public/app.css, shared block) draws the box and checkmark and
-   already sets 1.05rem sizing here; this just nudges it down to align with
-   the title's first line of text in the row's grid. */
-.task-checkbox {
-  margin-top: 0.15rem;
-}
-
-.task-info { display: grid; gap: 0.25rem; min-width: 0; }
-
-.task-title { font-size: var(--t-md); color: var(--ink); }
-
-.task-meta {
-  display: flex;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-  align-items: center;
-  font-size: var(--t-xs);
-  color: var(--dim);
-}
-
-.task-due-overdue { color: var(--bad); }
-
-.task-chip, .task-repeat-badge {
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
-  padding: 0.05rem 0.35rem;
-}
-
-.task-repeat-badge { color: var(--accent); border-color: var(--accent); }
-
-/* A project used to be a small floating label with nothing tying it to the
-   rows beneath it, so its tasks did not read as belonging to it. Now it is a
-   heading with a full-width rule above and real space before it -- the rule
-   is what separates one group from the previous group's last row. */
-.projects-group-name {
-  font-size: var(--t-xs);
-  font-weight: 600;
-  color: var(--accent);
-  border-top: 1px solid var(--line);
-  padding-top: 0.9rem;
-  margin-top: 1.1rem;
-  margin-bottom: 0.55rem;
-}
-
-/* The first group needs no rule: the section heading above it already
-   separates it, and two lines stacked reads as a mistake. */
-.project-group:first-child .projects-group-name {
-  border-top: none;
-  padding-top: 0;
-  margin-top: 0.6rem;
-}
 
 /* --- One task, opened (client/ui/task-detail.js) ------------------------- */
 
@@ -1080,7 +872,6 @@ body.dnd-active {
   font-size: var(--t-lg);
   letter-spacing: -0.01em;
 }
-
 
 .settings-body {
   overflow-x: hidden;
@@ -2071,34 +1862,7 @@ body.dnd-active {
 }
 .picker-note[hidden] { display: none; }
 
-/* A task row's time, when it has one. */
-.task-at {
-  font-size: var(--t-xs);
-  color: var(--dim);
-  margin-left: 0.4rem;
-}
-
 /* --- Notes, finally rendered ------------------------------------------- */
-
-/* Written since Phase 1, shown nowhere until now: the form stored it, the
-   record carried it, and the only way to read a note back was to reopen the
-   editor.
-
-   CLAMPED, not truncated. The full text stays in the DOM -- selectable, and
-   findable with the browser's find bar -- while a long note cannot take over
-   the list. */
-.task-notes {
-  font-size: var(--t-sm);
-  color: var(--dim);
-  line-height: 1.35;
-  margin-top: 0.15rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 
 /* --- Freezing a habit --------------------------------------------------- */
 
