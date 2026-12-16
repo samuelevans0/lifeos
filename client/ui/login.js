@@ -20,14 +20,13 @@ function buildPanel(mode) {
   heading.className = "auth-heading";
   heading.textContent = mode === "setup" ? "First run" : "Welcome back";
 
-  const hint = document.createElement("p");
-  hint.className = "auth-hint";
-  hint.textContent =
-    mode === "setup"
-      ? `Set a password to create your vault. Minimum ${MIN_PASSWORD_LENGTH} characters.`
-      : "Enter your password to continue.";
-
-  panel.append(heading, hint);
+  panel.append(heading);
+  if (mode === "setup") {
+    const rule = document.createElement("p");
+    rule.className = "auth-hint";
+    rule.textContent = `Minimum ${MIN_PASSWORD_LENGTH} characters.`;
+    panel.append(rule);
+  }
   wrap.append(panel);
   return { wrap, panel };
 }

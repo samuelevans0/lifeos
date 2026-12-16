@@ -52,6 +52,10 @@ export default async ({ page, context, url, view, fail, warn }) => {
   const forged = await get('/api/sync', { method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'application/json' }, data: '{}' });
   if (forged.status() !== 403) fail(`cross-origin POST /api/sync answered ${forged.status()}, not 403`);
 
+  // The Apple Pay endpoint takes no session, only its key; making a key needs one.
+  const tap = await get('/api/wallet', { method: 'POST', data: JSON.stringify({ key: 'wrong', amount: '$1', merchant: 'launch-check', card: 'launch-check' }) });
+  if (tap.status() !== 401) fail(`POST /api/wallet with a wrong key answered ${tap.status()}, not 401`);
+
   // Installable PWA: manifest and its icons load.
   const manifest = await get('/manifest.webmanifest');
   if (!manifest.ok()) fail(`manifest answered ${manifest.status()}`);
@@ -99,7 +103,47 @@ export default async ({ page, context, url, view, fail, warn }) => {
   const spill = await page.evaluate(() => [...document.querySelectorAll('.tile-label')]
     .filter((l) => l.scrollWidth > l.closest('.tile').clientWidth + 1).map((l) => l.textContent));
   if (spill.length) fail(`dock labels wider than their tiles: ${spill.join(', ')}`);
+
+  // Every app opens, and nothing runs off the right edge, at normal and 200% text.
+  for (const size of ['', '200%']) {
+    await page.evaluate((v) => { document.documentElement.style.fontSize = v; }, size);
+    for (const app of ['mail', 'tempmail', 'gym', 'wishlist', 'finances', 'settings', '']) {
+      await page.evaluate((v) => { location.hash = `#/${v}`; }, app);
+      await page.waitForTimeout(700);
+      const wide = await page.evaluate(() => {
+        const edge = document.documentElement.clientWidth + 1;
+        return [...document.querySelectorAll('body *')]
+          .filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > edge && !e.closest('svg') && e.checkVisibility({ visibilityProperty: true }); })
+          .slice(0, 3).map((e) => e.className || e.tagName);
+      });
+      if (wide.length) fail(`${app || 'home'}${size && ` at ${size} text`} runs off the right edge: ${wide.join(', ')}`);
+      if (app && !(await page.evaluate(() => [...document.querySelectorAll('[class$="-overlay"]')].some((e) => e.checkVisibility())))) fail(`${app} did not open`);
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
   if (view !== 'desktop') return;
+
+  // An Apple Pay purchase, sent twice at once, shows up once in Finances.
+  try {
+    const shop = `launch-check ${Date.now()}`;
+    const api = (method, path, data) => page.request.fetch(origin + path, { method, headers: { origin, 'content-type': 'application/json' }, data });
+    const { key } = await (await api('POST', '/api/wallet/key', '{}')).json();
+    const body = JSON.stringify({ key, amount: '$4.10', merchant: shop, card: shop });
+    const sent = await Promise.all([0, 1].map(() => get('/api/wallet', { method: 'POST', data: body })));
+    if (sent.some((r) => !r.ok())) throw new Error(`answered ${sent.map((r) => r.status())}`);
+    const { rows } = await (await api('GET', `/api/sync?since=${Date.now() - 60000}&limit=500`)).json();
+    const recent = rows.filter((r) => !r.deleted && r.body.includes(shop));
+    if (recent.filter((r) => r.type === 'wallet_tap').length !== 1) fail(`one Apple Pay purchase sent twice was stored ${recent.length} times`);
+    await page.reload({ waitUntil: 'load' });
+    await page.locator('.card').first().waitFor({ timeout: 20000 });
+    await page.evaluate(() => { location.hash = '#/finances'; });
+    await page.locator('.finance-wallet-taps').getByText(shop).first().waitFor({ timeout: 20000 });
+    await api('DELETE', '/api/wallet/key');
+    const off = await get('/api/wallet', { method: 'POST', data: body });
+    if (off.status() !== 401) fail(`a disconnected Apple Pay key still answered ${off.status()}`);
+    if (recent.length) await api('POST', '/api/sync', JSON.stringify({ rows: recent.map((r) => ({ id: r.id, type: r.type, body: '{}', updated_at: Date.now() + 1000, device_id: 'launch-check', deleted: 1 })) }));
+    await page.evaluate(() => { location.hash = '#/'; });
+  } catch (e) { fail(`Apple Pay purchase did not reach Finances (${e.message.split('\n')[0]})`); }
 
   const started = Date.now();
   const title = `launch-check ${new Date(started).toISOString()}`;
