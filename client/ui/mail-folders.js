@@ -190,14 +190,21 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     return row;
   }
 
-  function paintAddresses() {
+  function paintAddresses(force = false) {
+    // Nothing a person can see changed: the refresher runs every ten seconds
+    // and almost every pass returns the same list, so rebuilding anyway
+    // would flicker a still sidebar and throw away its scroll position.
+    const nowSec = Math.floor(Date.now() / 1000);
+    const sorted = sortAddressesNewestFirst(addresses);
+    const signature = addressSignature(sorted, nowSec);
+    if (!force && signature === addressSig) return;
+    addressSig = signature;
+
     tempList.textContent = "";
     const heading = document.createElement("p");
     heading.className = "ml-sidebar-label";
     heading.textContent = "Temporary";
     tempList.append(heading);
-    const sorted = sortAddressesNewestFirst(addresses);
-    const nowSec = Math.floor(Date.now() / 1000);
     if (sorted.length === 0) {
       const empty = document.createElement("p");
       empty.className = "ml-sidebar-note";
@@ -303,7 +310,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   return {
     setActive(id) { activeId = id; paint(); },
-    setActiveAddress(id) { activeAddressId = id; paintAddresses(); },
+    // Forced: the highlight moved, which the list signature cannot see.
+    setActiveAddress(id) { activeAddressId = id; paintAddresses(true); },
     refresh,
     refreshAddresses,
     destroy() {},
