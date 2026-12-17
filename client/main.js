@@ -18,8 +18,7 @@ import { mountSettings } from "./ui/settings.js";
 import { mountGym } from "./ui/gym.js";
 import { mountWishlist } from "./ui/wishlist.js";
 import { mountFinances } from "./ui/finances.js";
-import { mountTempmail } from "./ui/tempmail-menu.js";
-import { prefetchAddresses } from "./ui/tempmail-address-landing.js";
+import { prefetchMail } from "./ui/mail-folders.js";
 import { mountMail } from "./ui/mail.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
@@ -216,7 +215,6 @@ const DOCK = [
   { id: "finances", label: "Finances", enabled: true },
 ];
 const secondaryApps = [
-  { id: "tempmail", label: "Temporary addresses", parent: "mail", enabled: true },
   { id: "wishlist", label: "Wishlist", parent: "finances", enabled: true },
 ];
 function activeTab(id) {

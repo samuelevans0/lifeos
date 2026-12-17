@@ -1,4 +1,3 @@
-import { appLink } from "./app-link.js";
 // The Mail sidebar: accounts, temporary addresses, then folders -- each with
 // an unread badge. A search field pinned above the list. Same fetchJson/
 // row-click convention as client/ui/tempmail-inbox.js.
