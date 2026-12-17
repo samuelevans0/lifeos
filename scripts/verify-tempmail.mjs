@@ -1,10 +1,13 @@
 // scripts/verify-tempmail.mjs
-// Live end-to-end check against a running `wrangler dev`. Mirrors
-// the (since removed) calendar harness's structure: Puppeteer drives the real app,
-// with one addition -- a raw fetch() POST to /ingest, signed the same way
-// the relay Worker signs it, to prove the ingest pipeline independent of a
-// real inbound email (the same technique My Email's hub already documents
-// for isolating ingest from delivery).
+// Live end-to-end check of a temporary address from inside Mail: the sidebar
+// row, its inbox, and its message view -- the whole fused flow, since the
+// Temp Mail app this used to drive no longer exists.
+//
+// Mirrors the (since removed) calendar harness's structure: Puppeteer drives
+// the real app, with one addition -- a raw fetch() POST to /ingest, signed the
+// same way the relay Worker signs it, to prove the ingest pipeline independent
+// of a real inbound email (the same technique My Email's hub already
+// documents for isolating ingest from delivery).
 import puppeteer from "puppeteer";
 
 const BASE = process.env.BASE_URL || "http://localhost:8787";
@@ -70,18 +73,19 @@ async function main() {
   const browser = await puppeteer.launch({ headless: "new" });
   const page = await browser.newPage();
   await page.setCookie({ name: "sos_session", value: cookie, url: BASE });
-  await page.goto(`${BASE}/#/tempmail`, { waitUntil: "networkidle0" });
+  await page.goto(`${BASE}/#/mail`, { waitUntil: "networkidle0" });
 
-  await page.waitForSelector(".tm-addr", { timeout: 5000 });
-  const cardCount = await page.$$eval(".tm-addr", (els) => els.length);
-  check("the auto-created address from the ingest fixture appears", cardCount >= 1);
+  // The address is one more inbox in Mail's sidebar, not an app of its own.
+  await page.waitForSelector(".ml-address-row", { timeout: 5000 });
+  const rowCount = await page.$$eval(".ml-address-row", (els) => els.length);
+  check("the auto-created address from the ingest fixture appears in Mail's sidebar", rowCount >= 1);
 
-  await page.click(".tm-addr");
-  await page.waitForSelector(".tm-row", { timeout: 5000 });
-  const unreadBefore = await page.$eval(".tm-row", (el) => el.classList.contains("tm-row-unread"));
+  await page.click(".ml-address-row");
+  await page.waitForSelector(".ml-temp .tm-row", { timeout: 5000 });
+  const unreadBefore = await page.$eval(".ml-temp .tm-row", (el) => el.classList.contains("tm-row-unread"));
   check("the fixture message appears unread in the inbox", unreadBefore);
 
-  await page.click(".tm-row");
+  await page.click(".ml-temp .tm-row");
   await page.waitForSelector(".tm-message-subject", { timeout: 5000 });
   const subject = await page.$eval(".tm-message-subject", (el) => el.textContent);
   check("the message view shows the fixture subject", subject.includes("verify-tempmail fixture"));
@@ -99,7 +103,7 @@ async function main() {
   check("the plain-text toggle stays hidden on a message with no HTML half", toggleHidden);
 
   await page.click(".tm-message .tm-btn-back");
-  await page.waitForSelector(".tm-row", { timeout: 5000 });
+  await page.waitForSelector(".ml-temp .tm-row", { timeout: 5000 });
   // Back triggers an inbox refresh() against the live server (the row is
   // never removed/hidden while the message view is open -- it's only
   // covered by .tm-message's absolute overlay -- so waitForSelector
@@ -110,21 +114,28 @@ async function main() {
   // synchronous.
   await page.waitForFunction(
     () => {
-      const row = document.querySelector(".tm-row");
+      const row = document.querySelector(".ml-temp .tm-row");
       return row && !row.classList.contains("tm-row-unread");
     },
     { timeout: 5000 }
   ).catch(() => {});
-  const unreadAfter = await page.$eval(".tm-row", (el) => el.classList.contains("tm-row-unread"));
+  const unreadAfter = await page.$eval(".ml-temp .tm-row", (el) => el.classList.contains("tm-row-unread"));
   check("re-opening the inbox shows the message now read", !unreadAfter);
 
-  await page.click(".tm-row");
+  await page.click(".ml-temp .tm-row");
   await page.waitForSelector(".tm-message .tm-btn-danger", { timeout: 5000 });
   await page.click(".tm-message .tm-btn-danger"); // arms
   await page.click(".tm-message .tm-btn-danger"); // confirms
-  await page.waitForSelector(".tm-inbox-pane .tm-note", { timeout: 5000 }).catch(() => {});
-  const rowCountAfterDelete = await page.$$eval(".tm-row", (els) => els.length);
+  await page.waitForSelector(".ml-temp .tm-note", { timeout: 5000 }).catch(() => {});
+  const rowCountAfterDelete = await page.$$eval(".ml-temp .tm-row", (els) => els.length);
   check("deleting the message removes it from the inbox", rowCountAfterDelete === 0);
+
+  // Back out of the address the way a person would: the button in the inbox
+  // header, not the browser's back button.
+  await page.click(".ml-temp-back");
+  await page.waitForSelector(".ml-temp", { hidden: true, timeout: 5000 });
+  const backInMail = await page.$(".ml-list-pane") !== null;
+  check("the inbox header's back button returns to Mail's list", backInMail);
 
   await browser.close();
 
