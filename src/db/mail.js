@@ -319,7 +319,8 @@ export async function deleteThread(db, id) {
     db.prepare("DELETE FROM mail_deleted_send_times WHERE sent_at <= ?").bind(Math.floor(Date.now() / 1000) - 86400),
     db.prepare(`INSERT OR IGNORE INTO mail_deleted_send_times (message_id, sent_at)
       SELECT id, COALESCE(sent_at, created_at) FROM mail_messages WHERE thread_id = ? AND direction = 'out'
-      AND status IN ('sending', 'sent') AND COALESCE(sent_at, created_at) > ?`)
+      AND (status IS NULL OR status != 'failed') AND (scheduled_at IS NULL OR status IS NOT NULL)
+      AND COALESCE(sent_at, created_at) > ?`)
       .bind(id, Math.floor(Date.now() / 1000) - 86400),
     db.prepare("DELETE FROM mail_messages WHERE thread_id = ?").bind(id),
     db.prepare("DELETE FROM mail_threads WHERE id = ?").bind(id),

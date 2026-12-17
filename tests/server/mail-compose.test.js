@@ -220,13 +220,14 @@ describe("send limits", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("permanently deleting sent mail does not reset the cooldown", async () => {
+  it.each(["sent", "delivered", "bounced", "complained"])("deleting %s mail does not reset the cooldown", async (status) => {
     const { deleteThread } = await import("../../src/db/mail.js");
     sendEmail.mockResolvedValue({ id: "rs_deleted" });
     const res = await send();
     expect(res.status).toBe(200);
     const { id } = await res.json();
     const thread = await env.DB.prepare("SELECT thread_id FROM mail_messages WHERE id = ?").bind(id).first("thread_id");
+    await env.DB.prepare("UPDATE mail_messages SET status = ? WHERE id = ?").bind(status, id).run();
     await deleteThread(env.DB, thread);
     expect((await send()).status).toBe(429);
     expect(sendEmail).toHaveBeenCalledTimes(1);
