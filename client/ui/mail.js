@@ -7,7 +7,6 @@ import { appLink } from "./app-link.js";
 // Mail used to hand temporary addresses off to a second app with its own
 // dock icon and its own overlay shell. They are one more kind of inbox now,
 // so they open here and their messages open in this same thread pane.
-// so they open here and their messages open in this same thread pane.
 import { mountFolderSidebar } from "./mail-folders.js";
 import { mountThreadList } from "./mail-threads.js";
 import { mountThreadView } from "./mail-thread.js";
