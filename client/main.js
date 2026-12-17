@@ -531,15 +531,13 @@ function syncOverlaysWithHash() {
   closeSettings();
   closeGym();
   closeWishlist();
- 
   closeMail();
   closeFinances();
   if (shellHandle) shellHandle.setActiveApp(null);
 }
 
-// Fired on pointer-down, before the tap has even finished. Only Temp Mail
-// has anything to gain: the other apps read from local storage, which is
-// already fast, while its address list is a server round trip.
+// Fired on pointer-down, before the tap has even finished, so the server-side
+// lists are warm by the time the overlay opens.
 function onIntent(id) {
   // Mail alone reads from the server, so its folders and temporary
   // addresses can be warm before the tap finishes. The other apps read from
