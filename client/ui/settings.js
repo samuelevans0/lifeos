@@ -1296,7 +1296,7 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   head.className = "settings-head";
   const title = document.createElement("h1");
   title.className = "settings-title";
-  const app = { mail: "Mail", gym: "Gym", finances: "Finance", wishlist: "Wishlist", tempmail: "Temporary addresses" }[scope];
+  const app = { mail: "Mail", gym: "Gym", finances: "Finance", wishlist: "Wishlist" }[scope];
   title.textContent = app ? app + " settings" : "Settings";
   const back = appLink(scope || "", "back", "Back");
   head.append(back, title);
@@ -1331,8 +1331,9 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   const cleanup = () => document.removeEventListener("keydown", onKeydown);
   if (scope) {
     if (scope === "gym") body.append(buildGymExercisesSection(store), buildBodyweightExercisesSection(store));
+    // Temporary addresses are part of Mail now, so their settings are part
+    // of Mail's settings -- there is no second app to have its own scope.
     if (scope === "mail") body.append(buildMailSection(fetchImpl), buildTempmailSection(fetchImpl));
-    if (scope === "tempmail") body.append(buildTempmailSection(fetchImpl));
     if (scope === "finances") body.append(buildWalletSection(fetchImpl, store));
     if (scope === "wishlist") {
       const display = section("Display");
