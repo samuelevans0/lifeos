@@ -14,6 +14,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   el.textContent = "";
   el.className = "ml-compose";
 
+  let disposed = false;
   const form = document.createElement("form");
   form.className = "ml-compose-form";
   const heading = document.createElement("h2");
@@ -201,6 +202,8 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
       return;
     }
     send.disabled = true;
+    const editing = [...form.elements].filter(field => field !== cancel && !field.disabled);
+    for (const field of editing) field.disabled = true;
     const sendLabel = send.textContent;
     send.textContent = scheduleCheck.checked ? "Scheduling…" : "Sending…";
     try {
@@ -223,14 +226,15 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-      onSent();
+      if (!disposed) onSent();
     } catch (err) {
       error.textContent = err.message;
     } finally {
+      for (const field of editing) field.disabled = false;
       send.disabled = false;
       send.textContent = sendLabel;
     }
   });
 
-  return () => {};
+  return () => { disposed = true; };
 }

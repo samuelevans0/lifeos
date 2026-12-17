@@ -175,6 +175,7 @@ function habitsCard() {
 }
 
 // Under Habits on every width; the only task list since 2026-12-15.
+let todoHandle;
 function todoCard() {
   return {
     id: "todo",
@@ -183,7 +184,11 @@ function todoCard() {
       // Same rejection-handling shape as the two cards above.
       getStore()
         .then((store) => mountTodo(el, { store, tasksModel: createTasksModel(store) }))
-        .then((card) => cardRefreshers.set("todo", card.refresh))
+        .then((card) => {
+          if (!el.isConnected) return card.destroy();
+          todoHandle = card;
+          cardRefreshers.set("todo", card.refresh);
+        })
         .catch((err) => {
           console.error("to-do card failed to mount:", err);
           el.textContent = "";
@@ -788,6 +793,8 @@ function followClock() {
 function enterShell(offline) {
   shellOffline = offline;
   shownDay = currentToday();
+  todoHandle?.destroy();
+  todoHandle = null;
   shellHandle = mountShell(offline);
 
   // Registered once for the page's whole lifetime, not once per enterShell()
@@ -838,6 +845,8 @@ function enterShell(offline) {
 function mountLoginScreen() {
   shellHandle = null;
   shellOffline = false;
+  todoHandle?.destroy();
+  todoHandle = null;
   cardRefreshers.clear();
   closeSettings();
   closeMail();

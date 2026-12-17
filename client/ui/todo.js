@@ -44,6 +44,8 @@ function check(label, onChange) {
 export async function mountTodo(root, { store, tasksModel }) {
   const remindersModel = createRemindersModel(store);
   let sheet = null;
+  let detail = null;
+  let disposed = false;
 
   function closeSheet() {
     sheet?.remove();
@@ -72,7 +74,7 @@ export async function mountTodo(root, { store, tasksModel }) {
   }
 
   function openReminderSheet(reminder, fromList = false) {
-    if (sheet) return;
+    if (disposed || sheet) return;
     const today = currentToday();
     const { actions, body } = openSheet(reminder ? "Edit task" : "New recurring task");
     const leave = async () => {
@@ -112,7 +114,7 @@ export async function mountTodo(root, { store, tasksModel }) {
 
   // Every recurring task, due or not, plus the way to add one.
   async function openRecurringSheet() {
-    if (sheet) return;
+    if (disposed || sheet) return;
     const today = currentToday();
     const { actions, body } = openSheet("Recurring tasks");
     const add = el("button", "todo-small todo-new-recurring", "New");
@@ -216,7 +218,7 @@ export async function mountTodo(root, { store, tasksModel }) {
 
   function openTask(task) {
     if (document.querySelector(".task-detail-overlay")) return;
-    openTaskDetail({
+    detail = openTaskDetail({
       task,
       projectName: "",
       onToggle: async (t) => {
@@ -344,6 +346,9 @@ export async function mountTodo(root, { store, tasksModel }) {
   return {
     refresh,
     destroy() {
+      disposed = true;
+      closeSheet();
+      detail?.close();
       if (typeof window === "undefined") return;
       window.removeEventListener("keydown", onKey);
     },
