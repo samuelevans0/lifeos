@@ -7,8 +7,18 @@
 // (tempmail-address-landing.js) and its code, along with ~90 lines of CSS
 // for it, has been removed rather than left to rot.
 
+const MAIL_DOMAIN = "374585.xyz";
+
 export function addressDisplayName(addr) {
   return addr.label || addr.localPart;
+}
+
+// The full address. The list endpoint returns the local part and the label
+// but only some responses carry the assembled email, so it is built here
+// rather than assumed -- every surface that shows an address uses this one
+// function instead of each concatenating its own.
+export function addressEmail(addr) {
+  return addr.email || `${addr.localPart}@${MAIL_DOMAIN}`;
 }
 
 export function sortAddressesNewestFirst(addresses) {
