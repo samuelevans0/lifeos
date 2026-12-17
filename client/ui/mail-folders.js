@@ -137,6 +137,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   // The temporary addresses. Same shape as a folder row, plus the address
   // itself and how long it has left -- the two things you need to pick the
   // right one without opening it.
+  let addressSig = null;
   function addressRow(address, nowSec) {
     const row = document.createElement("button");
     row.type = "button";
