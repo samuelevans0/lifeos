@@ -4103,3 +4103,7 @@ would shift every day number by two pixels on tinted days only.
 ## 2026-11-27 -- To-do row Back button removed
 
 Removed the per-row "Back" (send to Tasks) button from To-do rows in `client/ui/todo.js`; dragging a task to the Tasks card does the same job. The recurring-task sheet's "Back" (return to the list) is unchanged. 788/788 tests pass; deployed and the live bundle no longer contains `todo-back`.
+
+## 2026-12-17 — app-wide usability pass, in review
+
+Approved: preserve Home, check every app against a public-release standard, keep access private. Four tabs, Mail/temporary addresses, finance heart, app-specific settings, inline child tasks, milestone colors and group freezes are implemented. Added navigation checks and overlapping freeze regression. First review raised authentication expiry and discarded drafts; 52b5a4a and 4ddda55 address these. Verify the final preview, finish open reviews and recheck before production. Last live release 2e4dda05.
