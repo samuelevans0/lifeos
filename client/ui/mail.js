@@ -359,6 +359,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   sidebarHandle = mountFolderSidebar(sidebarEl, {
     fetchImpl, onSelect: selectFolder, onSearch: openSearchResults, onSelectAccount: selectAccount,
+    onSelectAddress: selectAddress, onCreateAddress: () => openAddressDialog(),
   });
 
   // Connected inboxes stay current while Mail is open, including when the
@@ -372,6 +373,16 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   window.addEventListener("focus", refreshVisibleInbox);
   document.addEventListener("visibilitychange", refreshVisibleInbox);
 
+  // Mail to a temporary address is delivered straight to the server: it
+  // never passes through the local-first sync loop, so nothing else will
+  // ever notice it arrived. Mail therefore polls for it the way Temp Mail
+  // always did -- and the sidebar's address rows refresh in the same pass,
+  // so their unread badges stay honest without a second timer.
+  const tempRefresher = createTempmailRefresher({
+    refreshAddresses: () => (sidebarHandle ? sidebarHandle.refreshAddresses().catch(() => {}) : Promise.resolve()),
+    refreshInbox: () => (tempHandle ? tempHandle.refresh().catch(() => {}) : Promise.resolve()),
+  });
+
   function unmount() {
     window.removeEventListener("beforeunload", warnBeforeUnload);
     window.clearInterval(refreshTimer);
@@ -380,6 +391,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     document.removeEventListener("keydown", onKeydown);
     splitView.removeEventListener("change", updateListVisibility);
     mobileQuery.removeEventListener("change", applyViewportChrome);
+    tempRefresher.destroy();
+    dialog?.close();
     clearThread();
     clearCompose();
     if (listHandle) listHandle.destroy();
