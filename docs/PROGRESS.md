@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-17 -- Apple Pay starts at card linking
+
+Samuel confirmed purchases made before linking must not count. Linking clears older pending purchases, including any that sync later. The focused check verifies the starting balance stays unchanged and a new purchase is deducted once. The build passes. Production remains on the previous release: the full suite still needs reconciliation with the earlier wallet, auth and connector changes, followed by the remaining release reviews and ship checks.
+
 ## 2026-12-16 -- One task list, then the Glass redesign and Apple Pay
 
 Small changes first (live, production 8549e38f): even phone bar, Tasks card removed with its tasks appended to To-do, recurring tasks on top, Habits first on phones.

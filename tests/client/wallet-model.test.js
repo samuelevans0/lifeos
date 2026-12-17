@@ -97,3 +97,22 @@ describe("Apple Pay purchases", () => {
     expect(await balance(finance, checking)).toBe(120);
   });
 });
+
+it("discards purchases before linking, including ones that sync late", async () => {
+  const { store, finance, wallet, checking, tap } = await fresh();
+  await tap("old");
+  await wallet.link("Debit", checking);
+  expect(await store.get("old")).toBeUndefined();
+
+  const [{ since }] = await wallet.cards();
+  await tap("late", { addedAt: since - 1 });
+  expect(await wallet.waiting()).toEqual({ unlinked: [], unfinished: [] });
+  await wallet.settle();
+  expect(await store.get("late")).toBeUndefined();
+  expect(await balance(finance, checking)).toBe(100);
+
+  await tap("new", { addedAt: since + 1 });
+  await wallet.settle();
+  expect(await balance(finance, checking)).toBe(87.5);
+  expect(await finance.transactions()).toHaveLength(1);
+});

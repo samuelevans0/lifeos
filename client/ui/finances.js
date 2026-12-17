@@ -1142,19 +1142,9 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
         controls.length = 1;
         const holding = pick.value;
         if (holding === "off") {
-          choose("finance-primary", many ? `Turn off and drop ${taps.length} purchases` : "Turn off and drop 1 purchase", async () => {
-            await wallet.link(name, null);
-            await wallet.dismissAll(taps);
-          });
+          choose("finance-primary", "Turn off this card", () => wallet.link(name, null));
         } else if (holding) {
-          choose("finance-primary", many ? `Log all ${taps.length}` : "Log it", async () => {
-            await wallet.link(name, holding);
-            await wallet.logAll(taps, holding);
-          });
-          choose("finance-button", "Only log new ones", async () => {
-            await wallet.link(name, holding);
-            await wallet.dismissAll(taps);
-          });
+          choose("finance-primary", "Only log new purchases", () => wallet.link(name, holding));
         }
       };
       pick.addEventListener("change", () => {

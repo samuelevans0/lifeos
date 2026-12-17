@@ -22,6 +22,7 @@ export function createWalletModel(store, finance) {
   }
 
   const keyOf = (name) => name.trim().toLowerCase();
+  const predatesLink = (tap, card) => tap.addedAt < card?.since;
 
   // The transaction's id comes from the tap's, so two devices finishing the
   // same purchase write one row.
@@ -41,10 +42,15 @@ export function createWalletModel(store, finance) {
     let changed = false;
     for (const tap of waiting) {
       const card = byCard.get(keyOf(tap.card));
-      if (!card || !(tap.addedAt >= card.since)) continue;
+      if (!card) continue;
+      if (predatesLink(tap, card) || card.ignore) {
+        await store.remove(tap.id);
+        changed = true;
+        continue;
+      }
+      if (!(tap.addedAt >= card.since)) continue;
       const account = accounts.get(card.holding);
-      if (card.ignore) await store.remove(tap.id);
-      else if (account && tap.amount > 0 && tap.currency === currencyOf(account)) await finish(tap, account.id, tap.amount);
+      if (account && tap.amount > 0 && tap.currency === currencyOf(account)) await finish(tap, account.id, tap.amount);
       else continue;
       changed = true;
     }
@@ -64,7 +70,9 @@ export function createWalletModel(store, finance) {
       const unlinked = new Map();
       const unfinished = [];
       for (const tap of list) {
-        const account = accounts.get(byCard.get(keyOf(tap.card))?.holding);
+        const card = byCard.get(keyOf(tap.card));
+        if (card?.ignore || predatesLink(tap, card)) continue;
+        const account = accounts.get(card?.holding);
         if (account) unfinished.push({ ...tap, account });
         else if (unlinked.has(keyOf(tap.card))) unlinked.get(keyOf(tap.card)).taps.push(tap);
         else unlinked.set(keyOf(tap.card), { name: tap.card, taps: [tap] });
@@ -72,25 +80,14 @@ export function createWalletModel(store, finance) {
       return { unlinked: [...unlinked.values()], unfinished };
     },
 
-    // holding: an account id, or null to stop logging this card. Purchases
-    // already waiting stay as they are.
+    // The linked balance already reflects older purchases. Keep only new taps.
     async link(name, holding) {
       const since = Date.now();
       await store.put(WALLET_CARD, await cardId(name), holding ? { name: name.trim(), holding, since } : { name: name.trim(), ignore: true, since });
-    },
-
-    // Logs the purchases that need nothing more, on the account just picked.
-    async logAll(taps, holding) {
-      const account = (await finance.holdings()).find((h) => h.id === holding);
-      for (const tap of taps) {
-        if (tap.amount > 0 && tap.currency === currencyOf(account)) await finish(tap, holding, tap.amount);
-      }
+      await settle();
     },
 
     finish: (tap, amount) => finish(tap, tap.account.id, amount),
     dismiss: (tap) => store.remove(tap.id),
-    async dismissAll(taps) {
-      for (const tap of taps) await store.remove(tap.id);
-    },
   };
 }
