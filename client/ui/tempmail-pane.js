@@ -104,8 +104,7 @@ export function mountTempInbox(el, { fetchImpl = fetch, address, onOpenMessage, 
   remove.addEventListener("click", async () => {
     if (!remove.classList.contains("ml-btn-armed")) {
       remove.classList.add("ml-btn-armed");
-      remove.textContent = "";
-    remove.append("Confirm delete");
+      remove.replaceChildren("Confirm delete");
       remove.title = "";
       return;
     }

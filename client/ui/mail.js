@@ -10,6 +10,10 @@ import { mountThreadView } from "./mail-thread.js";
 import { mountCompose } from "./mail-compose.js";
 import { mountSearch } from "./mail-search.js";
 import { mountAllInboxes, mountConnectedInbox, mountConnectedThread, mountNativeInbox } from "./mail-connected.js";
+import { mountTempInbox } from "./tempmail-pane.js";
+import { mountAddressDialog } from "./tempmail-dialog.js";
+import { createTempmailRefresher } from "./tempmail.js";
+import { addressEmail } from "./tempmail-addresses.js";
 import { lineIcon } from "./line-icon.js";
 
 export function mountMail(el, { fetchImpl = fetch } = {}) {
