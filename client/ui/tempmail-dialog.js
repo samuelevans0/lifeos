@@ -4,8 +4,6 @@
 // app. It is now opened from inside Mail -- "New address" in the sidebar's
 // Temporary section, and the settings cog on an open inbox -- so it lives on
 // its own rather than inside a shell that no longer exists.
-import { lineIcon } from "./line-icon.js";
-
 const MAIL_DOMAIN = "374585.xyz";
 
 async function fetchJson(fetchImpl, path, init) {
@@ -158,6 +156,7 @@ export function mountAddressDialog(panel, { fetchImpl, address, onSaved, onClose
   function close() {
     if (closed) return;
     closed = true;
+    document.removeEventListener("keydown", onKeydown, true);
     backdrop.remove();
     onClose();
   }
@@ -174,7 +173,6 @@ export function mountAddressDialog(panel, { fetchImpl, address, onSaved, onClose
     }
   }
   document.addEventListener("keydown", onKeydown, true);
-  backdrop.addEventListener("DOMNodeRemoved", () => document.removeEventListener("keydown", onKeydown, true));
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
