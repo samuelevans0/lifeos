@@ -105,6 +105,12 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await page.locator(`.tile[data-app="${parent}"]`).click();
     await page.locator(`header a[href="#/${child}"], .ml-head a[href="#/${child}"]`).first().click();
     await page.locator(`a[href="#/settings/${child}"]`).click();
+    await page.locator(".settings-head").waitFor();
+    if (!(await page.locator(".grid").evaluate(grid => grid.inert))) fail("Home controls reachable behind settings");
+    if (child === "wishlist") {
+      await page.getByRole("checkbox", { name: "Show bought items" }).waitFor();
+      if (await page.locator('[data-section="apple-pay"]').count()) fail("Wallet controls appeared in Wishlist");
+    }
     await page.locator(`.settings-head a[href="#/${child}"]`).click();
     await page.locator(`a[href="#/${parent}"]`).first().click();
     await page.locator(`a[href="#/settings/${parent}"]`).click();
