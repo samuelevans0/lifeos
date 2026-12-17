@@ -67,8 +67,15 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   let composeUnmount = null;
   let sidebarHandle = null;
   let activeAccount = null;
+  let activeAddress = null;
+  let tempHandle = null;
+  let dialog = null;
   let mobileScreen = "list";
   let listTitle = "Mail";
+  // What the list pane is showing, as a way to show it again. A temporary
+  // address is opened from on top of one of these, so Back has somewhere
+  // real to go rather than a hardcoded "All inboxes".
+  let currentSelection = () => selectAccount("all");
   const mobileQuery = window.matchMedia("(max-width: 640px)");
 
   function closeMobileSidebar() {
