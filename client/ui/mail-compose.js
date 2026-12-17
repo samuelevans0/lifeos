@@ -85,7 +85,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
         const att = await res.json();
         if (!res.ok) throw new Error(att.error || "upload failed");
         uploaded.push(att);
-        row.textContent = `${file.name} (${att.size} bytes)`;
+        row.textContent = `${file.name} (${att.size < 1048576 ? Math.ceil(att.size / 1024) + " KB" : (att.size / 1048576).toFixed(1) + " MB"})`;
       } catch (err) {
         row.className = "ml-note ml-note-bad";
         row.textContent = `${file.name}: ${err.message}`;

@@ -20,7 +20,7 @@ export function sortAddressesNewestFirst(addresses) {
 // expired) drives the --warn/--bad coloring in app.css -- reusing the
 // chassis's existing status language rather than inventing a fourth color.
 export function formatExpiry(expiresAt, nowSec = Math.floor(Date.now() / 1000)) {
-  if (expiresAt == null) return { text: "burn manually", urgent: false };
+  if (expiresAt == null) return { text: "No expiration", urgent: false };
   const remaining = expiresAt - nowSec;
   if (remaining <= 0) return { text: "expired", urgent: true };
   const days = Math.floor(remaining / 86400);

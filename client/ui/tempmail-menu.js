@@ -57,7 +57,7 @@ function mountAddressDialog(panel, { fetchImpl, address, onSaved, onClose }) {
   const intro = document.createElement("p");
   intro.className = "tm-sub";
   intro.textContent = isEditing
-    ? "Change what this address is for, or when it burns."
+    ? "Change what this address is for, or when it expires."
     : "Leave the address name blank for a random one.";
   form.append(heading, intro);
   if (isEditing) {
@@ -127,7 +127,7 @@ function mountAddressDialog(panel, { fetchImpl, address, onSaved, onClose }) {
   const dateField = field("Burn on", date);
   const burn = document.createElement("div");
   burn.className = "tm-dialog-burn";
-  burn.append(field("Burn schedule", mode), hoursField, dateField);
+  burn.append(field("Expiration", mode), hoursField, dateField);
 
   function syncMode() {
     hoursField.hidden = mode.value !== "hours";
@@ -213,7 +213,6 @@ export function mountTempmail(el, { fetchImpl = fetch } = {}) {
   head.className = "tm-head";
   const title = document.createElement("h1");
   title.className = "tm-title";
-  title.textContent = "Temp Mail";
   title.textContent = "Temporary addresses";
   head.append(appLink("mail", "back", "Back to Mail"), title, appLink("settings/tempmail", "settings", "Temporary address settings"));
 

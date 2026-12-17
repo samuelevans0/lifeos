@@ -205,16 +205,17 @@ const CARDS = [
 ];
 
 // Secondary destinations share the parent app's active tab.
-const destinations = [
+const DOCK = [
   { id: "mail", label: "Mail", enabled: true },
-  { id: "tempmail", label: "Temporary addresses", parent: "mail", enabled: true },
   { id: "gym", label: "Gym", enabled: true },
   { id: "finances", label: "Finances", enabled: true },
+];
+const secondaryApps = [
+  { id: "tempmail", label: "Temporary addresses", parent: "mail", enabled: true },
   { id: "wishlist", label: "Wishlist", parent: "finances", enabled: true },
 ];
-const DOCK = destinations.filter(app => !app.parent);
 function activeTab(id) {
-  return destinations.find(app => app.enabled && app.id === id)?.parent || id || null;
+  return secondaryApps.find(app => app.enabled && app.id === id)?.parent || id || null;
 }
 
 // Settings is rendered as an overlay (see client/ui/settings.js's file

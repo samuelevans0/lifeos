@@ -168,7 +168,7 @@ export function mountGym(root, { store }) {
     list.textContent = "";
     if (!exercises.length) {
       const name = mode === "gym" ? "Gym" : "Bodyweight";
-      list.append(el("p", "gym-empty", `Your ${name} exercise list is empty. Add exercises in Settings.`));
+      list.append(el("p", "gym-empty", `No ${name} exercises yet.`), appLink("settings/gym", "settings", "Add exercises", true));
       return;
     }
     for (const exercise of exercises) list.append(exerciseView(exercise));
