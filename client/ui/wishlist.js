@@ -61,7 +61,7 @@ export function mountWishlist(root, { store }) {
   const head = el("header", "wishlist-head");
   const heading = el("div", "wishlist-heading");
   heading.append(el("h1", "wishlist-title", "Wishlist"));
-  head.append(appLink("finances", "back", "Back to Finances"), heading, appLink("settings/wishlist", "settings", "Finance settings"));
+  head.append(appLink("finances", "back", "Back to Finances"), heading, appLink("settings/wishlist", "settings", "Wishlist settings"));
 
   const body = el("div", "wishlist-body");
   const composer = el("form", "wishlist-composer");
@@ -281,7 +281,7 @@ export function mountWishlist(root, { store }) {
     if (!wanted.length) active.append(el("p", "wishlist-empty", "Nothing on the list."));
     for (const item of wanted) active.append(itemView(item));
     for (const item of boughtItems) bought.append(itemView(item));
-    boughtSection.hidden = !boughtItems.length;
+    boughtSection.hidden = !boughtItems.length || localStorage.getItem("wishlist.showBought") === "no";
     updateCalculator(items);
     wireSortableList(active, false);
     wireSortableList(bought, true);

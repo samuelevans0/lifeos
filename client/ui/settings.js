@@ -1295,7 +1295,7 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   head.className = "settings-head";
   const title = document.createElement("h1");
   title.className = "settings-title";
-  const app = { mail: "Mail", gym: "Gym", finances: "Finance", wishlist: "Finance", tempmail: "Temporary addresses" }[scope];
+  const app = { mail: "Mail", gym: "Gym", finances: "Finance", wishlist: "Wishlist", tempmail: "Temporary addresses" }[scope];
   title.textContent = app ? app + " settings" : "Settings";
   const back = appLink(scope || "", "back", "Back");
   head.append(back, title);
@@ -1332,7 +1332,21 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     if (scope === "gym") body.append(buildGymExercisesSection(store), buildBodyweightExercisesSection(store));
     if (scope === "mail") body.append(buildMailSection(fetchImpl), buildTempmailSection(fetchImpl));
     if (scope === "tempmail") body.append(buildTempmailSection(fetchImpl));
-    if (scope === "finances" || scope === "wishlist") body.append(buildWalletSection(fetchImpl, store));
+    if (scope === "finances") body.append(buildWalletSection(fetchImpl, store));
+    if (scope === "wishlist") {
+      const display = section("Display");
+      const label = document.createElement("label");
+      label.className = "settings-toggle-row";
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = localStorage.getItem("wishlist.showBought") !== "no";
+      toggle.addEventListener("change", () => {
+        localStorage.setItem("wishlist.showBought", toggle.checked ? "yes" : "no");
+      });
+      label.append(toggle, "Show bought items");
+      display.append(label);
+      body.append(display);
+    }
     if (body.childElementCount === 1) body.firstElementChild.open = true;
     return cleanup;
   }

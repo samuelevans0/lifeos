@@ -305,7 +305,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     const rows = el("ul", "todo-rows");
     for (const item of all) {
       rows.append(item.kind === "task"
-        ? taskRow(item.record, allTasks.filter((t) => t.parentId === item.id))
+        ? taskRow(item.record, allTasks.filter((t) => t.parentId === item.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
         : recurringRow(item.record, today));
     }
     if (!all.length) {

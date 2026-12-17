@@ -239,6 +239,8 @@ let overlayDepth = 0;
 function setOverlayOpen(open) {
   overlayDepth = Math.max(0, overlayDepth + (open ? 1 : -1));
   document.body.classList.toggle("app-open", overlayDepth > 0);
+  const dashboard = root?.querySelector(".grid");
+  if (dashboard) dashboard.inert = overlayDepth > 0;
 }
 
 let settingsMount = null;
