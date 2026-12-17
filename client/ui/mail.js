@@ -9,6 +9,7 @@ import { mountThreadList } from "./mail-threads.js";
 import { mountThreadView } from "./mail-thread.js";
 import { mountCompose } from "./mail-compose.js";
 import { mountSearch } from "./mail-search.js";
+import { mountMessageView } from "./tempmail-message.js";
 import { mountAllInboxes, mountConnectedInbox, mountConnectedThread, mountNativeInbox } from "./mail-connected.js";
 import { mountTempInbox } from "./tempmail-pane.js";
 import { mountAddressDialog } from "./tempmail-dialog.js";
@@ -38,7 +39,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   composeButton.type = "button";
   composeButton.className = "ml-btn ml-btn-primary";
   composeButton.textContent = "Compose";
-  head.append(mobileNav, title, composeButton, appLink("tempmail", "tempmail", "Temporary addresses"), appLink("settings/mail", "settings", "Mail settings"));
+  head.append(mobileNav, title, composeButton, appLink("settings/mail", "settings", "Mail settings"));
 
   const body = document.createElement("div");
   body.className = "ml-body";
