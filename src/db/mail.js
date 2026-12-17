@@ -118,7 +118,9 @@ export async function insertInboundMessage(db, row) {
 // status IS NULL`, and turns status into 'sent'/'failed' like any other
 // dispatch -- see [[Mail: scheduled send]].
 // The cap and cooldown are checked in the same statement as the write.
-const outboundBudget = `(SELECT COUNT(*) < ? AND COALESCE(MAX(COALESCE(sent_at, created_at)), 0) <= ?
+export const SEND_COOLDOWN_SECONDS = 5;
+export const SEND_DAILY_MAX = 200;
+const outboundBudget = `(SELECT COUNT(*) < ? AND COALESCE(MAX(COALESCE(sent_at, created_at)) <= ?, 1)
   FROM mail_messages WHERE direction = 'out' AND (status IS NULL OR status != 'failed')
   AND (created_at > ? OR sent_at > ?))`;
 const budgetArgs = (now, limit, cooldown) => [limit, now - cooldown, now - 86400, now - 86400];
@@ -136,7 +138,7 @@ export async function claimMailRetry(db, id, now, limit, cooldown) {
   return Boolean(row);
 }
 
-export async function insertOutboundMessage(db, row, limit, cooldown) {
+export async function insertOutboundMessage(db, row, limit = SEND_DAILY_MAX, cooldown = SEND_COOLDOWN_SECONDS) {
   const inserted = await db.prepare(
     `INSERT INTO mail_messages (id, thread_id, address_id, direction, from_addr, to_addrs, cc_addrs,
        subject, text_body, message_id_hdr, in_reply_to_hdr, references_hdr, status, scheduled_at, read_at, created_at)

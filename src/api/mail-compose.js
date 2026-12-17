@@ -1,14 +1,13 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
   getAddressById, getThread, resolveThread, insertOutboundMessage, updateOutboundStatus,
-  getMessageRow, listAttachments, attachAttachment, claimMailRetry, outboundSince,
+  getMessageRow, listAttachments, attachAttachment, claimMailRetry, outboundSince, SEND_COOLDOWN_SECONDS, SEND_DAILY_MAX,
 } from "../db/mail.js";
 import { isEmail } from "../lib/validate.js";
 
 const RECIPIENTS_MAX = 20;
 // Covers the web compose and the MCP connector, which sends through here.
-export const SEND_COOLDOWN_SECONDS = 5;
-export const SEND_DAILY_MAX = 200;
+export { SEND_COOLDOWN_SECONDS, SEND_DAILY_MAX };
 
 function sendLimited(recent) {
   return json({ error: recent.count >= SEND_DAILY_MAX
@@ -135,7 +134,12 @@ export async function handleCompose(request, env) {
     toAddrs: JSON.stringify(to), ccAddrs: cc.length ? JSON.stringify(cc) : null,
     subject, textBody: text, messageIdHdr, inReplyToHdr, referencesHdr, createdAt: now, scheduledAt,
   }, SEND_DAILY_MAX, SEND_COOLDOWN_SECONDS);
-  if (!inserted) return sendLimited(await outboundSince(env.DB, now - 86400));
+  if (!inserted) {
+    if (!body.inReplyToThreadId) {
+      await env.DB.prepare("DELETE FROM mail_threads WHERE id = ? AND message_count = 0").bind(threadId).run();
+    }
+    return sendLimited(await outboundSince(env.DB, now - 86400));
+  }
 
   for (const att of body.attachments || []) {
     await attachAttachment(env.DB, {

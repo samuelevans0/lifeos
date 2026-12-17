@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-17 -- Release gate follow-up
+
+Preview ce8fd92e passed the launch checks before the safeguards follow-up. The defensive recheck found non-atomic password revocation, wallet quota writes and duplicate formatting, concurrent mail and retry admission, and two issues in the separate MCP worker. The follow-up batches revocation, caps writes and normalizes purchase matching, checks mail admission in the write, wires the connector registration callback to D1 and narrows effective token permissions. The Glass follow-up also adds outside tap and Escape for habit menus, gives Gym weights room, brings To-do higher on phones and fixes the lock-screen and repeat labels. Latest preview and remaining design review findings still need verification before production. MCP is a separate deployment unit and was not deployed by Pages.
+
 ## 2026-12-17 -- Apple Pay starts at card linking
 
 Samuel confirmed purchases made before linking must not count. Linking clears older pending purchases, including any that sync later. The focused check verifies the starting balance stays unchanged and a new purchase is deducted once. The build passes. Production remains on the previous release: the full suite still needs reconciliation with the earlier wallet, auth and connector changes, followed by the remaining release reviews and ship checks.

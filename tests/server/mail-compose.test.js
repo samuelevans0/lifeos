@@ -209,7 +209,11 @@ describe("send limits", () => {
 
   it("admits only one simultaneous send during the cooldown", async () => {
     sendEmail.mockResolvedValue({ id: "rs_parallel" });
-    const results = await Promise.all(Array.from({ length: 12 }, send));
+    const cookie = await getAuthCookie(SELF, BASE);
+    const results = await Promise.all(Array.from({ length: 12 }, () => SELF.fetch(BASE + "/api/mail/compose", {
+      method: "POST", headers: { "content-type": "application/json", cookie, origin: BASE },
+      body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], subject: "s", text: "t" }),
+    })));
     expect(results.filter((res) => res.status === 200)).toHaveLength(1);
     expect(results.filter((res) => res.status === 429)).toHaveLength(11);
     expect(sendEmail).toHaveBeenCalledTimes(1);
