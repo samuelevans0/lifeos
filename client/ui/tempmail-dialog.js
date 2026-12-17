@@ -4,7 +4,7 @@
 // app. It is now opened from inside Mail -- "New address" in the sidebar's
 // Temporary section, and the settings cog on an open inbox -- so it lives on
 // its own rather than inside a shell that no longer exists.
-const MAIL_DOMAIN = "374585.xyz";
+import { addressEmail } from "./tempmail-addresses.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -32,10 +32,6 @@ function field(name, control, hint = "") {
 function localDate(timestamp) {
   const date = new Date(timestamp * 1000);
   return new Date(date - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-}
-
-export function addressEmail(address) {
-  return address.email || `${address.localPart}@${MAIL_DOMAIN}`;
 }
 
 export function mountAddressDialog(panel, { fetchImpl, address, onSaved, onClose }) {
