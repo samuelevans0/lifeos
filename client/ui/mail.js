@@ -155,6 +155,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   splitView.addEventListener("change", updateListVisibility);
   function openThread(threadId) {
     clearCompose();
+    threadIsTemp = false;
     panel.classList.add("ml-panel-thread-open");
     setMobileScreen("thread");
     threadUnmount?.();
@@ -172,6 +173,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   function openConnectedThread(thread) {
     clearCompose();
+    threadIsTemp = false;
     panel.classList.add("ml-panel-thread-open");
     setMobileScreen("thread");
     threadUnmount?.();
@@ -217,10 +219,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (!canLeave()) return false;
     activeAccount = null;
     listTitle = "Mail";
+    currentSelection = () => selectFolder(folderId);
     closeMobileSidebar();
     clearThread();
     clearCompose();
-    if (listHandle) listHandle.destroy();
+    destroyList();
     listEl.textContent = "";
     listHandle = mountThreadList(listEl, { fetchImpl, folderId, onOpenThread: openThread });
     if (sidebarHandle) sidebarHandle.setActive(folderId);
@@ -231,10 +234,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (!canLeave()) return false;
     activeAccount = account;
     listTitle = account === "all" ? "All inboxes" : account.email;
+    currentSelection = () => selectAccount(account);
     closeMobileSidebar();
     clearThread();
     clearCompose();
-    if (listHandle) listHandle.destroy();
+    destroyList();
     listEl.textContent = "";
     listHandle = account === "all"
       ? mountAllInboxes(listEl, {
@@ -250,13 +254,81 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (!canLeave()) return false;
     activeAccount = null;
     listTitle = "Search";
+    currentSelection = () => openSearchResults(q);
     closeMobileSidebar();
     clearThread();
     clearCompose();
-    if (listHandle) listHandle.destroy();
+    destroyList();
     listEl.textContent = "";
     listHandle = mountSearch(listEl, { fetchImpl, query: q, onOpenThread: openThread });
     setMobileScreen("list");
+  }
+
+  // A temporary address is one more inbox: picking one from the sidebar
+  // replaces the list pane exactly the way a folder or an account does, and
+  // its messages open in the same thread pane. Nothing here knows about
+  // addresses as a separate app, because they no longer are one.
+  function selectAddress(address) {
+    if (!canLeave()) return false;
+    // Composing from here sends from the SamuelOS address, not whichever
+    // account happened to be selected before this one was opened.
+    activeAccount = null;
+    activeAddress = address;
+    listTitle = addressEmail(address);
+    closeMobileSidebar();
+    clearThread();
+    clearCompose();
+    destroyList();
+    listEl.textContent = "";
+    tempHandle = mountTempInbox(listEl, {
+      fetchImpl, address,
+      onOpenMessage: openTempMessage,
+      onBack: leaveAddress,
+      onSettings: openAddressDialog,
+      onDeleted: leaveAddress,
+    });
+    if (sidebarHandle) sidebarHandle.setActiveAddress(address.id);
+    setMobileScreen("list");
+  }
+
+  // Back out of a temporary address to whatever was open before it, which is
+  // what the person asked for and not necessarily the top of the sidebar.
+  function leaveAddress() {
+    activeAddress = null;
+    destroyList();
+    currentSelection();
+  }
+
+  function destroyList() {
+    if (listHandle) { listHandle.destroy(); listHandle = null; }
+    if (tempHandle) { tempHandle.destroy(); tempHandle = null; }
+  }
+
+  function openTempMessage(messageId) {
+    clearCompose();
+    threadIsTemp = true;
+    panel.classList.add("ml-panel-thread-open");
+    setMobileScreen("thread");
+    threadUnmount?.();
+    threadEl.hidden = false;
+    updateListVisibility();
+    threadEl.textContent = "";
+    const current = mountMessageView(threadEl, {
+      fetchImpl, messageId, onBack: closeThread, onDeleted: closeThread,
+    });
+    threadUnmount = current;
+  }
+
+  function openAddressDialog(address = null) {
+    if (dialog) return;
+    dialog = mountAddressDialog(panel, {
+      fetchImpl, address,
+      onClose: () => { dialog = null; },
+      onSaved: (saved) => {
+        if (sidebarHandle) sidebarHandle.refreshAddresses().catch(() => {});
+        selectAddress(saved);
+      },
+    });
   }
 
   composeButton.addEventListener("click", () => openCompose());
