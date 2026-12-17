@@ -116,12 +116,18 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (threadEl.hidden) setMobileScreen("list");
   }
 
+  const splitView = window.matchMedia("(min-width: 1150px)");
+  function updateListVisibility() {
+    listEl.hidden = !composeEl.hidden || (!threadEl.hidden && !splitView.matches);
+  }
+  splitView.addEventListener("change", updateListVisibility);
   function openThread(threadId) {
     clearCompose();
     panel.classList.add("ml-panel-thread-open");
     setMobileScreen("thread");
-    listEl.hidden = true;
+    threadUnmount?.();
     threadEl.hidden = false;
+    updateListVisibility();
     threadEl.textContent = "";
     threadUnmount = mountThreadView(threadEl, {
       fetchImpl, threadId,
@@ -135,8 +141,9 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     clearCompose();
     panel.classList.add("ml-panel-thread-open");
     setMobileScreen("thread");
-    listEl.hidden = true;
+    threadUnmount?.();
     threadEl.hidden = false;
+    updateListVisibility();
     threadEl.textContent = "";
     threadUnmount = mountConnectedThread(threadEl, {
       fetchImpl, accountId: thread.accountId, threadId: thread.id,
@@ -259,6 +266,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     window.removeEventListener("focus", refreshVisibleInbox);
     document.removeEventListener("visibilitychange", refreshVisibleInbox);
     document.removeEventListener("keydown", onKeydown);
+    splitView.removeEventListener("change", updateListVisibility);
     mobileQuery.removeEventListener("change", applyViewportChrome);
     clearThread();
     clearCompose();

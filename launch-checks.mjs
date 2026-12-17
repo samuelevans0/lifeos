@@ -99,6 +99,19 @@ export default async ({ page, context, url, view, fail, warn }) => {
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)
     .map((c) => c.dataset.card).join(','));
   if (order !== 'habits,todo') fail(`home cards are ${order}, expected habits,todo`);
+  const tabs = await page.locator(".dock .tile").evaluateAll(nodes => nodes.map(n => n.dataset.app));
+  if (tabs.join(",") !== "home,mail,gym,finances") fail("Unexpected app destinations: " + tabs.join(","));
+  for (const [parent, child] of [["finances", "wishlist"], ["mail", "tempmail"]]) {
+    await page.locator(`.tile[data-app="${parent}"]`).click();
+    await page.locator(`header a[href="#/${child}"], .ml-head a[href="#/${child}"]`).first().click();
+    await page.locator(`a[href="#/settings/${child}"]`).click();
+    await page.locator(`.settings-head a[href="#/${child}"]`).click();
+    await page.locator(`a[href="#/${parent}"]`).first().click();
+    await page.locator(`a[href="#/settings/${parent}"]`).click();
+    await page.locator(`.settings-head a[href="#/${parent}"]`).click();
+    await page.locator('.tile[data-app="home"]').click();
+  }
+
   // Each dock label stays inside its own tile on a phone.
   const spill = await page.evaluate(() => [...document.querySelectorAll('.tile-label')]
     .filter((l) => l.scrollWidth > l.closest('.tile').clientWidth + 1).map((l) => l.textContent));

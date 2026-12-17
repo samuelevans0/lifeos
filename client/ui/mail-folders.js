@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 // The folder sidebar: Inbox and Archive first (system, undeletable), then
 // custom folders, each with an unread badge. A search field pinned above
 // the list. Same fetchJson/row-click convention as client/ui/tempmail-inbox.js.
@@ -50,7 +51,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   addButton.setAttribute("aria-label", "Create folder");
   addForm.append(addInput, addButton);
 
-  el.append(searchForm, accountsList, list, addForm);
+  el.append(searchForm, accountsList, appLink("tempmail", "tempmail", "Temporary addresses", true), list, addForm);
 
   let folders = [];
   let activeId = null;

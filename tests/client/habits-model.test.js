@@ -541,3 +541,13 @@ describe("editing a quantity habit after creation", () => {
     expect(today).toMatchObject({ kind: "check", target: 1, unit: null, value: 3 });
   });
 });
+
+it("resumes today across overlapping group and individual freezes without losing yesterday", async () => {
+  const { model } = await freshModel();
+  const id = await model.add({ name: "Read", kind: "check" }, "2026-08-01");
+  await model.freeze(id, "", "2026-08-02", "2026-08-09");
+  await model.freeze("ALL", "", "2026-08-03", "2026-08-05");
+  await model.resumeAll("2026-08-03");
+  expect((await model.load("2026-08-03")).habits[0].frozen).toBe(false);
+  expect((await model.load("2026-08-02")).habits[0].frozen).toBe(true);
+});

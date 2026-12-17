@@ -3550,3 +3550,39 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 @media (prefers-reduced-transparency: reduce) {
   .dock { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Shared navigation and touch feedback */
+.app-link { display:inline-flex; align-items:center; gap:.55rem; justify-content:center; color:var(--ink); text-decoration:none; min-width:44px; min-height:44px; flex:none; border-radius:50%; }
+.app-link:active { background:var(--field); transform:scale(.94); }
+.greeting { position:relative; padding-right:3rem; }
+.greeting .app-link { position:absolute; top:0; right:0; }
+.tile-label { font-size:clamp(11px, 3vw, 13px); }
+.settings-head,.gym-head,.wishlist-head,.tm-head,.finance-head { display:flex; align-items:center; gap:.5rem; }
+:is(.gym-head,.wishlist-head,.tm-head) .app-link:last-child { margin-left:auto; }
+:is(.settings-head,.tm-head,.finance-head,.wishlist-head,.gym-head) h1 { min-width:0; overflow-wrap:anywhere; }
+.finance-head { flex-wrap:wrap; }
+.finance-head-actions { margin-left:auto; max-width:100%; align-items:center; }
+.habits [data-level=warm] { color:#ffc581; }
+.habits [data-level=hot] { color:#ff766f; font-weight:650; }
+.todo-row:has(.todo-children) { flex-wrap:wrap; row-gap:0; }
+.todo-children { flex-basis:100%; list-style:none; margin:0 0 .5rem .7rem; padding-left:1rem; border-left:1px solid var(--line); min-width:0; }
+.todo-child { display:flex; align-items:center; gap:.65rem; min-height:44px; }
+.todo-child:has(:checked) .todo-title { text-decoration:line-through; color:var(--dim); }
+.ml-sidebar .app-link { justify-content:flex-start; border-radius:var(--r-sm); padding:.5rem; font-size:var(--t-sm); white-space:normal; }
+.ml-list-pane { background:linear-gradient(160deg,rgba(150,165,240,.045),transparent 60%); }
+.ml-thread-row { padding-block:1rem; border-color:var(--line); }
+.ml-thread-row-unread { background:rgba(149,157,251,.065); }
+.ml-thread-sender { letter-spacing:-.015em; }
+.ml-compose-actions { position:sticky; bottom:0; background:var(--bg); padding:.55rem 0; flex-wrap:wrap; }
+@media (min-width:1150px) {
+  .ml-panel-thread-open .ml-body { grid-template-columns:14rem minmax(19rem, 32%) minmax(0,1fr); }
+  .ml-panel-thread-open .ml-list-pane { display:flex; flex-direction:column; border-right:1px solid var(--line); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes app-arrive { from { opacity:.35; transform:translateY(9px); } }
+  @keyframes habit-hit { 45% { transform:scale(1.13); } }
+  :is(.gym-body,.settings-body,.ml-body,.tm-body,.wishlist-body,.finance-body,.ml-thread-view,.ml-compose,.todo-sheet) { animation:app-arrive .24s ease-out; }
+  .habit-row:active,.todo-child:active,.tile:active { transform:scale(.97); }
+  .habit-row,.todo-child,.app-link { transition:transform .18s ease,background-color .18s ease; }
+  .habit-row:active .check { animation:habit-hit .26s ease-out; }
+}

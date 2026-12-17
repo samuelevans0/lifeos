@@ -204,19 +204,18 @@ const CARDS = [
   todoCard(),
 ];
 
-// Eight slots. "mail" replaces the never-built "timer" placeholder --
-// Phase 5b's scope decision (see the design doc and
-// [[2026-09-03 Phase 5b (My Email absorption) scope decided]]): giving up
-// the unbuilt Phase 6 reservation rather than growing the dock past five
-// tiles or merging Mail into Temp Mail's tile. Gym is the first later app to
-// intentionally grow the dock: Samuel wants it alongside the daily tools,
-// not hidden behind Settings or folded into another app. Finances (2026-11-17)
-// follows the same reasoning.
-const DOCK = [
+// Secondary destinations share the parent app's active tab.
+const destinations = [
   { id: "mail", label: "Mail", enabled: true },
+  { id: "tempmail", label: "Temporary addresses", parent: "mail", enabled: true },
   { id: "gym", label: "Gym", enabled: true },
   { id: "finances", label: "Finances", enabled: true },
+  { id: "wishlist", label: "Wishlist", parent: "finances", enabled: true },
 ];
+const DOCK = destinations.filter(app => !app.parent);
+function activeTab(id) {
+  return destinations.find(app => app.enabled && app.id === id)?.parent || id || null;
+}
 
 // Settings is rendered as an overlay (see client/ui/settings.js's file
 // comment for why: reusing renderShell's cards/dock grid would tear down and
@@ -541,12 +540,12 @@ function syncOverlaysWithHash() {
   if (settings) {
     closeSettings();
     closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings(settings[1]);
-    if (shellHandle) shellHandle.setActiveApp(({tempmail:"mail", wishlist:"finances"})[settings[1]] || settings[1] || null);
+    if (shellHandle) shellHandle.setActiveApp(activeTab(settings[1]));
     return;
   }
   if (location.hash === "#/tempmail") {
     closeSettings(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
-    if (shellHandle) shellHandle.setActiveApp("mail");
+    if (shellHandle) shellHandle.setActiveApp(activeTab("tempmail"));
     return;
   }
   if (location.hash === "#/mail") {
@@ -561,7 +560,7 @@ function syncOverlaysWithHash() {
   }
   if (location.hash === "#/wishlist") {
     closeSettings(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
-    if (shellHandle) shellHandle.setActiveApp("finances");
+    if (shellHandle) shellHandle.setActiveApp(activeTab("wishlist"));
     return;
   }
   if (location.hash === "#/finances") {

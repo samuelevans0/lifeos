@@ -303,6 +303,16 @@ export function createHabitsModel(store) {
       return pauseRecordId;
     },
 
+    // Inclusive end dates: resume today without losing earlier paused days.
+    async resumeAll(today) {
+      const { pauses } = await readAll();
+      for (const { id, ...pause } of pauses) {
+        if (!isPaused([pause], pause.habitId, today)) continue;
+        if (pause.from === today) await store.remove(id);
+        else await store.put("habit_pause", id, { ...pause, to: addDays(today, -1) });
+      }
+    },
+
     // Ends a RUNNING freeze early by pulling `to` back to today -- it never
     // removes the record. The history of why a streak survived a gap has to
     // stay auditable, so this is always a store.put on the same id.
