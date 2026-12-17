@@ -107,7 +107,21 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (composeEl.hidden) setMobileScreen("list");
   }
 
+  let dirty = false;
+  composeEl.addEventListener("input", () => { dirty = true; });
+  composeEl.addEventListener("change", () => { dirty = true; });
+  function canLeave() {
+    return !dirty || window.confirm("Discard this unsent message?");
+  }
+  function warnBeforeUnload(event) {
+    if (dirty) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
+  window.addEventListener("beforeunload", warnBeforeUnload);
   function clearCompose() {
+    dirty = false;
     composeEl.hidden = true;
     composeEl.textContent = "";
     if (composeUnmount) { composeUnmount(); composeUnmount = null; }
@@ -158,6 +172,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function openCompose(prefill = {}) {
+    if (!composeEl.hidden) return;
     clearThread();
     panel.classList.add("ml-panel-compose-open");
     setMobileScreen("compose");
@@ -168,16 +183,18 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
       fetchImpl,
       prefill: { ...(activeAccount && activeAccount !== "all" && activeAccount.provider !== "samuelos"
         ? { connectedAccountId: activeAccount.id } : {}), ...prefill },
-      onSent: closeCompose, onCancel: closeCompose,
+      onSent: () => { dirty = false; closeCompose(); }, onCancel: closeCompose,
     });
   }
 
   function closeCompose() {
+    if (!canLeave()) return;
     clearCompose();
     if (listHandle) listHandle.refresh().catch(() => {});
   }
 
   function selectFolder(folderId) {
+    if (!canLeave()) return;
     activeAccount = null;
     listTitle = "Mail";
     closeMobileSidebar();
@@ -191,6 +208,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function selectAccount(account) {
+    if (!canLeave()) return;
     activeAccount = account;
     listTitle = account === "all" ? "All inboxes" : account.email;
     closeMobileSidebar();
@@ -209,6 +227,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function openSearchResults(q) {
+    if (!canLeave()) return;
     activeAccount = null;
     listTitle = "Search";
     closeMobileSidebar();
@@ -261,7 +280,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   window.addEventListener("focus", refreshVisibleInbox);
   document.addEventListener("visibilitychange", refreshVisibleInbox);
 
-  return () => {
+  function unmount() {
+    window.removeEventListener("beforeunload", warnBeforeUnload);
     window.clearInterval(refreshTimer);
     window.removeEventListener("focus", refreshVisibleInbox);
     document.removeEventListener("visibilitychange", refreshVisibleInbox);
@@ -272,5 +292,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     clearCompose();
     if (listHandle) listHandle.destroy();
     if (sidebarHandle) sidebarHandle.destroy();
-  };
+  }
+  unmount.canLeave = canLeave;
+  return unmount;
 }

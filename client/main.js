@@ -533,6 +533,10 @@ function closeMail() {
 // instead of three independently-maintained ones.
 function syncOverlaysWithHash() {
   if (!shellHandle) return;
+  if (mailOpen && location.hash !== "#/mail" && mailUnmount?.canLeave && !mailUnmount.canLeave()) {
+    history.replaceState(null, "", "#/mail");
+    return;
+  }
   // One decision for both overlays rather than two independently-maintained
   // ones, for the reason the original comment gives: a direct link, a dock
   // tile and an in-screen close button must all funnel through the same place.
