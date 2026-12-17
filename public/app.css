@@ -2883,8 +2883,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   white-space: nowrap;
 }
 .ml-temp-actions { display: flex; gap: 0.35rem; }
-.ml-temp-list { min-height: 0; overflow: hidden; }
-.ml-temp-list .tm-inbox-pane { height: 100%; }
+.ml-temp-list { height: 100%; }
 .ml-btn-armed { color: var(--bad); border-color: var(--bad); }
 
 /* --- Thread list -------------------------------------------------------- */
@@ -3377,7 +3376,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     font-size: var(--t-base);
   }
   .ml-thread-list { padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 5rem)); }
-  .ml-temp-list .tm-inbox-pane { padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 5rem)); }
+  .ml-temp-list { padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 5rem)); }
   .ml-thread-row {
     display: block;
     min-height: 4.75rem;

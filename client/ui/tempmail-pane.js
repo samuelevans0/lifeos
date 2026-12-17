@@ -71,10 +71,13 @@ export function mountTempInbox(el, { fetchImpl = fetch, address, onOpenMessage, 
   head.append(back, title, actions, burn);
 
   const listEl = document.createElement("div");
-  listEl.className = "ml-temp-list";
   el.append(head, listEl);
 
   let inboxHandle = mountInboxPane(listEl, { fetchImpl, addressId: address.id, onOpenMessage });
+  // mountInboxPane owns its container's class, so this goes on after it has
+  // set its own: the pane is the scrolling row of this grid, and Mail needs
+  // to say so.
+  listEl.classList.add("ml-temp-list");
 
   function paintHeader() {
     name.textContent = addressDisplayName(address);
