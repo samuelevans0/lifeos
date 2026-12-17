@@ -13,7 +13,7 @@ import { progressRing } from "./progress-ring.js";
 // only, never `innerHTML`.
 // ---------------------------------------------------------------------------
 
-function buildRow(habit, model, refresh) {
+function buildRow(habit, model, refresh, menus) {
   const row = document.createElement("li");
   row.className = "habit-row";
   row.classList.toggle("habit-row-done", habit.done);
@@ -279,7 +279,10 @@ function buildRow(habit, model, refresh) {
     archiveItem.setAttribute("aria-label", `Archive ${habit.name}`);
   }
 
+  let menuEvents;
   function closeMenu() {
+    menuEvents?.abort();
+    if (menus.close === closeMenu) menus.close = null;
     menu.hidden = true;
     menuButton.setAttribute("aria-expanded", "false");
     disarmArchive();
@@ -332,13 +335,20 @@ function buildRow(habit, model, refresh) {
   menuButton.addEventListener("click", (event) => {
     event.stopPropagation();
     const opening = menu.hidden;
-    for (const other of document.querySelectorAll(".row-menu-items")) {
-      if (other !== menu) other.hidden = true;
-    }
-    for (const other of document.querySelectorAll(".row-menu-button")) {
-      if (other !== menuButton) other.setAttribute("aria-expanded", "false");
-    }
     if (opening) {
+      menus.close?.();
+      menus.close = closeMenu;
+      menuEvents = new AbortController();
+      const options = { capture: true, signal: menuEvents.signal };
+      document.addEventListener("pointerdown", (event) => {
+        if (!menuWrap.contains(event.target)) closeMenu();
+      }, options);
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        closeMenu();
+        menuButton.focus();
+      }, options);
       menu.hidden = false;
       menu.classList.remove("row-menu-items-right");
       const edge = menu.closest(".card")?.getBoundingClientRect().left ?? 0;
@@ -521,6 +531,7 @@ export async function mountHabits(el, model) {
   empty.className = "habits-empty";
   empty.textContent = "No habits yet.";
 
+  const menus = { close: null };
   async function refresh() {
     const state = await model.load(currentToday());
     const day = dayProgress(state.habits);
@@ -528,11 +539,12 @@ export async function mountHabits(el, model) {
     ring.set(day.done, day.total);
     left.textContent = day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
     caption.textContent = streakText(state.overall);
+    menus.close?.();
     list.textContent = "";
     if (state.habits.length === 0) {
       list.append(empty);
     } else {
-      for (const habit of state.habits) list.append(buildRow(habit, model, refresh));
+      for (const habit of state.habits) list.append(buildRow(habit, model, refresh, menus));
 
       // Wired on the CONTAINER, once, rather than on every row -- the same
       // shared module the Tasks card uses (client/ui/dnd.js). Nothing here

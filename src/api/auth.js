@@ -1,8 +1,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import { getVault, verifyAuthToken, setPassword } from "../db/vault.js";
-import { createSession, revokeSession, revokeAll, revokeOthers, listSessions, revokeById, sessionId } from "../db/sessions.js";
+import { createSession, revokeSession, listSessions, revokeById, sessionId } from "../db/sessions.js";
 import { countAttempt, clearAttempts, tooMany } from "../lib/attempts.js";
-import { forgetWalletKey } from "./wallet.js";
 import { sessionCookie, clearCookie, readCookie, SESSION_TTL_MS } from "../lib/session.js";
 
 // Pre-auth by necessity: the client needs the salt and iteration count to
@@ -57,8 +56,10 @@ export async function handleRevokeSession(request, env) {
 }
 
 export async function handleRevokeAll(request, env) {
-  await revokeAll(env.DB);
-  await forgetWalletKey(env);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions"),
+    env.DB.prepare("DELETE FROM wallet_state WHERE id = 1"),
+  ]);
   return json({ ok: true }, 200, { "set-cookie": clearCookie() });
 }
 
@@ -75,9 +76,6 @@ export async function handlePassword(request, env) {
   if (!(await verifyAuthToken(env.DB, body.currentAuthToken))) throw new HttpError(403, "wrong password");
   await clearAttempts(env.DB, request);
 
-  await setPassword(env.DB, body.newAuthToken);
-  // Whoever knew the old password may hold a session; only this device stays.
-  await revokeOthers(env.DB, readCookie(request));
-  await forgetWalletKey(env);
+  await setPassword(env.DB, body.newAuthToken, readCookie(request));
   return json({ ok: true });
 }

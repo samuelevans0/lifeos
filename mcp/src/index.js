@@ -386,14 +386,17 @@ const apiHandler = {
   },
 };
 
-const provider = new OAuthProvider({
+const makeProvider = (db) => new OAuthProvider({
   apiRoute: "/mcp",
   apiHandler,
   defaultHandler,
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
-  clientRegistrationCallback: checkRegistration,
+  clientRegistrationCallback: (options) => checkRegistration(options, db),
+  tokenExchangeCallback: ({ props, requestedScope }) => ({
+    accessTokenProps: { ...props, permissions: requestedScope.filter((scope) => props?.permissions?.includes(scope)) },
+  }),
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES],
   resourceMetadata: { scopes_supported: [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES], resource_name: "SamuelOS" },
@@ -402,7 +405,7 @@ const provider = new OAuthProvider({
 // Private connector: nothing it serves belongs in a search index.
 export default {
   async fetch(request, env, ctx) {
-    const response = await provider.fetch(request, env, ctx);
+    const response = await makeProvider(env.DB).fetch(request, env, ctx);
     if (response.status === 101) return response;
     const out = new Response(response.body, response);
     out.headers.set("x-robots-tag", "noindex, nofollow");

@@ -108,6 +108,7 @@ export async function insertInboundMessage(db, row) {
   await db.prepare(
     "UPDATE mail_threads SET last_message_at = ?, message_count = message_count + 1, unread_count = unread_count + 1, updated_at = ? WHERE id = ?"
   ).bind(row.createdAt, row.createdAt, row.threadId).run();
+  return true;
 }
 
 // status is NULL for a scheduled send that hasn't fired yet -- SQLite's
@@ -116,30 +117,42 @@ export async function insertInboundMessage(db, row) {
 // pass (src/api/tick.js) finds these via `scheduled_at IS NOT NULL AND
 // status IS NULL`, and turns status into 'sent'/'failed' like any other
 // dispatch -- see [[Mail: scheduled send]].
-// Outbound messages created since `sinceSec`: how many, and the newest.
-// A failed send does not use up the cooldown or the daily cap.
-export async function outboundSince(db, sinceSec) {
-  const row = await db
-    .prepare("SELECT COUNT(*) AS count, MAX(created_at) AS last FROM mail_messages WHERE direction = 'out' AND created_at > ? AND (status IS NULL OR status != 'failed')")
-    .bind(sinceSec)
-    .first();
-  return { count: row?.count || 0, last: row?.last ?? null };
+// The cap and cooldown are checked in the same statement as the write.
+const outboundBudget = `(SELECT COUNT(*) < ? AND COALESCE(MAX(COALESCE(sent_at, created_at)), 0) <= ?
+  FROM mail_messages WHERE direction = 'out' AND (status IS NULL OR status != 'failed')
+  AND (created_at > ? OR sent_at > ?))`;
+const budgetArgs = (now, limit, cooldown) => [limit, now - cooldown, now - 86400, now - 86400];
+
+export async function outboundSince(db, since) {
+  return db.prepare(`SELECT COUNT(*) AS count, MAX(COALESCE(sent_at, created_at)) AS last
+    FROM mail_messages WHERE direction = 'out' AND (status IS NULL OR status != 'failed')
+    AND (created_at > ? OR sent_at > ?)`).bind(since, since).first();
 }
 
-export async function insertOutboundMessage(db, row) {
-  await db.prepare(
+export async function claimMailRetry(db, id, now, limit, cooldown) {
+  const row = await db.prepare(`UPDATE mail_messages SET status = 'sending', error = NULL, sent_at = ?
+    WHERE id = ? AND direction = 'out' AND status = 'failed' AND ${outboundBudget} RETURNING id`)
+    .bind(now, id, ...budgetArgs(now, limit, cooldown)).first();
+  return Boolean(row);
+}
+
+export async function insertOutboundMessage(db, row, limit, cooldown) {
+  const inserted = await db.prepare(
     `INSERT INTO mail_messages (id, thread_id, address_id, direction, from_addr, to_addrs, cc_addrs,
        subject, text_body, message_id_hdr, in_reply_to_hdr, references_hdr, status, scheduled_at, read_at, created_at)
-     VALUES (?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     SELECT ?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${outboundBudget} RETURNING id`
   ).bind(
     row.id, row.threadId, row.addressId, row.fromAddr, row.toAddrs, row.ccAddrs,
     row.subject, row.textBody, row.messageIdHdr, row.inReplyToHdr, row.referencesHdr,
     row.scheduledAt ? null : "sending", row.scheduledAt ?? null, row.createdAt, row.createdAt,
-  ).run();
+    ...budgetArgs(row.createdAt, limit, cooldown),
+  ).first();
+  if (!inserted) return false;
   await syncSearch(db, { id: row.id, subject: row.subject, fromAddr: null, fromName: null, textBody: row.textBody });
   await db.prepare(
     "UPDATE mail_threads SET last_message_at = ?, message_count = message_count + 1, updated_at = ? WHERE id = ?"
   ).bind(row.createdAt, row.createdAt, row.threadId).run();
+  return true;
 }
 
 // If this bookkeeping write itself fails, the caller (src/api/mail-compose.js)

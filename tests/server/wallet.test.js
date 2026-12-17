@@ -120,6 +120,14 @@ describe("POST /api/wallet", () => {
     expect(await rows("finance_txn")).toHaveLength(1);
   });
 
+  it("recognizes the same purchase when its amount is formatted differently", async () => {
+    await link();
+    const key = await connect();
+    await pay(key, { amount: "$12.50" });
+    await pay(key, { amount: "US$12.5" });
+    expect(await rows("finance_txn")).toHaveLength(1);
+  });
+
   it("logs the same purchase again after a minute", async () => {
     await link();
     const key = await connect();
@@ -139,6 +147,7 @@ describe("POST /api/wallet", () => {
     expect(answers.filter((r) => r.status === 200)).toHaveLength(5);
     expect(answers.find((r) => r.status === 429).headers.get("retry-after")).toBeTruthy();
     expect(await rows("finance_txn")).toHaveLength(5);
+    expect(await env.DB.prepare("SELECT count FROM wallet_state").first("count")).toBe(HOURLY_LIMIT);
   });
 
   it("sorts after every stored row, so a device ahead on the clock still pulls it", async () => {

@@ -18,7 +18,7 @@ function buildPanel(mode) {
 
   const heading = document.createElement("h1");
   heading.className = "auth-heading";
-  heading.textContent = mode === "setup" ? "First run" : "Welcome back";
+  heading.textContent = mode === "setup" ? "First run" : "SamuelOS";
 
   panel.append(heading);
   if (mode === "setup") {

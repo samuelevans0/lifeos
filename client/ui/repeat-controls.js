@@ -27,9 +27,9 @@ const NTH_LABELS = ["1st", "2nd", "3rd", "4th", "5th"];
 // no matching <option> to select.)
 export const REPEAT_KINDS = [
   { value: "", label: "Does not repeat" },
-  { value: "days", label: "Every N days" },
+  { value: "days", label: "Daily interval" },
   { value: "weekdays", label: "On chosen weekdays" },
-  { value: "weeks", label: "Every N weeks" },
+  { value: "weeks", label: "Weekly interval" },
   { value: "monthlyDate", label: "Monthly, on this date" },
   { value: "monthlyNth", label: "Monthly, on a weekday" },
   { value: "yearly", label: "Yearly" },

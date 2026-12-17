@@ -42,15 +42,18 @@ async function readFields(request) {
 
 // Checks the key and counts this request in one statement, so parallel
 // requests cannot all pass under the limit. No row back means a wrong key.
-function countUse(env, keyHash, now) {
-  return env.DB
+async function countUse(env, keyHash, now) {
+  const counted = await env.DB
     .prepare(`UPDATE wallet_state SET
         count = CASE WHEN window_start <= ?1 THEN 1 ELSE count + 1 END,
         window_start = CASE WHEN window_start <= ?1 THEN ?2 ELSE window_start END
-      WHERE id = 1 AND token_hash = ?3
+      WHERE id = 1 AND token_hash = ?3 AND (window_start <= ?1 OR count < ?4)
       RETURNING count, window_start`)
-    .bind(now - HOUR_MS, now, keyHash)
+    .bind(now - HOUR_MS, now, keyHash, HOURLY_LIMIT)
     .first();
+  if (counted) return counted;
+  return env.DB.prepare("SELECT count + 1 AS count, window_start FROM wallet_state WHERE id = 1 AND token_hash = ? AND count >= ?")
+    .bind(keyHash, HOURLY_LIMIT).first();
 }
 
 async function findAccount(env, card) {
@@ -105,7 +108,7 @@ async function logPurchase(request, env) {
     ? { holding: account.id, kind: refund ? "deposit" : "withdraw", amount, date, note: merchant, addedAt: now }
     : { card, merchant, amount, currency, refund, amountText, date, addedAt: now };
 
-  const repeat = await sha256Hex(JSON.stringify([card.toLowerCase(), merchant.toLowerCase(), amountText]));
+  const repeat = await sha256Hex(JSON.stringify([card.toLowerCase(), merchant.toLowerCase(), amount === null ? amountText : [amount, currency, refund]]));
   const claim = crypto.randomUUID();
   // The claim and the record land together or not at all, so a failed write
   // never makes the retry look like a repeat. updated_at is kept past every

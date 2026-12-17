@@ -1,7 +1,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
   getAddressById, getThread, resolveThread, insertOutboundMessage, updateOutboundStatus,
-  getMessageRow, listAttachments, attachAttachment, outboundSince,
+  getMessageRow, listAttachments, attachAttachment, claimMailRetry, outboundSince,
 } from "../db/mail.js";
 import { isEmail } from "../lib/validate.js";
 
@@ -9,6 +9,12 @@ const RECIPIENTS_MAX = 20;
 // Covers the web compose and the MCP connector, which sends through here.
 export const SEND_COOLDOWN_SECONDS = 5;
 export const SEND_DAILY_MAX = 200;
+
+function sendLimited(recent) {
+  return json({ error: recent.count >= SEND_DAILY_MAX
+    ? `${SEND_DAILY_MAX} emails in the last 24 hours. Try again later.`
+    : "Wait a few seconds before sending another email." }, 429);
+}
 
 function toList(value) {
   const arr = Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value] : [];
@@ -98,12 +104,7 @@ export async function handleCompose(request, env) {
 
   const now = Math.floor(Date.now() / 1000);
   const recent = await outboundSince(env.DB, now - 86400);
-  if (recent.count >= SEND_DAILY_MAX) {
-    return json({ error: `${SEND_DAILY_MAX} emails in the last 24 hours. Try again later.` }, 429);
-  }
-  if (recent.last != null && now - recent.last < SEND_COOLDOWN_SECONDS) {
-    return json({ error: "Wait a few seconds before sending another email." }, 429);
-  }
+  if (recent.count >= SEND_DAILY_MAX || (recent.last != null && now - recent.last < SEND_COOLDOWN_SECONDS)) return sendLimited(recent);
   let scheduledAt = null;
   if (body.scheduledAt != null) {
     scheduledAt = Math.floor(Number(body.scheduledAt));
@@ -129,11 +130,12 @@ export async function handleCompose(request, env) {
   const id = crypto.randomUUID();
   const domain = env.PERSONAL_MAIL_DOMAIN || "";
   const messageIdHdr = `<${id}@${domain}>`;
-  await insertOutboundMessage(env.DB, {
+  const inserted = await insertOutboundMessage(env.DB, {
     id, threadId, addressId: from.id, fromAddr: `${from.localPart}@${domain}`,
     toAddrs: JSON.stringify(to), ccAddrs: cc.length ? JSON.stringify(cc) : null,
     subject, textBody: text, messageIdHdr, inReplyToHdr, referencesHdr, createdAt: now, scheduledAt,
-  });
+  }, SEND_DAILY_MAX, SEND_COOLDOWN_SECONDS);
+  if (!inserted) return sendLimited(await outboundSince(env.DB, now - 86400));
 
   for (const att of body.attachments || []) {
     await attachAttachment(env.DB, {
@@ -156,7 +158,8 @@ export async function handleRetryMessage(request, env, url) {
   const row = await getMessageRow(env.DB, id);
   if (!row) throw new HttpError(404, "not found");
   if (row.status !== "failed") return json({ error: "only failed sends can be retried" }, 409);
-  await updateOutboundStatus(env.DB, id, { status: "sending", error: null });
+  const now = Math.floor(Date.now() / 1000);
+  if (!(await claimMailRetry(env.DB, id, now, SEND_DAILY_MAX, SEND_COOLDOWN_SECONDS))) return sendLimited(await outboundSince(env.DB, now - 86400));
   const result = await dispatch(env, id);
   if (!result.ok) return json({ error: result.error, id, status: "failed" }, 502);
   return json({ id, status: "sent" });

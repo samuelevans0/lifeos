@@ -40,10 +40,12 @@ export async function verifyAuthToken(db, authToken) {
   return timingSafeEqual(candidate, vault.password_hash);
 }
 
-export async function setPassword(db, authToken) {
+export async function setPassword(db, authToken, keepToken) {
   const passwordSalt = crypto.randomUUID();
-  await db
-    .prepare("UPDATE vault SET password_hash = ?, password_salt = ? WHERE id = 1")
-    .bind(await hashAuthToken(authToken, passwordSalt), passwordSalt)
-    .run();
+  await db.batch([
+    db.prepare("UPDATE vault SET password_hash = ?, password_salt = ? WHERE id = 1")
+      .bind(await hashAuthToken(authToken, passwordSalt), passwordSalt),
+    db.prepare("DELETE FROM sessions WHERE token != ?").bind(keepToken || ""),
+    db.prepare("DELETE FROM wallet_state WHERE id = 1"),
+  ]);
 }

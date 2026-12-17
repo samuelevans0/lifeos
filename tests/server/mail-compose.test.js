@@ -207,6 +207,14 @@ describe("send limits", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
+  it("admits only one simultaneous send during the cooldown", async () => {
+    sendEmail.mockResolvedValue({ id: "rs_parallel" });
+    const results = await Promise.all(Array.from({ length: 12 }, send));
+    expect(results.filter((res) => res.status === 200)).toHaveLength(1);
+    expect(results.filter((res) => res.status === 429)).toHaveLength(11);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
   it("the daily cap refuses the next send once 200 went out in 24 hours", async () => {
     sendEmail.mockResolvedValue({ id: "rs_d" });
     const old = Math.floor(Date.now() / 1000) - 3600;
