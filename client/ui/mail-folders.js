@@ -1,7 +1,16 @@
 import { appLink } from "./app-link.js";
-// The folder sidebar: Inbox and Archive first (system, undeletable), then
-// custom folders, each with an unread badge. A search field pinned above
-// the list. Same fetchJson/row-click convention as client/ui/tempmail-inbox.js.
+// The Mail sidebar: accounts, temporary addresses, then folders -- each with
+// an unread badge. A search field pinned above the list. Same fetchJson/
+// row-click convention as client/ui/tempmail-inbox.js.
+//
+// Temporary addresses sit here rather than in their own app: they are one more
+// kind of inbox, so they belong beside the other inboxes instead of behind a
+// second dock icon. They keep their own row shape -- an address is not a
+// folder -- and the one fact about an address worth seeing without opening it
+// is how much life it has left, so each row carries its burn bar.
+
+import { addressDisplayName, addressEmail, expiryProgress, formatExpiry, sortAddressesNewestFirst } from "./tempmail-addresses.js";
+import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -11,10 +20,31 @@ async function fetchJson(fetchImpl, path, init) {
 }
 
 export function prefetchMail(fetchImpl) {
-  return fetchImpl("/api/mail/folders").catch(() => {});
+  return Promise.allSettled([
+    fetchImpl("/api/mail/folders").catch(() => {}),
+    fetchImpl("/api/tempmail/addresses").catch(() => {}),
+  ]);
 }
 
-export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, onSelectAccount }) {
+// What the rendered address rows depend on. The refresher re-fetches while an
+// inbox is open and nearly every pass returns exactly what is already on
+// screen; rebuilding anyway made a still sidebar flicker and threw away its
+// scroll position. The burn bar is bucketed to a percent so it advances
+// visibly without forcing a rebuild on every pass.
+function addressSignature(addresses, nowSec = Math.floor(Date.now() / 1000)) {
+  return addresses
+    .map((a) => {
+      const left = expiryProgress(a, nowSec);
+      return [
+        a.id, a.label || "", a.unreadCount || 0,
+        formatExpiry(a.expiresAt, nowSec).text,
+        left == null ? "-" : Math.round(left * 100),
+      ].join(":");
+    })
+    .join("|");
+}
+
+export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, onSelectAccount, onSelectAddress, onCreateAddress }) {
   el.textContent = "";
   el.className = "ml-sidebar";
 
@@ -35,6 +65,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   list.className = "ml-folder-list";
   const accountsList = document.createElement("div");
   accountsList.className = "ml-account-list";
+  const tempList = document.createElement("div");
+  tempList.className = "ml-temp-list";
 
   const addForm = document.createElement("form");
   addForm.className = "ml-folder-add";
@@ -51,11 +83,13 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   addButton.setAttribute("aria-label", "Create folder");
   addForm.append(addInput, addButton);
 
-  el.append(searchForm, accountsList, appLink("tempmail", "tempmail", "Temporary addresses", true), list, addForm);
+  el.append(searchForm, accountsList, tempList, list, addForm);
 
   let folders = [];
+  let addresses = [];
   let activeId = null;
   let activeAccountId = "all";
+  let activeAddressId = null;
   let accounts = [];
 
   function paintAccounts() {
@@ -100,6 +134,85 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     }
   }
 
+  // The temporary addresses. Same shape as a folder row, plus the address
+  // itself and how long it has left -- the two things you need to pick the
+  // right one without opening it.
+  function addressRow(address, nowSec) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.dataset.id = address.id;
+    row.className = address.id === activeAddressId
+      ? "ml-folder-row ml-folder-row-active ml-address-row"
+      : "ml-folder-row ml-address-row";
+    if (address.unreadCount) row.classList.add("ml-address-row-unread");
+
+    const name = document.createElement("span");
+    name.className = "ml-address-name";
+    name.textContent = addressDisplayName(address);
+    const email = document.createElement("span");
+    email.className = "ml-address-email";
+    email.textContent = addressEmail(address);
+
+    const meta = document.createElement("span");
+    meta.className = "ml-address-meta";
+    if (address.unreadCount) {
+      const unread = document.createElement("span");
+      unread.className = "ml-folder-badge";
+      unread.textContent = String(address.unreadCount);
+      meta.append(unread);
+    }
+    const expiry = formatExpiry(address.expiresAt, nowSec);
+    const expiryText = document.createElement("span");
+    expiryText.className = expiry.urgent ? "ml-address-expiry ml-address-expiry-urgent" : "ml-address-expiry";
+    expiryText.textContent = expiry.text;
+    meta.append(expiryText);
+    row.append(name, email, meta);
+
+    // The burn bar, the same one the address rows have always carried. An
+    // address with no end date has no proportion to draw, so it gets no bar:
+    // an empty track reads as a border, which says something this row does
+    // not mean.
+    const left = expiryProgress(address, nowSec);
+    if (left != null) {
+      const burn = document.createElement("span");
+      burn.className = "ml-burn";
+      const fill = document.createElement("span");
+      fill.className = expiry.urgent ? "ml-burn-fill ml-burn-fill-urgent" : "ml-burn-fill";
+      fill.style.width = `${(left * 100).toFixed(1)}%`;
+      burn.append(fill);
+      row.append(burn);
+    }
+
+    row.addEventListener("click", () => {
+      if (onSelectAddress(address) === false) return;
+    });
+    return row;
+  }
+
+  function paintAddresses() {
+    tempList.textContent = "";
+    const heading = document.createElement("p");
+    heading.className = "ml-sidebar-label";
+    heading.textContent = "Temporary";
+    tempList.append(heading);
+    const sorted = sortAddressesNewestFirst(addresses);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (sorted.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "ml-sidebar-note";
+      empty.textContent = "No addresses yet.";
+      tempList.append(empty);
+    } else {
+      for (const address of sorted) tempList.append(addressRow(address, nowSec));
+    }
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "ml-folder-row ml-address-new";
+    create.replaceChildren(lineIcon("plus", 14), "New address");
+    create.addEventListener("click", () => onCreateAddress());
+    tempList.append(create);
+  }
+
   function renderRow(folder) {
     const row = document.createElement("button");
     row.type = "button";
@@ -135,7 +248,15 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   // Show saved mail before account discovery makes a network round trip.
   paintAccounts();
+  paintAddresses();
   onSelectAccount("all");
+
+  async function refreshAddresses() {
+    const { addresses: rows } = await fetchJson(fetchImpl, "/api/tempmail/addresses");
+    addresses = rows || [];
+    paintAddresses();
+    return addresses;
+  }
 
   async function refresh() {
     const { folders: rows } = await fetchJson(fetchImpl, "/api/mail/folders");
@@ -147,8 +268,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     fetchJson(fetchImpl, "/api/mail/addresses"),
     fetchJson(fetchImpl, "/api/mail/accounts"),
   ]).then(([native, connected]) => {
-    const addresses = native.status === "fulfilled" ? native.value.addresses || [] : [];
-    const nativeEmail = addresses.length === 1 ? addresses[0].email : `${addresses.length} addresses`;
+    const nativeAddresses = native.status === "fulfilled" ? native.value.addresses || [] : [];
+    const nativeEmail = nativeAddresses.length === 1 ? nativeAddresses[0].email : `${nativeAddresses.length} addresses`;
     accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail },
       ...(connected.status === "fulfilled" ? connected.value.accounts || [] : [])];
     paintAccounts();
@@ -177,10 +298,13 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   });
 
   refresh().catch((err) => console.error("folder sidebar failed to load:", err));
+  refreshAddresses().catch((err) => console.error("temporary addresses failed to load:", err));
 
   return {
     setActive(id) { activeId = id; paint(); },
+    setActiveAddress(id) { activeAddressId = id; paintAddresses(); },
     refresh,
+    refreshAddresses,
     destroy() {},
   };
 }
