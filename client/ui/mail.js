@@ -72,6 +72,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   let dialog = null;
   let mobileScreen = "list";
   let listTitle = "Mail";
+  let threadIsTemp = false;
   // What the list pane is showing, as a way to show it again. A temporary
   // address is opened from on top of one of these, so Back has somewhere
   // real to go rather than a hardcoded "All inboxes".
@@ -111,12 +112,17 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function clearThread() {
+    const wasTemp = threadIsTemp;
+    threadIsTemp = false;
     threadEl.hidden = true;
     threadEl.textContent = "";
     if (threadUnmount) { threadUnmount(); threadUnmount = null; }
     panel.classList.remove("ml-panel-thread-open");
     if (composeEl.hidden) listEl.hidden = false;
     if (composeEl.hidden) setMobileScreen("list");
+    // A message from a temporary address is marked read on the server the
+    // moment it opens, so the list behind it is stale by the time this runs.
+    if (wasTemp && tempHandle) tempHandle.refresh().catch((err) => console.error("temp inbox refresh failed:", err));
   }
 
   let dirty = false;
