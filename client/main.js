@@ -532,6 +532,7 @@ function closeMail() {
 // tile, and the in-screen close button all funnel through one decision
 // instead of three independently-maintained ones.
 function syncOverlaysWithHash() {
+  if (!shellHandle) return;
   // One decision for both overlays rather than two independently-maintained
   // ones, for the reason the original comment gives: a direct link, a dock
   // tile and an in-screen close button must all funnel through the same place.
@@ -829,6 +830,15 @@ function enterShell(offline) {
 }
 
 function mountLoginScreen() {
+  shellHandle = null;
+  shellOffline = false;
+  cardRefreshers.clear();
+  closeSettings();
+  closeMail();
+  closeTempmail();
+  closeWishlist();
+  closeGym();
+  closeFinances();
   mountLogin(root, { onAuthenticated: () => enterShell(false), fetchImpl: fetch });
 }
 
