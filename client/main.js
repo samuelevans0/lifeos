@@ -439,57 +439,11 @@ function closeFinances() {
   if (financesMount) financesMount.textContent = "";
 }
 
-// Temp Mail's overlay, same lazily-created mount pattern as Gym above.
-// mountTempmail is synchronous and DOM-only -- no getStore()/IndexedDB
-// involved, per the design doc -- so this follows the Settings
-// try/catch shape rather than the Habits/Tasks .then().catch() shape
-// those cards use for their async getStore() chain.
-let tempmailMount = null;
-let tempmailUnmount = null;
-let tempmailOpen = false;
-
-function ensureTempmailMount() {
-  if (!tempmailMount) {
-    tempmailMount = document.createElement("div");
-    document.body.append(tempmailMount);
-  }
-  return tempmailMount;
-}
-
-function openTempmail() {
-  if (tempmailOpen) return;
-  tempmailOpen = true;
-  setOverlayOpen(true);
-  const mountEl = ensureTempmailMount();
-  try {
-    tempmailUnmount = mountTempmail(mountEl, { fetchImpl: fetch });
-  } catch (err) {
-    console.error("tempmail failed to mount:", err);
-    tempmailUnmount = null;
-    mountEl.textContent = "";
-    const message = document.createElement("p");
-    message.className = "settings-error";
-    message.textContent = "Couldn't load Temp Mail. Reload to try again.";
-    mountEl.append(message);
-  }
-}
-
-function closeTempmail() {
-  if (!tempmailOpen) return;
-  tempmailOpen = false;
-  setOverlayOpen(false);
-  if (tempmailUnmount) {
-    tempmailUnmount();
-    tempmailUnmount = null;
-  }
-  if (tempmailMount) tempmailMount.textContent = "";
-}
-
-// Mail's overlay, same lazily-created mount pattern as Temp Mail above.
+// Mail's overlay, same lazily-created mount pattern as Gym above.
 // mountMail is synchronous and DOM-only -- Mail's data is server-owned via
-// /api/mail/*, never IndexedDB -- so this follows the Settings/
-// Temp Mail try/catch shape, not the Habits/Tasks .then().catch()
-// shape those cards use for their async getStore() chain.
+// /api/mail/*, never IndexedDB -- so this follows the Settings try/catch
+// shape, not the Habits/Tasks .then().catch() shape those cards use for
+// their async getStore() chain.
 let mailMount = null;
 let mailUnmount = null;
 let mailOpen = false;
@@ -547,42 +501,37 @@ function syncOverlaysWithHash() {
   // tile and an in-screen close button must all funnel through the same place.
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
-  const settings = location.hash.match(/^#\/settings(?:\/(mail|gym|finances|tempmail|wishlist))?$/);
+  const settings = location.hash.match(/^#\/settings(?:\/(mail|gym|finances|wishlist))?$/);
   if (settings) {
     closeSettings();
-    closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings(settings[1]);
+    closeGym(); closeWishlist(); closeMail(); closeFinances(); openSettings(settings[1]);
     if (shellHandle) shellHandle.setActiveApp(activeTab(settings[1]));
     return;
   }
-  if (location.hash === "#/tempmail") {
-    closeSettings(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
-    if (shellHandle) shellHandle.setActiveApp(activeTab("tempmail"));
-    return;
-  }
   if (location.hash === "#/mail") {
-    closeSettings(); closeGym(); closeWishlist(); closeTempmail(); closeFinances(); openMail();
+    closeSettings(); closeGym(); closeWishlist(); closeFinances(); openMail();
     if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   if (location.hash === "#/gym") {
-    closeSettings(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openGym();
+    closeSettings(); closeWishlist(); closeMail(); closeFinances(); openGym();
     if (shellHandle) shellHandle.setActiveApp("gym");
     return;
   }
   if (location.hash === "#/wishlist") {
-    closeSettings(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
+    closeSettings(); closeGym(); closeMail(); closeFinances(); openWishlist();
     if (shellHandle) shellHandle.setActiveApp(activeTab("wishlist"));
     return;
   }
   if (location.hash === "#/finances") {
-    closeSettings(); closeGym(); closeWishlist(); closeTempmail(); closeMail(); openFinances();
+    closeSettings(); closeGym(); closeWishlist(); closeMail(); openFinances();
     if (shellHandle) shellHandle.setActiveApp("finances");
     return;
   }
   closeSettings();
   closeGym();
   closeWishlist();
-  closeTempmail();
+ 
   closeMail();
   closeFinances();
   if (shellHandle) shellHandle.setActiveApp(null);
@@ -592,7 +541,10 @@ function syncOverlaysWithHash() {
 // has anything to gain: the other apps read from local storage, which is
 // already fast, while its address list is a server round trip.
 function onIntent(id) {
-  if (id === "tempmail") void prefetchAddresses(fetch);
+  // Mail alone reads from the server, so its folders and temporary
+  // addresses can be warm before the tap finishes. The other apps read from
+  // local storage, which is already fast.
+  if (id === "mail") void prefetchMail(fetch);
 }
 
 function onNavigate(id) {
@@ -602,7 +554,6 @@ function onNavigate(id) {
     location.hash = "#/";
   }
   if (id === "settings") location.hash = "#/settings";
-  if (id === "tempmail") location.hash = "#/tempmail";
   if (id === "mail") location.hash = "#/mail";
   if (id === "gym") location.hash = "#/gym";
   if (id === "wishlist") location.hash = "#/wishlist";
@@ -850,7 +801,7 @@ function mountLoginScreen() {
   cardRefreshers.clear();
   closeSettings();
   closeMail();
-  closeTempmail();
+ 
   closeWishlist();
   closeGym();
   closeFinances();
