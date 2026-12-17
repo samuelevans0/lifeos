@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 // Wishlist is a direct dock app rather than Settings: it should be just as
 // quick to capture a purchase idea as it is to check a task off.
 
@@ -60,7 +61,7 @@ export function mountWishlist(root, { store }) {
   const head = el("header", "wishlist-head");
   const heading = el("div", "wishlist-heading");
   heading.append(el("h1", "wishlist-title", "Wishlist"));
-  head.append(heading);
+  head.append(appLink("finances", "back", "Back to Finances"), heading, appLink("settings/wishlist", "settings", "Finance settings"));
 
   const body = el("div", "wishlist-body");
   const composer = el("form", "wishlist-composer");

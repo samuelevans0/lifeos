@@ -119,7 +119,8 @@ function buildRow(habit, model, refresh, menus) {
 
     const streak = document.createElement("span");
     streak.className = "habit-streak";
-    streak.textContent = streakText(habit.streak);
+    streak.textContent = streakText(habit.streak) || "0 day streak";
+    streak.dataset.level = streakLevel(habit.streak);
 
     info.append(nameRow, streak);
   }
@@ -501,6 +502,10 @@ export function streakText(days) {
   return days > 0 ? `${days} day streak` : "";
 }
 
+function streakLevel(days) {
+  return days >= 30 ? "hot" : days >= 7 ? "warm" : "start";
+}
+
 export function dayProgress(habits) {
   const asked = habits.filter((h) => h.done || !h.frozen);
   return { done: asked.filter((h) => h.done).length, total: asked.length };
@@ -538,7 +543,8 @@ export async function mountHabits(el, model) {
     head.hidden = day.total === 0;
     ring.set(day.done, day.total);
     left.textContent = day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
-    caption.textContent = streakText(state.overall);
+    caption.textContent = streakText(state.overall) || "0 day streak";
+    caption.dataset.level = streakLevel(state.overall);
     menus.close?.();
     list.textContent = "";
     if (state.habits.length === 0) {

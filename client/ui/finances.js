@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 // Finances is a dock app. One + button adds a transaction, an account or
 // holding, or a recurring bill. The top is balances: net worth, liquid value
 // (bank and cash), assets with their gain, bills that have come due, and
@@ -174,7 +175,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   plus.setAttribute("aria-label", "Add");
   plus.setAttribute("aria-expanded", "false");
   plus.setAttribute("aria-controls", "finance-add-menu");
-  headActions.append(hideButton, plus);
+  headActions.append(hideButton, appLink("wishlist", "wishlist", "Wishlist"), plus, appLink("settings/finances", "settings", "Finance settings"));
   head.append(heading, headActions);
 
   const addMenu = el("div", "finance-add-menu");

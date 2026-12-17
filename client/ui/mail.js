@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 // The Mail overlay shell: a folder sidebar, a thread list for whichever
 // folder (or search) is selected, and one open thread or compose form at a
 // time -- mirroring the pane-switching structure client/ui/tempmail-menu.js
@@ -33,7 +34,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   composeButton.type = "button";
   composeButton.className = "ml-btn ml-btn-primary";
   composeButton.textContent = "Compose";
-  head.append(mobileNav, title, composeButton);
+  head.append(mobileNav, title, composeButton, appLink("tempmail", "tempmail", "Temporary addresses"), appLink("settings/mail", "settings", "Mail settings"));
 
   const body = document.createElement("div");
   body.className = "ml-body";

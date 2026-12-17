@@ -187,8 +187,28 @@ export async function mountTodo(root, { store, tasksModel }) {
     item.append(titleOf(task.title, `Open ${task.title}`, () => openTask(task), task.notes || ""));
 
     if (subtasks.length) {
-      const done = subtasks.filter((c) => c.completedAt).length;
-      item.append(el("span", "todo-when", `${done}/${subtasks.length}`));
+      const list = el("ul", "todo-children");
+      for (const child of subtasks) {
+        const row = el("li", "todo-child");
+        const box = check(child.title, async () => {
+          try {
+            if (child.completedAt) await tasksModel.uncomplete(child.id);
+            else await tasksModel.complete(child.id, currentToday());
+            await refresh();
+          } catch {
+            box.disabled = false;
+            box.checked = Boolean(child.completedAt);
+            row.querySelector(".todo-error")?.remove();
+            const error = el("span", "todo-error", "Couldn’t save. Try again.");
+            error.setAttribute("role", "alert");
+            row.append(error);
+          }
+        });
+        box.checked = Boolean(child.completedAt);
+        row.append(box, titleOf(child.title, `Open ${child.title}`, () => openTask(child), child.notes || ""));
+        list.append(row);
+      }
+      item.append(list);
     }
 
     return item;

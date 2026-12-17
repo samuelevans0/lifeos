@@ -190,3 +190,6 @@ Comparables: Copilot Money and Monarch log card purchases from the bank feed; he
 Reference for the interface: Things 3 (one list, one column, quiet rows) and Apple Wallet (dark surfaces, figures first).
 
 Walk before judging: misses 160/160, AI tells 64/64. Lines that changed something here: filler line under the lock-screen heading removed; 200% text overflow fixed on login, Finances, Wishlist, Gym, mail compose and mail message, and now checked on every screen; migration applied to both databases before deploy; signed-in screens checked at 390px.
+
+## 2026-12-17: app-wide polish, Tier C
+Mandatory from Samuel's approved brief: keep Glass Home, test stable syncing and zero/long streaks, bulk freeze and immediate resume including overlapping legacy pauses, nested task checks, four destinations and contextual settings. Verify every app and error recovery by browser, mobile and desktop, keyboard, large type and reduced motion. Private preview through ship, independent reviews before production. No public access change. Prior mail review exception not granted.

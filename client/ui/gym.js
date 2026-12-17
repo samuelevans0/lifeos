@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 // Today's training entry sheet. Gym and Bodyweight deliberately share the
 // same focused surface: the switch changes the kind of training, not the
 // amount of navigation or history shown around it.
@@ -52,7 +53,7 @@ export function mountGym(root, { store }) {
   const head = el("header", "gym-head");
   const heading = el("div", "gym-heading");
   heading.append(el("h1", "gym-title", "Today’s workout"));
-  head.append(heading);
+  head.append(heading, appLink("settings/gym", "settings", "Gym settings"));
 
   const body = el("div", "gym-body");
   const switcher = el("div", "gym-switch");

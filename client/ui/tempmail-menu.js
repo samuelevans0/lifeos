@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 // The Temp Mail overlay shell: a list of addresses, one address's inbox, and
 // one open message, shown one at a time. The create/settings dialog for an
 // address lives here too.
@@ -213,7 +214,8 @@ export function mountTempmail(el, { fetchImpl = fetch } = {}) {
   const title = document.createElement("h1");
   title.className = "tm-title";
   title.textContent = "Temp Mail";
-  head.append(title);
+  title.textContent = "Temporary addresses";
+  head.append(appLink("mail", "back", "Back to Mail"), title, appLink("settings/tempmail", "settings", "Temporary address settings"));
 
   const body = document.createElement("div");
   body.className = "tm-body";

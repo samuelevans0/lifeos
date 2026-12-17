@@ -1,3 +1,4 @@
+import { appLink } from "./app-link.js";
 import { lineIcon } from "./line-icon.js";
 
 // Three greetings, on the owner's own boundaries. Takes MINUTES past
@@ -39,7 +40,7 @@ export function renderShell({
     hello.textContent = `${greetingFor(at.getHours() * 60 + at.getMinutes())}, ${name}`;
   }
   setNow(now);
-  header.append(date, hello);
+  header.append(date, hello, appLink("settings", "settings", "General settings"));
 
   // A quiet indicator, not a gate: it lives inside the header, which
   // scrolls with the cards on a phone. Added by Task 13's follow-up fix -- see docs/PROGRESS.md --

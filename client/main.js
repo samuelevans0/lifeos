@@ -214,11 +214,8 @@ const CARDS = [
 // follows the same reasoning.
 const DOCK = [
   { id: "mail", label: "Mail", enabled: true },
-  { id: "tempmail", label: "Temp Mail", enabled: true },
   { id: "gym", label: "Gym", enabled: true },
-  { id: "wishlist", label: "Wishlist", enabled: true },
   { id: "finances", label: "Finances", enabled: true },
-  { id: "settings", label: "Settings", enabled: true },
 ];
 
 // Settings is rendered as an overlay (see client/ui/settings.js's file
@@ -269,14 +266,15 @@ function ensureSettingsMount() {
   return settingsMount;
 }
 
-function openSettings() {
+function openSettings(scope) {
   if (settingsOpen) return;
   settingsOpen = true;
   setOverlayOpen(true);
   const mountEl = ensureSettingsMount();
   getStore()
     .then((store) => {
-      settingsUnmount = mountSettings(mountEl, { store, fetchImpl: fetch });
+      if (!settingsOpen || location.hash !== "#/settings" + (scope ? "/" + scope : "")) return;
+      settingsUnmount = mountSettings(mountEl, { store, scope, fetchImpl: fetch });
     })
     .catch((err) => {
       // Same rejection-handling shape as habitsCard()/tasksCard() above:
@@ -301,6 +299,7 @@ function closeSettings() {
     settingsUnmount = null;
   }
   if (settingsMount) settingsMount.textContent = "";
+  refreshCards();
 }
 
 // The live shell handle, kept so syncOverlaysWithHash can mark the open app in
@@ -538,14 +537,16 @@ function syncOverlaysWithHash() {
   // tile and an in-screen close button must all funnel through the same place.
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
-  if (location.hash === "#/settings") {
-    closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings();
-    if (shellHandle) shellHandle.setActiveApp("settings");
+  const settings = location.hash.match(/^#\/settings(?:\/(mail|gym|finances|tempmail|wishlist))?$/);
+  if (settings) {
+    closeSettings();
+    closeGym(); closeWishlist(); closeTempmail(); closeMail(); closeFinances(); openSettings(settings[1]);
+    if (shellHandle) shellHandle.setActiveApp(({tempmail:"mail", wishlist:"finances"})[settings[1]] || settings[1] || null);
     return;
   }
   if (location.hash === "#/tempmail") {
     closeSettings(); closeGym(); closeWishlist(); closeMail(); closeFinances(); openTempmail();
-    if (shellHandle) shellHandle.setActiveApp("tempmail");
+    if (shellHandle) shellHandle.setActiveApp("mail");
     return;
   }
   if (location.hash === "#/mail") {
@@ -560,7 +561,7 @@ function syncOverlaysWithHash() {
   }
   if (location.hash === "#/wishlist") {
     closeSettings(); closeGym(); closeTempmail(); closeMail(); closeFinances(); openWishlist();
-    if (shellHandle) shellHandle.setActiveApp("wishlist");
+    if (shellHandle) shellHandle.setActiveApp("finances");
     return;
   }
   if (location.hash === "#/finances") {
@@ -625,7 +626,7 @@ function mountShell(offline = false) {
     onNavigate,
     onIntent,
     offline,
-    syncStatus: offline ? null : syncStatusLabel("syncing"),
+    syncStatus: offline ? null : "",
   });
 }
 
@@ -662,7 +663,7 @@ function wireSync(store, shell) {
   const sync = createSync({
     store,
     fetchImpl: guardedFetch,
-    onStatus: (status) => shell.setSyncStatus(syncStatusLabel(status)),
+    onStatus: (status) => shell.setSyncStatus(status === "syncing" ? "" : syncStatusLabel(status)),
     // The fix for an empty dashboard with "Synced" written above it: on a
     // device whose IndexedDB is empty but whose server has data (a fresh
     // PWA install, a new browser, cleared site data), the cards paint from
