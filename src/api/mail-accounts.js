@@ -152,8 +152,9 @@ export async function handleConnectedMessageBody(request, env, url, accountId) {
   const messages = await getProviderThread(account, token, threadId);
   const message = messages.find((row) => row.id === messageId);
   if (!message?.htmlBody) throw new HttpError(404, "message body not found");
-  const html = url.searchParams.get("images") === "1" ? revealImages(message.htmlBody) : message.htmlBody;
-  return mailBodyResponse(html);
+  const showImages = url.searchParams.get("images") === "1";
+  const html = showImages ? revealImages(message.htmlBody) : message.htmlBody;
+  return mailBodyResponse(html, showImages);
 }
 
 export async function handleConnectedAttachment(request, env, url, accountId) {

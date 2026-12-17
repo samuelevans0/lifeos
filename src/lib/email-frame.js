@@ -25,7 +25,7 @@ export function frameEmailHtml(html) {
 // Only this trusted script can run inside the opaque-origin Mail frame. It
 // reports dimensions, never message content, so the parent can size the frame
 // without giving email HTML access to the app's document or session.
-const SIZE_SCRIPT = `(function () {
+const SIZE_SCRIPT = `addEventListener("DOMContentLoaded", function () {
   var darken = function (element) {
     if (!element || (element.closest && element.closest("svg"))) return;
     var link = element.closest && element.closest("a");
@@ -52,23 +52,25 @@ const SIZE_SCRIPT = `(function () {
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.body);
   addEventListener("load", report);
   report();
-}());`;
+});`;
 
-export function mailBodyResponse(html) {
+// Remote images load only once asked for: the sanitizer takes the links out,
+// and this policy refuses any it missed.
+export const mailPolicy = (showImages, script = "'none'") =>
+  `default-src 'none'; style-src 'unsafe-inline'; img-src ${showImages ? "https: http: data:" : "data:"}; script-src ${script}; base-uri 'none'; form-action 'none'`;
+
+// The script comes before the message. After it, a message ending in an
+// unfinished tag would take the script's nonce as its own attribute.
+export function mailBodyResponse(html, showImages) {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const nonce = btoa(String.fromCharCode(...bytes));
   const script = `<script nonce="${nonce}">${SIZE_SCRIPT}</script>`;
-  const framed = frameEmailHtml(html);
-  // Bare Gmail snippets have no doctype. In quirks mode the body is at least
-  // as tall as the iframe viewport, creating a resize feedback loop.
-  const standard = /^\s*<!doctype\b/i.test(framed) ? framed : `<!doctype html>${framed}`;
-  const body = /<\/body\s*>/i.test(standard)
-    ? standard.replace(/<\/body\s*>/i, `${script}</body>`)
-    : `${standard}${script}`;
-  return new Response(body, {
+  // Mail often has no doctype. In quirks mode the body is at least as tall as
+  // the iframe viewport, creating a resize feedback loop.
+  return new Response(`<!doctype html>${script}${frameEmailHtml(html)}`, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; img-src * data:; script-src 'nonce-${nonce}';`,
+      "content-security-policy": mailPolicy(showImages, `'nonce-${nonce}'`),
     },
   });
 }

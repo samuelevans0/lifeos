@@ -107,7 +107,7 @@ export async function handleMessageBody(request, env, url) {
   if (!row || !row.htmlBody) return new Response("", { status: 404 });
   const showImages = url.searchParams.get("images") === "1";
   const html = showImages ? revealImages(row.htmlBody) : row.htmlBody;
-  return mailBodyResponse(html);
+  return mailBodyResponse(html, showImages);
 }
 
 export async function handleDownloadAttachment(request, env, url) {

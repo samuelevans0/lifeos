@@ -1,6 +1,8 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import { getVault, verifyAuthToken, setPassword } from "../db/vault.js";
 import { createSession, revokeSession, revokeAll, revokeOthers, listSessions, revokeById, sessionId } from "../db/sessions.js";
+import { countAttempt, clearAttempts, tooMany } from "../lib/attempts.js";
+import { forgetWalletKey } from "./wallet.js";
 import { sessionCookie, clearCookie, readCookie, SESSION_TTL_MS } from "../lib/session.js";
 
 // Pre-auth by necessity: the client needs the salt and iteration count to
@@ -11,68 +13,25 @@ export async function handleKdf(request, env) {
   return json({ setup: true, kdfSalt: vault.kdf_salt, kdfIterations: vault.kdf_iterations });
 }
 
-// Password attempts allowed per client (IPv4 address, or IPv6 /64) and in
-// total per window, on /api/login and /api/password alike. The client's
-// 600k-round PBKDF2 slows each guess; this caps how many the server will take.
-// Every attempt is counted atomically BEFORE the password is checked, so
-// parallel requests cannot all slip in under the limit, and a limited caller
-// learns nothing. A right password clears that client's count. The global cap
-// is higher so the owner's own typos never reach it; an attack spread over
-// many addresses can lock everyone out for one window, which signed-in
-// devices do not notice.
+// Password attempts per client and in total per window. The client's 600k-round
+// PBKDF2 slows each guess; this caps how many the server will take. A right
+// password clears that client's count. The total is higher so the owner's own
+// typos never reach it; an attack spread over many addresses can hold up new
+// sign-ins for a window, which signed-in devices do not notice. Changing the
+// password needs a session, so it answers only to its own client's count.
 export const LOGIN_FAILURE_LIMIT = 10;
 export const LOGIN_GLOBAL_LIMIT = 100;
 export const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
-const GLOBAL_KEY = "*";
-
-// IPv6 users usually hold a whole /64, so one address per guess is free for
-// them; count the /64 instead.
-export function limitKey(ip) {
-  if (!ip || !ip.includes(":")) return ip || "unknown";
-  const [head, tail] = ip.toLowerCase().split("::");
-  const front = head ? head.split(":") : [];
-  const back = tail ? tail.split(":") : [];
-  const groups = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
-  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
-}
-
-const COUNT_ATTEMPT = `INSERT INTO login_failures (ip, count, window_start) VALUES (?, 1, ?)
-  ON CONFLICT(ip) DO UPDATE SET
-    count = CASE WHEN window_start <= ? THEN 1 ELSE count + 1 END,
-    window_start = CASE WHEN window_start <= ? THEN excluded.window_start ELSE window_start END
-  RETURNING count, window_start`;
-
-// Counts one password attempt. Returns a 429 response when the caller is over
-// either limit, or null to go ahead.
-async function countAttempt(request, env) {
-  const key = limitKey(request.headers.get("CF-Connecting-IP"));
-  const now = Date.now();
-  const since = now - LOGIN_FAILURE_WINDOW_MS;
-  const [, mine, all] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM login_failures WHERE window_start <= ? AND ip NOT IN (?, ?)").bind(since, key, GLOBAL_KEY),
-    env.DB.prepare(COUNT_ATTEMPT).bind(key, now, since, since),
-    env.DB.prepare(COUNT_ATTEMPT).bind(GLOBAL_KEY, now, since, since),
-  ]);
-  const a = mine.results[0];
-  const g = all.results[0];
-  const over = [a.count > LOGIN_FAILURE_LIMIT && a, g.count > LOGIN_GLOBAL_LIMIT && g].filter(Boolean);
-  if (!over.length) return null;
-  const until = Math.max(...over.map((r) => r.window_start + LOGIN_FAILURE_WINDOW_MS));
-  return json({ error: "too many attempts" }, 429, { "retry-after": String(Math.max(1, Math.ceil((until - now) / 1000))) });
-}
-
-async function clearAttempts(request, env) {
-  await env.DB.prepare("DELETE FROM login_failures WHERE ip = ?").bind(limitKey(request.headers.get("CF-Connecting-IP"))).run();
-}
+const PER_CLIENT = { limit: LOGIN_FAILURE_LIMIT, windowMs: LOGIN_FAILURE_WINDOW_MS };
 
 export async function handleLogin(request, env) {
   const body = await readJson(request);
   if (typeof body.authToken !== "string") throw new HttpError(400, "missing authToken");
 
-  const limited = await countAttempt(request, env);
-  if (limited) return limited;
+  const limited = await countAttempt(env.DB, request, { ...PER_CLIENT, totalLimit: LOGIN_GLOBAL_LIMIT });
+  if (limited) return tooMany(limited);
   if (!(await verifyAuthToken(env.DB, body.authToken))) throw new HttpError(401, "unauthorized");
-  await clearAttempts(request, env);
+  await clearAttempts(env.DB, request);
 
   const token = await createSession(env.DB, body.deviceId, body.deviceLabel, SESSION_TTL_MS, request.headers.get("user-agent"));
   return json({ ok: true }, 200, { "set-cookie": sessionCookie(token) });
@@ -99,6 +58,7 @@ export async function handleRevokeSession(request, env) {
 
 export async function handleRevokeAll(request, env) {
   await revokeAll(env.DB);
+  await forgetWalletKey(env);
   return json({ ok: true }, 200, { "set-cookie": clearCookie() });
 }
 
@@ -110,13 +70,14 @@ export async function handlePassword(request, env) {
 
   // A live session is not enough to change the password -- an unattended
   // logged-in browser must not be able to lock the owner out.
-  const limited = await countAttempt(request, env);
-  if (limited) return limited;
+  const limited = await countAttempt(env.DB, request, PER_CLIENT);
+  if (limited) return tooMany(limited);
   if (!(await verifyAuthToken(env.DB, body.currentAuthToken))) throw new HttpError(403, "wrong password");
-  await clearAttempts(request, env);
+  await clearAttempts(env.DB, request);
 
   await setPassword(env.DB, body.newAuthToken);
   // Whoever knew the old password may hold a session; only this device stays.
   await revokeOthers(env.DB, readCookie(request));
+  await forgetWalletKey(env);
   return json({ ok: true });
 }

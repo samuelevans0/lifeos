@@ -5,11 +5,17 @@
 
 const REMOVE_TAGS = ["script", "iframe", "object", "embed", "form", "link", "base", "meta"];
 
+// Besides <img src>, which the reader can choose to load, everything in a
+// message that could fetch from the sender's server.
+const REMOTE_ATTRIBUTES = ["background", "srcset", "poster"];
+
 function stripCss(css) {
+  // Escapes first: "\\75rl(" is url( to a browser. No "<" belongs in CSS, and
+  // one could close the style block.
   return css
+    .replace(/\\[0-9a-f]{1,6}\s?|[\\<]/gi, "")
     .replace(/@import[^;]*(;|$)/gi, "")
-    .replace(/url\s*\(\s*[^)]*\)/gi, "url()")
-    .replace(/<\/style/gi, "");
+    .replace(/(url|image-set|image|cross-fade)\s*\([^)]*\)?/gi, "$1()");
 }
 
 class StyleTextHandler {
@@ -32,9 +38,14 @@ const globalElementHandler = {
       if (name.toLowerCase().startsWith("on")) doomed.push(name);
     }
     for (const name of doomed) el.removeAttribute(name);
-    el.removeAttribute("background");
+    for (const name of REMOTE_ATTRIBUTES) el.removeAttribute(name);
+    if (!["img", "a", "area"].includes(el.tagName)) {
+      for (const name of ["src", "href", "xlink:href"]) {
+        if (!(el.getAttribute(name) || "#").trim().startsWith("#")) el.removeAttribute(name);
+      }
+    }
     const style = el.getAttribute("style");
-    if (style && /url\s*\(|@import/i.test(style)) el.setAttribute("style", stripCss(style));
+    if (style) el.setAttribute("style", stripCss(style));
   },
 };
 
@@ -54,7 +65,6 @@ const imgHandler = {
       el.setAttribute("data-mail-src", src);
       el.removeAttribute("src");
     }
-    el.removeAttribute("srcset");
   },
 };
 

@@ -109,7 +109,8 @@ export function buildWalletSection(fetchImpl, store) {
       const res = await fetchImpl("/api/wallet/key", { method: "POST" });
       if (!res.ok) throw new Error("key");
       const { key } = await res.json();
-      keyBox.replaceChildren(copyRow("Address", `${location.origin}/api/wallet`), copyRow("Key", key));
+      keyBox.replaceChildren(copyRow("Address", `${location.origin}/api/wallet`), copyRow("Key", key),
+        el("p", "settings-row-meta", "JSON fields: key, amount, merchant, card"));
     });
   });
   disconnect.addEventListener("click", () => {

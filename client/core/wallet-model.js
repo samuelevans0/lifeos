@@ -26,12 +26,13 @@ export function createWalletModel(store, finance) {
   // The transaction's id comes from the tap's, so two devices finishing the
   // same purchase write one row.
   async function finish(tap, holding, amount) {
-    await finance.recordPurchase(`${tap.id}-txn`, { holding, amount, date: tap.date, note: tap.merchant, addedAt: tap.addedAt });
+    await finance.recordPurchase(`${tap.id}-txn`, { holding, amount, date: tap.date, note: tap.merchant, addedAt: tap.addedAt, refund: tap.refund });
     await store.remove(tap.id);
   }
 
-  // Logs every waiting purchase that now has all it needs, and drops those of
-  // cards that are off. Returns whether anything changed.
+  // Clears purchases the phone reported after their card was linked or turned
+  // off, but before the server knew. Earlier ones wait for the owner: today's
+  // balance may already have them in it. Returns whether anything changed.
   async function settle() {
     const waiting = await taps();
     if (!waiting.length) return false;
@@ -40,8 +41,9 @@ export function createWalletModel(store, finance) {
     let changed = false;
     for (const tap of waiting) {
       const card = byCard.get(keyOf(tap.card));
-      const account = accounts.get(card?.holding);
-      if (card?.ignore) await store.remove(tap.id);
+      if (!card || !(tap.addedAt >= card.since)) continue;
+      const account = accounts.get(card.holding);
+      if (card.ignore) await store.remove(tap.id);
       else if (account && tap.amount > 0 && tap.currency === currencyOf(account)) await finish(tap, account.id, tap.amount);
       else continue;
       changed = true;
@@ -70,13 +72,25 @@ export function createWalletModel(store, finance) {
       return { unlinked: [...unlinked.values()], unfinished };
     },
 
-    // holding: an account id, or null to stop logging this card.
+    // holding: an account id, or null to stop logging this card. Purchases
+    // already waiting stay as they are.
     async link(name, holding) {
-      await store.put(WALLET_CARD, await cardId(name), holding ? { name: name.trim(), holding } : { name: name.trim(), ignore: true });
-      await settle();
+      const since = Date.now();
+      await store.put(WALLET_CARD, await cardId(name), holding ? { name: name.trim(), holding, since } : { name: name.trim(), ignore: true, since });
+    },
+
+    // Logs the purchases that need nothing more, on the account just picked.
+    async logAll(taps, holding) {
+      const account = (await finance.holdings()).find((h) => h.id === holding);
+      for (const tap of taps) {
+        if (tap.amount > 0 && tap.currency === currencyOf(account)) await finish(tap, holding, tap.amount);
+      }
     },
 
     finish: (tap, amount) => finish(tap, tap.account.id, amount),
     dismiss: (tap) => store.remove(tap.id),
+    async dismissAll(taps) {
+      for (const tap of taps) await store.remove(tap.id);
+    },
   };
 }

@@ -2,7 +2,8 @@ import { AuthorizationError, OAuthProvider } from "@cloudflare/workers-oauth-pro
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { CONSENT_HEADERS, authorizePage, checkRegistration, redirectAllowed, redirectHost } from "./consent.js";
+import { clearAttempts, countAttempt } from "../../src/lib/attempts.js";
+import { CODE_LIMIT, CONSENT_HEADERS, authorizePage, checkRegistration, redirectAllowed, redirectHost } from "./consent.js";
 import { EXTRA_SCOPES, EXTRA_TOOL_NAMES, registerSamuelOsTools } from "./tools.js";
 import { listMailThreads, readMailThread, searchMailThreads } from "./mail.js";
 import {
@@ -15,7 +16,6 @@ const READ_SCOPE = "mail.read";
 const WRITE_SCOPE = "mail.write";
 const ACCESS_CODE_COOKIE = "__Host-samuelos-mcp-csrf";
 const ACCESS_CODE_WINDOW_SEC = 10 * 60;
-const MAX_FAILED_ATTEMPTS = 5;
 
 function jsonResult(data) {
   return {
@@ -296,28 +296,6 @@ async function equalAccessCode(input, expected) {
   return difference === 0;
 }
 
-function attemptKey(request) {
-  return `samuelos-mcp:attempt:${request.headers.get("cf-connecting-ip") || "unknown"}`;
-}
-
-async function tooManyAttempts(request, env) {
-  const raw = await env.OAUTH_KV.get(attemptKey(request));
-  if (!raw) return false;
-  try {
-    return Number(JSON.parse(raw).count) >= MAX_FAILED_ATTEMPTS;
-  } catch {
-    return true;
-  }
-}
-
-async function recordFailedAttempt(request, env) {
-  const key = attemptKey(request);
-  const raw = await env.OAUTH_KV.get(key);
-  let count = 0;
-  try { count = Number(JSON.parse(raw || "{}").count) || 0; } catch { /* treat malformed state as zero */ }
-  await env.OAUTH_KV.put(key, JSON.stringify({ count: count + 1 }), { expirationTtl: ACCESS_CODE_WINDOW_SEC });
-}
-
 function oauthErrorResponse(error) {
   if (!(error instanceof AuthorizationError)) throw error;
   if (!error.redirectUri) return new Response(error.description, { status: 400 });
@@ -365,7 +343,7 @@ const defaultHandler = {
     if (request.method === "GET") return page(crypto.randomUUID());
 
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { allow: "GET, POST" } });
-    if (await tooManyAttempts(request, env)) {
+    if (await countAttempt(env.DB, request, CODE_LIMIT)) {
       return page(crypto.randomUUID(), "Too many attempts. Wait ten minutes and try again.", 429);
     }
 
@@ -378,12 +356,11 @@ const defaultHandler = {
     const csrfAccepted = !!csrf && csrf === cookieValue(request, ACCESS_CODE_COOKIE);
     const codeAccepted = !!expected && await equalAccessCode(accessCode, expected);
     if (!csrfAccepted || !codeAccepted) {
-      await recordFailedAttempt(request, env);
       const message = csrfAccepted ? "The access code was not accepted." : "The authorization session expired. Try connecting again.";
       return page(crypto.randomUUID(), message, 401);
     }
 
-    await env.OAUTH_KV.delete(attemptKey(request));
+    await clearAttempts(env.DB, request, CODE_LIMIT.name);
     const supportedScopes = [READ_SCOPE, WRITE_SCOPE, ...EXTRA_SCOPES];
     const grantedScopes = oauthRequest.scope?.length
       ? supportedScopes.filter((scope) => oauthRequest.scope.includes(scope))

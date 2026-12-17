@@ -14,22 +14,24 @@ export const cardId = async (name) => `wallet-card-${(await sha256Hex(name.trim(
 
 const SIGNS = { "$": "USD", "US$": "USD", "€": "EUR", "£": "GBP", "CA$": "CAD", "A$": "AUD", "AU$": "AUD", "NZ$": "NZD", "MX$": "MXN", "HK$": "HKD", "S$": "SGD", "R$": "BRL", "₹": "INR", "₩": "KRW", "¥": "JPY", "CN¥": "CNY", "JP¥": "JPY" };
 
-// "$1,234.56", "12,34 €", "CA$8.00", 4.5. Returns { amount, currency }; amount
-// is null when the text holds no positive amount that reads only one way, and
-// currency is null when its sign is not one we know.
+// "$1,234.56", "12,34 €", "CA$8.00", "-$5.00", 4.5. Returns { amount, currency,
+// refund }. amount is never negative, and is null when the text holds no amount
+// that reads only one way; currency is null when its sign is not one we know.
 export function parseAmount(value) {
-  if (typeof value === "number") return { amount: Number.isFinite(value) && value >= 0 ? round(value) : null, currency: "USD" };
+  if (typeof value === "number") return { amount: cap(Math.abs(value)), currency: "USD", refund: value < 0 };
   const text = String(value ?? "").replace(/[\s\u00a0\u202f]/g, "");
   const number = text.match(/\d[\d.,]*/)?.[0].replace(/[.,]$/, "") ?? "";
-  const sign = text.replace(/\d[\d.,]*/, "").toUpperCase();
+  const around = text.replace(/\d[\d.,]*/, "").toUpperCase();
+  const refund = /^[-−]|[-−]$|^\(.*\)$/.test(around);
+  const sign = around.replace(/^[-−(]|[-−)]$/g, "");
   const currency = sign === "" ? "USD" : SIGNS[sign] ?? (/^[A-Z]{3}$/.test(sign) ? sign : null);
-  if (!number || /[-−(]/.test(sign)) return { amount: null, currency };
+  if (!number) return { amount: null, currency, refund };
   const last = Math.max(number.lastIndexOf("."), number.lastIndexOf(","));
   const cents = last >= 0 && number.length - last - 1 <= 2;
   const whole = (cents ? number.slice(0, last) : number);
-  if (!/^\d{1,3}([.,]\d{3})*$|^\d+$/.test(whole)) return { amount: null, currency };
+  if (!/^[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*$|^\d+$/.test(whole)) return { amount: null, currency, refund };
   const amount = Number(whole.replace(/[.,]/g, "") + (cents ? `.${number.slice(last + 1)}` : ""));
-  return { amount: Number.isFinite(amount) && amount < 1e9 ? round(amount) : null, currency };
+  return { amount: cap(amount), currency, refund };
 }
 
-const round = (n) => Math.round(n * 100) / 100;
+const cap = (n) => (n < 1e9 ? Math.round(n * 100) / 100 : null);

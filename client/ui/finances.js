@@ -750,11 +750,13 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   function txnRow(t) {
     const from = holdings.find((h) => h.id === t.holding);
     const row = button("finance-row");
-    const title = t.kind === "transfer" ? `${holdingName(t.holding)} to ${holdingName(t.to)}` : holdingName(t.holding);
-    row.setAttribute("aria-label", `Edit ${TXN_KINDS[t.kind].label.toLowerCase()}, ${title}, ${dayLabel(t.date)}`);
+    const account = t.kind === "transfer" ? `${holdingName(t.holding)} to ${holdingName(t.to)}` : holdingName(t.holding);
+    const kind = TXN_KINDS[t.kind].label;
+    const title = t.note || kind;
+    row.setAttribute("aria-label", `Edit ${kind.toLowerCase()}, ${t.note ? `${t.note}, ` : ""}${account}, ${dayLabel(t.date)}`);
     const info = el("span", "finance-row-info");
     info.append(el("span", "finance-row-name", title),
-      el("span", "finance-row-detail", [TXN_KINDS[t.kind].label, dayLabel(t.date), t.note].filter(Boolean).join(" · ")));
+      el("span", "finance-row-detail", [account, dayLabel(t.date)].join(" · ")));
     const sign = t.kind === "transfer" ? "" : TXN_KINDS[t.kind].sign > 0 ? "+" : "−";
     const figure = TXN_KINDS[t.kind].liquid
       ? (hidden ? MASK : `${sign}${native(t.amount, currencyOf(from))}`)
@@ -1101,6 +1103,9 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     return error;
   }
 
+  // The account chosen for each unlinked card, kept through a redraw.
+  const picked = new Map();
+
   function renderPurchases() {
     // A sync landing mid-entry must not wipe what is being typed.
     if (walletSection.contains(document.activeElement) && document.activeElement.value) return;
@@ -1112,21 +1117,61 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const accounts = holdings.filter(isLiquid).map((h) => [h.id, label(h)]);
 
     for (const { name, taps } of unlinked) {
+      const many = taps.length > 1;
       const row = el("div", "finance-due-row");
       const info = el("span", "finance-row-info");
-      const last = taps[taps.length - 1];
-      info.append(el("span", "finance-row-name", name), el("span", "finance-row-detail", taps.length === 1
-        ? `${last.merchant} · ${dayLabel(last.date)}`
-        : `${taps.length} purchases · last ${last.merchant}`));
+      info.append(el("span", "finance-row-name", name), el("span", "finance-row-detail", many ? `${taps.length} purchases` : "1 purchase"));
       const known = taps.every((t) => t.amount > 0 && t.currency === "USD");
-      const value = el("span", "finance-row-value", known ? money(taps.reduce((sum, t) => sum + t.amount, 0)) : "");
+      const value = el("span", "finance-row-value", known ? money(taps.reduce((sum, t) => sum + (t.refund ? -t.amount : t.amount), 0)) : "");
       const pick = select("finance-input", `Account for ${name}`);
-      fillSelect(pick, [["", accounts.length ? "Pick its account" : "Add an account first"], ...accounts, ["off", "Don't log this card"]], "");
+      fillSelect(pick, [["", accounts.length ? "Pick its account" : "Add an account first"], ...accounts, ["off", "Don't log this card"]], picked.get(name) ?? "");
       const error = purchaseError();
+      const choice = el("span", "finance-tap-entry");
+      const controls = [pick];
+      const choose = (className, text, action) => {
+        const node = button(className, text);
+        node.addEventListener("click", purchaseAction(controls, error, async () => {
+          await action();
+          picked.delete(name);
+        }));
+        controls.push(node);
+        choice.append(node);
+      };
+      const showChoice = () => {
+        choice.replaceChildren();
+        controls.length = 1;
+        const holding = pick.value;
+        if (holding === "off") {
+          choose("finance-primary", many ? `Turn off and drop ${taps.length} purchases` : "Turn off and drop 1 purchase", async () => {
+            await wallet.link(name, null);
+            await wallet.dismissAll(taps);
+          });
+        } else if (holding) {
+          choose("finance-primary", many ? `Log all ${taps.length}` : "Log it", async () => {
+            await wallet.link(name, holding);
+            await wallet.logAll(taps, holding);
+          });
+          choose("finance-button", "Only log new ones", async () => {
+            await wallet.link(name, holding);
+            await wallet.dismissAll(taps);
+          });
+        }
+      };
       pick.addEventListener("change", () => {
-        if (pick.value) purchaseAction([pick], error, () => wallet.link(name, pick.value === "off" ? null : pick.value))();
+        picked.set(name, pick.value);
+        showChoice();
       });
-      row.append(info, value, pick, error);
+      showChoice();
+      const list = el("ul", "finance-tap-list");
+      for (const tap of taps) {
+        const line = el("li", "finance-tap");
+        const drop = button("finance-button", "Dismiss");
+        drop.setAttribute("aria-label", `Dismiss ${tap.merchant}, ${tap.amountText || "no amount"}`);
+        drop.addEventListener("click", purchaseAction([drop], error, () => wallet.dismiss(tap)));
+        line.append(el("span", "finance-tap-name", `${tap.merchant} · ${dayLabel(tap.date)}`), el("span", "finance-tap-amount", tap.amountText || ""), drop);
+        list.append(line);
+      }
+      row.append(info, value, pick, choice, list, error);
       walletSection.append(row);
     }
 
@@ -1135,9 +1180,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       row.noValidate = true;
       const info = el("span", "finance-row-info");
       info.append(el("span", "finance-row-name", tap.merchant),
-        el("span", "finance-row-detail", `${dayLabel(tap.date)} · ${label(tap.account)}`));
+        el("span", "finance-row-detail", [tap.refund && "Refund", dayLabel(tap.date), label(tap.account)].filter(Boolean).join(" · ")));
       const amount = input("finance-input", { type: "number", min: "0", step: "0.01", inputMode: "decimal", placeholder: `Amount in ${currencyOf(tap.account)}` });
       amount.setAttribute("aria-label", `Amount in ${currencyOf(tap.account)} at ${tap.merchant}`);
+      if (tap.amount > 0 && tap.currency === currencyOf(tap.account)) amount.value = tap.amount;
       const add = button("finance-primary", "Add", "submit");
       const drop = button("finance-button", "Dismiss");
       const error = purchaseError();

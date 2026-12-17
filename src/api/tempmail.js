@@ -4,7 +4,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import { isLocalPart } from "../lib/validate.js";
 import { revealImages } from "../lib/reveal-images.js";
-import { frameEmailHtml } from "../lib/email-frame.js";
+import { frameEmailHtml, mailPolicy } from "../lib/email-frame.js";
 import {
   listAddresses, createAddress, updateAddress, deleteAddress, findAddressByLocalPart, findAddressById,
   listInbox, getMessage, markRead, markUnread, deleteMessage,
@@ -127,7 +127,7 @@ export async function handleMessageBody(request, env, url) {
   return new Response(frameEmailHtml(html), {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src * data:; script-src 'none';",
+      "content-security-policy": mailPolicy(showImages),
     },
   });
 }

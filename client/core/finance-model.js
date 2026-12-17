@@ -631,9 +631,9 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
 
     // A purchase that already happened, so it is kept even when it takes the
     // account below zero. The caller's id makes a second save the same row.
-    async recordPurchase(id, { holding, amount, date, note, addedAt }) {
+    async recordPurchase(id, { holding, amount, date, note, addedAt, refund }) {
       const byId = new Map((await rawHoldings()).map((h) => [h.id, h]));
-      const body = normaliseTransaction({ kind: "withdraw", holding, amount, date, note }, byId, { addedAt });
+      const body = normaliseTransaction({ kind: refund ? "deposit" : "withdraw", holding, amount, date, note }, byId, { addedAt });
       await store.put(TXN_TYPE, id, body);
       return id;
     },

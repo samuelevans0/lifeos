@@ -1,4 +1,6 @@
 // Consent page and the rules for who may connect.
+import { countAttempt } from "../../src/lib/attempts.js";
+
 // Only the AI apps Samuel uses may receive an authorization code; loopback
 // covers local tools on his own machine (Claude Code, the verify script).
 export const ALLOWED_REDIRECT_HOSTS = ["claude.ai", "chatgpt.com"];
@@ -15,11 +17,20 @@ export function redirectHost(uri) {
   try { return new URL(uri).host; } catch { return ""; }
 }
 
+// Anyone can reach the code form and register a client. The code is counted
+// before it is read; each registration is a KV write from a daily allowance
+// shared with every other site, so the total stays far under it.
+export const CODE_LIMIT = { name: "mcp-code ", limit: 5, totalLimit: 50, windowMs: 10 * 60 * 1000 };
+export const REGISTER_LIMIT = { name: "mcp-register ", limit: 5, totalLimit: 10, windowMs: 60 * 60 * 1000 };
+
 // Dynamic registration: refuse any client whose redirect leaves the allow-list.
-export function checkRegistration({ clientMetadata }) {
+export async function checkRegistration({ clientMetadata, request }, db) {
   const uris = Array.isArray(clientMetadata?.redirect_uris) ? clientMetadata.redirect_uris : [];
   if (!uris.length || !uris.every(redirectAllowed)) {
     return { code: "invalid_redirect_uri", description: "This connector only accepts Claude and ChatGPT.", status: 403 };
+  }
+  if (await countAttempt(db, request, REGISTER_LIMIT)) {
+    return { code: "temporarily_unavailable", description: "Too many registrations. Try again in an hour.", status: 429 };
   }
 }
 
