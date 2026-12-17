@@ -1043,6 +1043,14 @@ describe("scheduled mail dispatch on tick", () => {
     expect(row.resend_id).toBe("rs_due");
   });
 
+  it("claims a due message only once across overlapping ticks", async () => {
+    sendEmail.mockResolvedValue({ id: "rs_once" });
+    await seedScheduled("m-once", Math.floor(Date.now() / 1000) - 10);
+    await Promise.all([tick(), tick()]);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(await env.DB.prepare("SELECT status FROM mail_messages WHERE id = 'm-once'").first("status")).toBe("sent");
+  });
+
   it("leaves a message scheduled for the future untouched", async () => {
     await seedScheduled("m-future", Math.floor(Date.now() / 1000) + 3600);
 

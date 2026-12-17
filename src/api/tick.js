@@ -17,7 +17,7 @@ import { badgeCount, remindersDueNow } from "../../client/core/reminders-model.j
 import { combinedBadgeCount } from "../../client/core/badge.js";
 import { listSent, markSent, pruneSent } from "../db/reminders.js";
 import { sweepTempmail } from "../db/tempmail.js";
-import { listDueScheduledMessages, sweepMailTrash, unreadInboxCount } from "../db/mail.js";
+import { claimScheduledMail, listDueScheduledMessages, sweepMailTrash, unreadInboxCount } from "../db/mail.js";
 import { dispatch as dispatchOutboundMail } from "./mail-compose.js";
 import { pollConnectedGmail } from "./mail-connected-push.js";
 
@@ -61,10 +61,11 @@ async function sweepMailTrashOnTick(env, now) {
 // to persist here beyond catching a per-message throw.
 async function dispatchScheduledMailOnTick(env, now) {
   try {
-    const ids = await listDueScheduledMessages(env.DB, Math.floor(now.getTime() / 1000));
+    const nowSec = Math.floor(now.getTime() / 1000);
+    const ids = await listDueScheduledMessages(env.DB, nowSec);
     for (const id of ids) {
       try {
-        await dispatchOutboundMail(env, id);
+        if (await claimScheduledMail(env.DB, id, nowSec)) await dispatchOutboundMail(env, id);
       } catch (err) {
         console.error("scheduled mail dispatch failed during tick:", id, errMsg(err));
       }

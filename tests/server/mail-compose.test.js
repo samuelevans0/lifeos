@@ -14,6 +14,7 @@ import { sendEmail } from "../../src/lib/resend.js";
 
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM mail_attachments").run();
+  await env.DB.prepare("DELETE FROM mail_deleted_send_times").run();
   await env.DB.prepare("DELETE FROM mail_messages").run();
   await env.DB.prepare("DELETE FROM mail_search").run();
   await env.DB.prepare("DELETE FROM mail_threads").run();
@@ -216,6 +217,18 @@ describe("send limits", () => {
     })));
     expect(results.filter((res) => res.status === 200)).toHaveLength(1);
     expect(results.filter((res) => res.status === 429)).toHaveLength(11);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("permanently deleting sent mail does not reset the cooldown", async () => {
+    const { deleteThread } = await import("../../src/db/mail.js");
+    sendEmail.mockResolvedValue({ id: "rs_deleted" });
+    const res = await send();
+    expect(res.status).toBe(200);
+    const { id } = await res.json();
+    const thread = await env.DB.prepare("SELECT thread_id FROM mail_messages WHERE id = ?").bind(id).first("thread_id");
+    await deleteThread(env.DB, thread);
+    expect((await send()).status).toBe(429);
     expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 

@@ -295,7 +295,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   activity.append(historyTitle, history, txnList);
   columns.append(balances, activity);
 
-  body.append(summary, walletSection, dueSection, billsToggle, billList, form.node, txnForm.node, billForm.node,
+  body.append(form.node, txnForm.node, billForm.node, summary, walletSection, dueSection, billsToggle, billList,
     columns);
   panel.append(head, addMenu, body);
   panel.addEventListener("pointerdown", (e) => {

@@ -120,15 +120,25 @@ export async function insertInboundMessage(db, row) {
 // The cap and cooldown are checked in the same statement as the write.
 export const SEND_COOLDOWN_SECONDS = 5;
 export const SEND_DAILY_MAX = 200;
-const outboundBudget = `(SELECT COUNT(*) < ? AND COALESCE(MAX(COALESCE(sent_at, created_at)) <= ?, 1)
-  FROM mail_messages WHERE direction = 'out' AND (status IS NULL OR status != 'failed')
-  AND (created_at > ? OR sent_at > ?))`;
-const budgetArgs = (now, limit, cooldown) => [limit, now - cooldown, now - 86400, now - 86400];
+const outboundTimes = `SELECT COALESCE(sent_at, created_at) AS at FROM mail_messages
+  WHERE direction = 'out' AND (status IS NULL OR status != 'failed')
+    AND (scheduled_at IS NULL OR status IS NOT NULL)
+    AND (created_at > ? OR sent_at > ?)
+  UNION ALL SELECT sent_at FROM mail_deleted_send_times WHERE sent_at > ?`;
+const outboundBudget = `(SELECT COUNT(*) < ? AND COALESCE(MAX(at) <= ?, 1) FROM (${outboundTimes}))`;
+const budgetArgs = (now, limit, cooldown) => [limit, now - cooldown, ...Array(3).fill(now - 86400)];
 
 export async function outboundSince(db, since) {
-  return db.prepare(`SELECT COUNT(*) AS count, MAX(COALESCE(sent_at, created_at)) AS last
-    FROM mail_messages WHERE direction = 'out' AND (status IS NULL OR status != 'failed')
-    AND (created_at > ? OR sent_at > ?)`).bind(since, since).first();
+  return db.prepare(`SELECT COUNT(*) AS count, MAX(at) AS last FROM (${outboundTimes})`)
+    .bind(since, since, since).first();
+}
+
+export async function claimScheduledMail(db, id, now) {
+  const row = await db.prepare(`UPDATE mail_messages SET status = 'sending', sent_at = ?
+    WHERE id = ? AND direction = 'out' AND status IS NULL AND scheduled_at <= ?
+    AND ${outboundBudget} RETURNING id`)
+    .bind(now, id, now, ...budgetArgs(now, SEND_DAILY_MAX, SEND_COOLDOWN_SECONDS)).first();
+  return Boolean(row);
 }
 
 export async function claimMailRetry(db, id, now, limit, cooldown) {
@@ -306,6 +316,11 @@ export async function deleteThread(db, id) {
     db.prepare(`SELECT r2_key FROM mail_attachments WHERE message_id IN (${inThread})`).bind(id),
     db.prepare(`DELETE FROM mail_attachments WHERE message_id IN (${inThread})`).bind(id),
     db.prepare(`DELETE FROM mail_search WHERE message_id IN (${inThread})`).bind(id),
+    db.prepare("DELETE FROM mail_deleted_send_times WHERE sent_at <= ?").bind(Math.floor(Date.now() / 1000) - 86400),
+    db.prepare(`INSERT OR IGNORE INTO mail_deleted_send_times (message_id, sent_at)
+      SELECT id, COALESCE(sent_at, created_at) FROM mail_messages WHERE thread_id = ? AND direction = 'out'
+      AND status IN ('sending', 'sent') AND COALESCE(sent_at, created_at) > ?`)
+      .bind(id, Math.floor(Date.now() / 1000) - 86400),
     db.prepare("DELETE FROM mail_messages WHERE thread_id = ?").bind(id),
     db.prepare("DELETE FROM mail_threads WHERE id = ?").bind(id),
   ]);
@@ -345,7 +360,7 @@ export async function getMessageRow(db, id) {
 // src/api/tick.js.
 export async function listDueScheduledMessages(db, nowSec) {
   const { results } = await db.prepare(
-    "SELECT id FROM mail_messages WHERE scheduled_at IS NOT NULL AND scheduled_at <= ? AND status IS NULL"
+    "SELECT id FROM mail_messages WHERE scheduled_at IS NOT NULL AND scheduled_at <= ? AND status IS NULL ORDER BY scheduled_at, id"
   ).bind(nowSec).all();
   return (results || []).map((r) => r.id);
 }
