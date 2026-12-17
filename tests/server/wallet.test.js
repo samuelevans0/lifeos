@@ -71,7 +71,7 @@ describe("POST /api/wallet", () => {
   it("refuses a missing, malformed or wrong key and writes nothing", async () => {
     await connect();
     for (const key of [undefined, "", "x", 5, "a".repeat(43), { $ne: 1 }]) expect((await pay(key)).status).toBe(401);
-    for (const body of ["", "[]", "null", "{", "x".repeat(5000)]) expect((await call("/api/wallet", { method: "POST", body })).status).toBe(401);
+    for (const body of ["", "[]", "null", "{", "x".repeat(5000)]) expect((await call("/api/wallet", { method: "POST", body })).status).toBe(400);
     expect((await call("/api/wallet")).status).toBe(405);
     expect(await rows("wallet_tap")).toEqual([]);
     expect(await env.DB.prepare("SELECT count FROM wallet_state").first("count")).toBe(0);
@@ -85,7 +85,7 @@ describe("POST /api/wallet", () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-17T03:30:00Z"), toFake: ["Date"] });
     await link();
     const res = await pay(await connect());
-    expect(await res.text()).toBe("$12.50 at Publix, from Checking");
+    expect(await res.text()).toBe("Logged $12.50 at Publix.");
     expect(await rows("finance_txn")).toMatchObject([{ body: { holding: "acct", kind: "withdraw", amount: 12.5, date: "2026-12-16", note: "Publix" } }]);
     expect(await rows("wallet_tap")).toEqual([]);
   });

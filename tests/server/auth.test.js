@@ -1,7 +1,7 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import worker from "../../src/index.js";
-import { limitKey } from "../../src/api/auth.js";
+import { limitKey } from "../../src/lib/attempts.js";
 
 const ORIGIN = "https://os.test";
 const TOKEN = "a".repeat(64);

@@ -1,3 +1,4 @@
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CONSENT_HEADERS, authorizePage, checkRegistration, redirectAllowed, redirectHost } from "../../mcp/src/consent.js";
 
@@ -14,11 +15,16 @@ describe("MCP connector consent", () => {
     expect(redirectAllowed("not a url")).toBe(false);
   });
 
-  it("refuses registration when any redirect leaves the allow-list", () => {
-    expect(checkRegistration({ clientMetadata: { redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] } })).toBeUndefined();
-    expect(checkRegistration({ clientMetadata: { redirect_uris: ["https://claude.ai/cb", "https://evil.example/cb"] } })).toMatchObject({ status: 403 });
-    expect(checkRegistration({ clientMetadata: { redirect_uris: [] } })).toMatchObject({ status: 403 });
-    expect(checkRegistration({ clientMetadata: {} })).toMatchObject({ status: 403 });
+  it("refuses registration when any redirect leaves the allow-list", async () => {
+    const request = new Request("https://os.test/register", { headers: { "CF-Connecting-IP": "192.0.2.12" } });
+    const check = (clientMetadata) => checkRegistration({ request, clientMetadata }, env.DB);
+    await expect(check({ redirect_uris: ["https://claude.ai/cb", "https://evil.example/cb"] })).resolves.toMatchObject({ status: 403 });
+    await expect(check({ redirect_uris: [] })).resolves.toMatchObject({ status: 403 });
+    await expect(check({})).resolves.toMatchObject({ status: 403 });
+    for (let i = 0; i < 5; i++) {
+      await expect(check({ redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] })).resolves.toBeUndefined();
+    }
+    await expect(check({ redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] })).resolves.toMatchObject({ status: 429 });
   });
 
   it("names the client and where the code goes, escaped", () => {

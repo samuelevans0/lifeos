@@ -13,7 +13,7 @@ async function fresh() {
   const finance = createFinanceModel(store);
   const checking = await finance.add({ kind: "bank", name: "Checking", balance: "100" });
   const tap = (id, body = {}) => store.put("wallet_tap", id, {
-    card: "Debit", merchant: "Publix", amount: 12.5, currency: "USD", amountText: "$12.50", date: "2026-12-16", addedAt: 1, ...body,
+    card: "Debit", merchant: "Publix", amount: 12.5, currency: "USD", amountText: "$12.50", date: "2026-12-16", addedAt: Date.now(), ...body,
   });
   return { store, finance, wallet: createWalletModel(store, finance), checking, tap };
 }
@@ -23,30 +23,32 @@ describe("parseAmount", () => {
   it.each([
     ["$1,234.56", 1234.56, "USD"], ["12.5", 12.5, "USD"], [4.5, 4.5, "USD"], ["US$8.00", 8, "USD"],
     ["12,34 €", 12.34, "EUR"], ["1.234,56 €", 1234.56, "EUR"], ["CA$8.00", 8, "CAD"], ["9.99 CHF", 9.99, "CHF"],
-    ["$1,234", 1234, "USD"], ["$0.00", 0, "USD"], ["", null, "USD"], ["-$5.00", null, null], ["$1,23,45.6", null, "USD"],
-    ["kr 50", 50, null], [undefined, null, "USD"], [NaN, null, "USD"], [-3, null, "USD"],
-  ])("reads %s", (text, amount, currency) => {
-    expect(parseAmount(text)).toEqual({ amount, currency });
+    ["$1,234", 1234, "USD"], ["$0.00", 0, "USD"], ["", null, "USD"], ["-$5.00", 5, "USD", true], ["$1,23,45.6", null, "USD"],
+    ["kr 50", 50, null], [undefined, null, "USD"], [NaN, null, "USD"], [-3, 3, "USD", true],
+  ])("reads %s", (text, amount, currency, refund = false) => {
+    expect(parseAmount(text)).toEqual({ amount, currency, refund });
   });
 });
 
 describe("Apple Pay purchases", () => {
-  it("links a card once and logs every waiting purchase against its account", async () => {
+  it("groups waiting purchases by card and keeps the linked starting balance", async () => {
     const { store, finance, wallet, checking, tap } = await fresh();
-    await tap("a");
-    await tap("b", { card: "DEBIT ", amount: 20 });
+    await tap("a", { addedAt: 1 });
+    await tap("b", { card: "DEBIT ", amount: 20, addedAt: 2 });
     expect((await wallet.waiting()).unlinked).toMatchObject([{ name: "Debit", taps: [{ id: "a" }, { id: "b" }] }]);
     await wallet.link("Debit", checking);
     expect(await wallet.waiting()).toEqual({ unlinked: [], unfinished: [] });
-    expect(await balance(finance, checking)).toBe(67.5);
+    expect(await balance(finance, checking)).toBe(100);
     expect(await store.get("a")).toBeUndefined();
-    expect((await finance.transactions()).map((t) => [t.kind, t.note, t.date])).toEqual([["withdraw", "Publix", "2026-12-16"], ["withdraw", "Publix", "2026-12-16"]]);
+    expect(await store.get("b")).toBeUndefined();
+    expect(await finance.transactions()).toEqual([]);
   });
 
   it("writes one transaction when two devices finish the same purchase", async () => {
     const { finance, wallet, checking, tap } = await fresh();
-    await tap("a");
     await wallet.link("Debit", checking);
+    await tap("a");
+    await wallet.settle();
     await tap("a");
     await wallet.settle();
     expect(await finance.transactions()).toHaveLength(1);
@@ -87,8 +89,9 @@ describe("Apple Pay purchases", () => {
 
   it("keeps a purchase that overdraws, and still lets a deposit bring it back", async () => {
     const { finance, wallet, checking, tap } = await fresh();
-    await tap("a", { amount: 150 });
     await wallet.link("Debit", checking);
+    await tap("a", { amount: 150 });
+    await wallet.settle();
     expect(await balance(finance, checking)).toBe(-50);
     await finance.addTransaction({ kind: "deposit", holding: checking, amount: "20", date: "2026-12-16" });
     expect(await balance(finance, checking)).toBe(-30);
@@ -100,7 +103,7 @@ describe("Apple Pay purchases", () => {
 
 it("discards purchases before linking, including ones that sync late", async () => {
   const { store, finance, wallet, checking, tap } = await fresh();
-  await tap("old");
+  await tap("old", { addedAt: 1 });
   await wallet.link("Debit", checking);
   expect(await store.get("old")).toBeUndefined();
 
