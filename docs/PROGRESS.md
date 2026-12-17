@@ -1,5 +1,13 @@
 # Build log
 
+## 2026-12-17 -- Glass redesign, Apple Pay and mail safeguards live
+
+Production `2e4dda05` (rollback `8549e38f`), launch check 0 failures on preview and production, 902 tests pass. This release carries the Glass dark redesign with the left rail on desktop and bottom pill dock on phones, one task list, Apple Pay purchases in Finances, and the mail quota and password revocation safeguards from the release-gate follow-up.
+
+The production check's 200%-text warning (120px sideways) was the old build served at the swap-over: `8549e38f` measures 117px at the same emulated iPhone 13 width, `2e4dda05` measures 0 on three runs, and the live host no longer overflows.
+
+Not done: the third security review of the mail quota fix awaits Samuel's approval after two recheck rounds; the real iPhone Apple Pay automation is untested.
+
 ## 2026-12-17 -- Release gate follow-up
 
 Preview ce8fd92e passed the launch checks before the safeguards follow-up. The defensive recheck found non-atomic password revocation, wallet quota writes and duplicate formatting, concurrent mail and retry admission, and two issues in the separate MCP worker. The follow-up batches revocation, caps writes and normalizes purchase matching, checks mail admission in the write, wires the connector registration callback to D1 and narrows effective token permissions. The Glass follow-up also adds outside tap and Escape for habit menus, gives Gym weights room, brings To-do higher on phones and fixes the lock-screen and repeat labels. Latest preview and remaining design review findings still need verification before production. MCP is a separate deployment unit and was not deployed by Pages.

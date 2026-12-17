@@ -160,6 +160,8 @@ Each line dated 2026-12-11 in `AIbrain/Knowledge/Misses Samuel has caught.md`, a
 
 ## Redesign and Apple Pay (2026-12-16, Tier C)
 
+Shipped as production `2e4dda05` on 2026-12-17 (rollback `8549e38f`); preview and production launch checks passed, 902 tests. Open: a third security review of the mail quota fix after two recheck rounds (Samuel's call).
+
 Tier C because Finances holds his money records, the app holds his mail, and `/api/wallet` writes without a session.
 
 His requirements and where each is checked:
