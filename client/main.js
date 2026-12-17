@@ -329,7 +329,7 @@ function openGym() {
   setOverlayOpen(true);
   const mountEl = ensureGymMount();
   getStore()
-    .then((store) => { gymUnmount = mountGym(mountEl, { store }); })
+    .then((store) => { if (gymOpen) gymUnmount = mountGym(mountEl, { store }); })
     .catch((err) => {
       console.error("gym failed to mount:", err);
       gymUnmount = null;
@@ -373,7 +373,7 @@ function openWishlist() {
   setOverlayOpen(true);
   const mountEl = ensureWishlistMount();
   getStore()
-    .then((store) => { wishlistUnmount = mountWishlist(mountEl, { store }); })
+    .then((store) => { if (wishlistOpen) wishlistUnmount = mountWishlist(mountEl, { store }); })
     .catch((err) => {
       console.error("wishlist failed to mount:", err);
       wishlistUnmount = null;

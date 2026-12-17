@@ -178,11 +178,23 @@ export function mountAddressLanding(el, { fetchImpl = fetch, onSelect, onCreate 
   // opens with content rather than with a gap where content will be.
   if (lastAddresses) paint(lastAddresses);
 
-  refresh().catch((err) => {
-    signature = null;
-    if (!lastAddresses) error.textContent = "Couldn't load your addresses. Try again in a moment.";
-    console.error("Temp Mail addresses failed to load:", err);
-  });
+  async function loadAddresses() {
+    error.className = "tm-note";
+    error.textContent = lastAddresses ? "" : "Loading addresses…";
+    try {
+      await refresh();
+    } catch {
+      signature = null;
+      error.textContent = lastAddresses ? "Showing saved addresses. " : "Couldn’t load addresses. ";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "tm-btn";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", loadAddresses);
+      error.append(retry);
+    }
+  }
+  void loadAddresses();
 
   return {
     refresh,
