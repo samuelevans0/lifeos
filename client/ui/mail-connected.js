@@ -321,7 +321,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
       }
       if (!failed && !partial) saveCachedInbox("all", threads);
       status.textContent = failed
-        ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded. Other mail is shown below.`
+        ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
         : threads.length ? "" : "No mail from the last 30 days.";
       retry.hidden = !failed && !partial;

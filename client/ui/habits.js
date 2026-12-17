@@ -66,7 +66,7 @@ function buildRow(habit, model, refresh, menus) {
       checkbox.disabled = true;
       row.classList.toggle("habit-row-done", checkbox.checked);
       await model.toggle(habit.id, currentToday());
-      await refresh();
+      await refresh(checkbox.checked ? habit.id : null);
     });
     control.append(checkbox);
 
@@ -537,7 +537,7 @@ export async function mountHabits(el, model) {
   empty.textContent = "No habits yet.";
 
   const menus = { close: null };
-  async function refresh() {
+  async function refresh(completedId) {
     const state = await model.load(currentToday());
     const day = dayProgress(state.habits);
     head.hidden = day.total === 0;
@@ -550,7 +550,11 @@ export async function mountHabits(el, model) {
     if (state.habits.length === 0) {
       list.append(empty);
     } else {
-      for (const habit of state.habits) list.append(buildRow(habit, model, refresh, menus));
+      for (const habit of state.habits) {
+        const row = buildRow(habit, model, refresh, menus);
+        if (habit.done && habit.id === completedId) row.classList.add("habit-completed");
+        list.append(row);
+      }
 
       // Wired on the CONTAINER, once, rather than on every row -- the same
       // shared module the Tasks card uses (client/ui/dnd.js). Nothing here

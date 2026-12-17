@@ -2666,7 +2666,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 
 .ml-sidebar {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(5rem, 1fr) auto;
+  overflow-y: auto;
+  min-height: 0;
   gap: 0.65rem;
   min-width: 0;
   padding: 0.75rem;
@@ -2675,6 +2677,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 }
 .ml-account-list { display: grid; gap: 0.15rem; min-width: 0; }
 .ml-account-list:empty { display: none; }
+.ml-sidebar:has(.ml-account-list:empty) { grid-template-rows: auto auto minmax(5rem, 1fr) auto; }
 .ml-sidebar-label { margin: 0.3rem 0.6rem 0.15rem; color: var(--dim); font: 500 var(--t-sm) var(--sans); }
 .ml-folder-row.ml-account-row { grid-template-columns: minmax(0, 1fr); gap: 0.05rem; }
 .ml-account-provider { color: var(--ink); font-size: var(--t-sm); }
@@ -3584,5 +3587,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   :is(.gym-body,.settings-body,.ml-body,.tm-body,.wishlist-body,.finance-body,.ml-thread-view,.ml-compose,.todo-sheet) { animation:app-arrive .24s ease-out; }
   .habit-row:active,.todo-child:active,.tile:active { transform:scale(.97); }
   .habit-row,.todo-child,.app-link { transition:transform .18s ease,background-color .18s ease; }
-  .habit-row:active .check { animation:habit-hit .26s ease-out; }
+  .habit-completed .check { animation:habit-hit .32s ease-out; }
 }
+
+.ml-head .app-link:first-of-type { margin-left:auto; }
+input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5aec1; opacity:1; }

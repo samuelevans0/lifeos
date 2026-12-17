@@ -581,7 +581,7 @@ function buildArchivedRow(habit, habitsModel, refresh) {
   return row;
 }
 
-function buildHabitsSection(store) {
+function buildHabitsSection(store, signal) {
   const wrap = section("Manage habits");
   const habitsModel = createHabitsModel(store);
 
@@ -625,6 +625,7 @@ function buildHabitsSection(store) {
     for (const habit of state.archived) archivedList.append(buildArchivedRow(habit, habitsModel, refresh));
   }
 
+  window.addEventListener("samuelos-sync-applied", refresh, { signal });
   refresh();
   return wrap;
 }
@@ -1225,7 +1226,7 @@ async function getTempmailSettings(fetchImpl) {
 }
 
 function buildTempmailSection(fetchImpl) {
-  const wrap = section("Temp Mail");
+  const wrap = section("Temporary addresses");
 
   const form = document.createElement("form");
   form.className = "settings-form";
@@ -1350,7 +1351,8 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     if (body.childElementCount === 1) body.firstElementChild.open = true;
     return cleanup;
   }
-  body.append(buildHabitsSection(store), debriefSlot, buildNotificationsSection(fetchImpl),
+  const lifecycle = new AbortController();
+  body.append(buildHabitsSection(store, lifecycle.signal), debriefSlot, buildNotificationsSection(fetchImpl),
     buildBackupSection(store), buildPasswordSection(fetchImpl), buildSessionsSection(fetchImpl));
 
   function fillDebrief(initial) {
@@ -1382,5 +1384,5 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     }
   })();
 
-  return () => document.removeEventListener("keydown", onKeydown);
+  return () => { lifecycle.abort(); cleanup(); };
 }

@@ -69,9 +69,9 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     all.className = activeAccountId === "all" ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
     all.textContent = "All inboxes";
     all.addEventListener("click", () => {
+      if (onSelectAccount("all") === false) return;
       activeAccountId = "all";
       activeId = null;
-      onSelectAccount("all");
       paint();
       paintAccounts();
     });
@@ -90,9 +90,9 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(provider, email);
       if (account.status === "reauthorize") row.title = "Sign in again from Settings";
       row.addEventListener("click", () => {
+        if (onSelectAccount(account) === false) return;
         activeAccountId = account.id;
         activeId = null;
-        onSelectAccount(account);
         paint();
         paintAccounts();
       });
@@ -115,9 +115,9 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(badge);
     }
     row.addEventListener("click", () => {
+      if (onSelect(folder.id) === false) return;
       activeId = folder.id;
       activeAccountId = null;
-      onSelect(folder.id);
       paint();
       paintAccounts();
     });

@@ -707,6 +707,7 @@ function wireSync(store, shell) {
       // start the exact 401 loop this exists to stop.
       document.removeEventListener("visibilitychange", onVisibilityWake);
       window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onWake);
       // Same reasoning as the two listeners above: a mutation against a
       // still-open card mid-teardown must not resurrect the stopped sync.
       pushSoon = () => {};
@@ -717,6 +718,7 @@ function wireSync(store, shell) {
 
   document.addEventListener("visibilitychange", onVisibilityWake);
   window.addEventListener("focus", onWake);
+  window.addEventListener("online", onWake);
 }
 
 // Shared by boot() (already-authenticated page load) and mountLoginScreen's

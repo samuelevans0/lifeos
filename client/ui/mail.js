@@ -143,12 +143,13 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.hidden = false;
     updateListVisibility();
     threadEl.textContent = "";
-    threadUnmount = mountThreadView(threadEl, {
+    const current = mountThreadView(threadEl, {
       fetchImpl, threadId,
       onBack: closeThread,
-      onDeleted: closeThread,
+      onDeleted: () => { if (threadUnmount === current) closeThread(); else listHandle?.refresh().catch(() => {}); },
       onReply: (thread, to) => openCompose({ inReplyToThreadId: thread.id, subject: thread.subject, to }),
     });
+    threadUnmount = current;
   }
 
   function openConnectedThread(thread) {
@@ -159,11 +160,12 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.hidden = false;
     updateListVisibility();
     threadEl.textContent = "";
-    threadUnmount = mountConnectedThread(threadEl, {
+    const current = mountConnectedThread(threadEl, {
       fetchImpl, accountId: thread.accountId, threadId: thread.id,
-      onBack: closeThread,
+      onBack: () => { if (threadUnmount === current) closeThread(); },
       onReply: openCompose,
     });
+    threadUnmount = current;
   }
 
   function closeThread() {
@@ -188,13 +190,13 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function closeCompose() {
-    if (!canLeave()) return;
+    if (!canLeave()) return false;
     clearCompose();
     if (listHandle) listHandle.refresh().catch(() => {});
   }
 
   function selectFolder(folderId) {
-    if (!canLeave()) return;
+    if (!canLeave()) return false;
     activeAccount = null;
     listTitle = "Mail";
     closeMobileSidebar();
@@ -208,7 +210,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function selectAccount(account) {
-    if (!canLeave()) return;
+    if (!canLeave()) return false;
     activeAccount = account;
     listTitle = account === "all" ? "All inboxes" : account.email;
     closeMobileSidebar();
@@ -227,7 +229,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function openSearchResults(q) {
-    if (!canLeave()) return;
+    if (!canLeave()) return false;
     activeAccount = null;
     listTitle = "Search";
     closeMobileSidebar();
