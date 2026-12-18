@@ -116,13 +116,24 @@ it("shows the SamuelOS address in the same selectable inbox UI and archives sele
     return Response.json({ threads: [{ id: "n1", sender: "Ava", subject: "Hello", lastMessageAt: 1000 }], next_cursor: null });
   });
   const root = node();
+  const open = vi.fn();
   const handle = mountNativeInbox(root, {
-    fetchImpl, account: { id: "samuelos", email: "samuel@samuelevans.me" }, onOpenThread: () => {},
+    fetchImpl, account: { id: "samuelos", email: "samuel@samuelevans.me" }, onOpenThread: open,
   });
   await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
   expect(root.children[0].textContent).toBe("samuel@samuelevans.me");
-  const [checkbox, avatar] = root.children[5].children[0].children;
+  const [checkbox, avatar, copy] = root.children[5].children[0].children;
   expect(avatar.textContent).toBe("A");
+  const mode = root.children[1].children[2];
+  expect(mode.textContent).toBe("Select");
+  mode.click();
+  copy.click();
+  expect(checkbox.checked).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+  mode.click();
+  expect(checkbox.checked).toBe(false);
+  copy.click();
+  expect(open).toHaveBeenCalledOnce();
   checkbox.checked = true;
   checkbox.change();
   expect(root.children[1].children[1].hidden).toBe(false);
