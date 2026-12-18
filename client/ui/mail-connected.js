@@ -102,28 +102,28 @@ function inboxShell(el, titleText, fetchImpl) {
     return accounts.size === 1 ? [...accounts][0] : undefined;
   }, folderId => run("move", folderId));
   actions.append(move);
-  const selectMode = document.createElement("button");
-  selectMode.type = "button";
-  selectMode.className = "ml-btn ml-select-mode";
-  selectMode.textContent = "Select";
-  toolbar.append(selectAll, actions, selectMode);
+  for (const [button, icon, label] of [[unread, "mail", "Mark unread"], [archive, "archive", "Archive"],
+    [trash, "trash", "Trash"], [move, "folder", "Move to folder"]]) {
+    button.replaceChildren(lineIcon(icon));
+    button.classList.add("ml-icon-btn");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+  toolbar.append(selectAll, actions);
   el.append(heading, toolbar, status, retry, list);
 
   const selected = new Set();
-  let selecting = false;
-  selectMode.addEventListener("click", () => {
-    selecting = !selecting;
-    toolbar.classList.toggle("ml-selecting", selecting);
-    selectMode.textContent = selecting ? "Done" : "Select";
-    if (!selecting) selected.clear();
-    updateSelection();
-  });
   const visible = new Map();
   let refresh = () => {};
   let busy = false;
   const keyFor = (thread) => `${thread.native ? "native" : thread.accountId}:${thread.id}`;
   function updateSelection() {
-    trash.textContent = "Trash";
+    trash.setAttribute("aria-label", "Trash");
+    trash.title = "Trash";
+    if (trash.classList.contains("ml-bulk-confirm")) {
+      trash.classList.remove("ml-bulk-confirm");
+      trash.replaceChildren(lineIcon("trash"));
+    }
     count.textContent = `${selected.size} selected`;
     actions.hidden = !selected.size;
     toolbar.classList.toggle("ml-list-toolbar-active", selected.size > 0);
@@ -141,8 +141,31 @@ function inboxShell(el, titleText, fetchImpl) {
   function add(thread, onOpen) {
     const key = keyFor(thread);
     const elements = rowForThread(thread);
+    let hold;
+    let held = false;
+    const cancelHold = () => { clearTimeout(hold?.timer); hold = null; };
+    elements.copy.addEventListener("pointerdown", (event) => {
+      held = false;
+      cancelHold();
+      if (event.pointerType !== "touch" || !event.isPrimary) return;
+      hold = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+        hold = null;
+        if (!list.contains(elements.row)) return;
+        held = true;
+        selected.add(key);
+        updateSelection();
+      }, 480) };
+    });
+    elements.copy.addEventListener("pointermove", (event) => {
+      if (hold && Math.max(Math.abs(event.clientX - hold.x), Math.abs(event.clientY - hold.y)) >= 10) cancelHold();
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      elements.copy.addEventListener(type, cancelHold);
+    }
+    elements.copy.addEventListener("contextmenu", (event) => event.preventDefault());
     elements.copy.addEventListener("click", () => {
-      if (selecting) elements.avatar.click();
+      if (held) { held = false; return; }
+      if (selected.size) elements.avatar.click();
       else onOpen(thread);
     });
     visible.set(key, { ...elements, thread });
@@ -201,11 +224,19 @@ function inboxShell(el, titleText, fetchImpl) {
   unread.addEventListener("click", () => run("unread"));
   archive.addEventListener("click", () => run("archive"));
   trash.addEventListener("click", () => {
-    if (trash.textContent !== "Confirm trash") {
-      trash.textContent = "Confirm trash";
+    if (!trash.classList.contains("ml-bulk-confirm")) {
+      trash.setAttribute("aria-label", "Confirm trash");
+      trash.title = "Confirm trash";
+      trash.classList.add("ml-bulk-confirm");
+      trash.replaceChildren(lineIcon("check"));
       return;
     }
-    trash.textContent = "Trash";
+    trash.setAttribute("aria-label", "Trash");
+    trash.title = "Trash";
+    if (trash.classList.contains("ml-bulk-confirm")) {
+      trash.classList.remove("ml-bulk-confirm");
+      trash.replaceChildren(lineIcon("trash"));
+    }
     run("trash");
   });
   return { status, retry, list, add, clear, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };

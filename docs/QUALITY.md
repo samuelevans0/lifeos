@@ -203,3 +203,5 @@ Dec 18 Samuel approved shipping with personal review. Mandatory: identical motio
 Mocked phone: normal and reduced modes both rendered Mail slides, habit hit and drag with no transform transition. A failed move stayed open, retry sent the selected destination, and a cached thread rendered before the delayed response. Provider tests cover Gmail labels and Outlook inbox-only moves. Test masked incoming addresses and no-transform headers. External provider accounts and physical iPhone untested.
 
 - Tier B, motion and phone Mail follow-up: Samuel approved shared page slides, the original habit press, smoother drag and streak feedback, and visible phone selection. Gate: verify both motion preferences, drag commit/cancel, and select/clear in native and connected lists. Existing Mail actions and data paths stay intact.
+
+- Phone Mail and Finances correction: hold selects, taps add or remove, scroll cancels, and bulk actions stay on one line. Verify first paint of Net worth is quiet while prices are checked and offline warnings still appear after failure. Ship with normal checks.

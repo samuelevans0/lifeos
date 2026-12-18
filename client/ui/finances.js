@@ -146,6 +146,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   let prices = {};
   let lastFetched = null;
   let refreshing = false;
+  let checkedPrices = false;
   let range = "3M";
   let editingId = null;
   let removeArmed = false;
@@ -778,10 +779,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     hideButton.setAttribute("aria-label", hidden ? "Show balances" : "Hide balances");
     panel.classList.toggle("finance-hidden", hidden);
     const notes = [];
-    if (t.missing) notes.push(`${t.missing} without a price, left out of the totals`);
-    else if (t.stale && !refreshing) notes.push(`${t.stale} using the last known price`);
+    if (checkedPrices && t.missing) notes.push(`${t.missing} without a price, left out of the totals`);
+    else if (checkedPrices && t.stale && !refreshing) notes.push(`${t.stale} using the last known price`);
     priceStatus.textContent = notes.join(" · ");
-    priceStatus.classList.toggle("finance-warning", !!(t.missing || t.stale));
+    priceStatus.classList.toggle("finance-warning", notes.length > 0);
   }
 
   // An unnamed stock or coin takes the market's name for it ("Apple Inc."),
@@ -1267,6 +1268,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       result = null;
     }
     refreshing = false;
+    checkedPrices = true;
     if (!alive) return;
     const next = { ...prices };
     for (const symbol of symbols) {

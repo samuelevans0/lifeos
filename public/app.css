@@ -3363,14 +3363,14 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-folder-add { grid-template-columns: 1fr; }
   .ml-folder-add .ml-btn { width: 100%; min-height: 2.75rem; }
 
-  .ml-list-toolbar { display:flex; flex-wrap:wrap; flex-shrink:0; height:auto; }
+  .ml-list-toolbar { display:none; }
   .ml-list-toolbar-active {
     display: flex;
     min-height: 3.5rem;
     padding: 0.35rem 0.75rem;
     background: var(--panel);
   }
-  .ml-list-toolbar:not(.ml-selecting) > .ml-thread-check { display:none; }
+  .ml-list-toolbar > .ml-thread-check { display:none; }
   .ml-list-bulk-actions { width: 100%; }
   .ml-list-bulk-count { flex: 1; color: var(--ink); }
   .ml-list-bulk-actions .ml-icon-btn {
@@ -3724,10 +3724,8 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 .ml-connected-list,.ml-thread-list { animation:reveal-note .26s ease-out; }
 .ml-message-plain { animation:reveal-note .19s ease-out; }
 
-.ml-connected-toolbar .ml-list-bulk-actions { flex-wrap:wrap; }
+.ml-list-bulk-actions { flex-wrap:nowrap; white-space:nowrap; overflow-x:auto; }
+.ml-list-bulk-actions > button { flex:none; }
+.ml-bulk-confirm { outline:2px solid var(--bad); outline-offset:-2px; }
+:is(.ml-connected-copy,.ml-thread-open) { -webkit-touch-callout:none; user-select:none; }
 .ml-connected-toolbar.ml-list-toolbar-active { flex-shrink:0; height:auto; }
-
-.ml-select-mode { display:none; }
-@media (max-width: 640px) {
-  .ml-select-mode { display:inline-flex; min-height:44px; align-items:center; order:-1; }
-}

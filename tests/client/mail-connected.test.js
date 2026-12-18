@@ -10,6 +10,8 @@ function node() {
   const classes = new Set();
   let value = "";
   return {
+    contains(item) { return children.includes(item); },
+    dispatch(type, event) { listeners.get(type)?.(event); },
     children, hidden: false, disabled: false,
     get textContent() { return value; },
     set textContent(next) { value = next; if (next === "") children.length = 0; },
@@ -21,7 +23,7 @@ function node() {
     addEventListener(type, listener) { listeners.set(type, listener); },
     click() { listeners.get("click")?.(); },
     change() { listeners.get("change")?.(); },
-    classList: { add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, toggle(name, force) { if (force) classes.add(name); else classes.delete(name); } },
+    classList: { contains(name) { return classes.has(name); }, add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, toggle(name, force) { if (force) classes.add(name); else classes.delete(name); } },
   };
 }
 
@@ -124,16 +126,27 @@ it("shows the SamuelOS address in the same selectable inbox UI and archives sele
   expect(root.children[0].textContent).toBe("samuel@samuelevans.me");
   const [checkbox, avatar, copy] = root.children[5].children[0].children;
   expect(avatar.textContent).toBe("A");
-  const mode = root.children[1].children[2];
-  expect(mode.textContent).toBe("Select");
-  mode.click();
-  copy.click();
-  expect(checkbox.checked).toBe(true);
-  expect(open).not.toHaveBeenCalled();
-  mode.click();
-  expect(checkbox.checked).toBe(false);
-  copy.click();
-  expect(open).toHaveBeenCalledOnce();
+  vi.useFakeTimers();
+  try {
+    const touch = { pointerType: "touch", isPrimary: true, clientX: 20, clientY: 20 };
+    copy.dispatch("pointerdown", touch);
+    copy.dispatch("pointermove", { ...touch, clientY: 40 });
+    vi.advanceTimersByTime(500);
+    expect(checkbox.checked).toBe(false);
+    copy.dispatch("pointerdown", touch);
+    vi.advanceTimersByTime(500);
+    expect(checkbox.checked).toBe(true);
+    copy.dispatch("pointerup", touch);
+    copy.click();
+    expect(checkbox.checked).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    copy.click();
+    expect(checkbox.checked).toBe(false);
+    copy.click();
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
   checkbox.checked = true;
   checkbox.change();
   expect(root.children[1].children[1].hidden).toBe(false);
