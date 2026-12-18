@@ -205,3 +205,8 @@ Mocked phone: normal and reduced modes both rendered Mail slides, habit hit and 
 - Tier B, motion and phone Mail follow-up: Samuel approved shared page slides, the original habit press, smoother drag and streak feedback, and visible phone selection. Gate: verify both motion preferences, drag commit/cancel, and select/clear in native and connected lists. Existing Mail actions and data paths stay intact.
 
 - Phone Mail and Finances correction: hold selects, taps add or remove, scroll cancels, and bulk actions stay on one line. Verify first paint of Net worth is quiet while prices are checked and offline warnings still appear after failure. Ship with normal checks.
+
+### Desktop habits layout (2026-12-18)
+Samuel approved compact habits and scrolling in the task list only. Mandatory: all eight visible at the reported laptop size, no habit scroller, larger habit lists remain reachable, task list still scrolls, and narrow/touch behavior remains intact. Check signed-in preview at laptop and phone sizes before release. This layout change adds no stored data or service. Multiplayer and payment ingestion need their own gates.
+
+Workout switches: Samuel approved independent Gym and Bodyweight toggles. Check both on, each alone, both off, direct routes, reload and restore without data loss. SamuelOS uses device preferences for these display controls.

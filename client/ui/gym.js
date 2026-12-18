@@ -40,9 +40,9 @@ function el(tag, className, text) {
   return node;
 }
 
-export function mountGym(root, { store }) {
+export function mountGym(root, { store, features }) {
   const models = { gym: createGymModel(store), bodyweight: createBodyweightModel(store) };
-  let mode = "gym";
+  let mode = features?.gym === false ? "bodyweight" : "gym";
   let day = gymDay();
   let closed = false;
   const writes = new Map();
@@ -66,7 +66,8 @@ export function mountGym(root, { store }) {
   const list = el("div", "gym-list");
   const status = el("p", "gym-status");
   status.setAttribute("role", "status");
-  body.append(switcher, list, status);
+  if (features?.gym !== false && features?.bodyweight !== false) body.append(switcher);
+  body.append(list, status);
   panel.append(head, body);
   overlay.append(panel);
   root.append(overlay);

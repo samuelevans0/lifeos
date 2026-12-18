@@ -1,3 +1,4 @@
+import { trainingFeatures, updateTrainingVisibility } from "./core/training-features.js";
 // App entry: boot, unlock, route (per the plan's directory map). Task 12
 // built the chrome; Task 13 put the login gate in front of it. This task
 // (14) replaces the Habits placeholder with the real card, backed by a
@@ -334,7 +335,7 @@ function openGym() {
   setOverlayOpen(true);
   const mountEl = ensureGymMount();
   getStore()
-    .then((store) => { if (gymOpen) gymUnmount = mountGym(mountEl, { store }); })
+    .then((store) => { if (gymOpen) gymUnmount = mountGym(mountEl, { store, features: trainingFeatures() }); })
     .catch((err) => {
       console.error("gym failed to mount:", err);
       gymUnmount = null;
@@ -501,6 +502,10 @@ function syncOverlaysWithHash() {
   // tile and an in-screen close button must all funnel through the same place.
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
+  if (/^#\/(settings\/)?gym$/.test(location.hash) && !Object.values(trainingFeatures()).some(Boolean)) {
+    location.hash = "#/";
+    return;
+  }
   const settings = location.hash.match(/^#\/settings(?:\/(mail|gym|finances|wishlist))?$/);
   if (settings) {
     closeSettings();
@@ -578,6 +583,7 @@ if (typeof document !== "undefined") {
 }
 
 function mountShell(offline = false) {
+  updateTrainingVisibility();
   // syncStatusLabel("syncing") as the initial line, never a blank one that
   // would flip to real content a tick later: enterShell() below only calls
   // this when it is about to actually start syncing (offline is false), so

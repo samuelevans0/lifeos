@@ -1,3 +1,4 @@
+import { trainingFeatures, updateTrainingVisibility } from "../core/training-features.js";
 import { appLink } from "./app-link.js";
 // The Settings screen (Task 16), reached from the dock's ST tile
 // (client/main.js). Rendered as an overlay on top of the dashboard rather
@@ -1330,7 +1331,11 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   const debriefSlot = document.createElement("div");
   const cleanup = () => document.removeEventListener("keydown", onKeydown);
   if (scope) {
-    if (scope === "gym") body.append(buildGymExercisesSection(store), buildBodyweightExercisesSection(store));
+    if (scope === "gym") {
+      const enabled = trainingFeatures();
+      if (enabled.gym) body.append(buildGymExercisesSection(store));
+      if (enabled.bodyweight) body.append(buildBodyweightExercisesSection(store));
+    }
     // Temporary addresses are part of Mail now, so their settings are part
     // of Mail's settings -- there is no second app to have its own scope.
     if (scope === "mail") body.append(buildMailSection(fetchImpl), buildTempmailSection(fetchImpl));
@@ -1352,6 +1357,21 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     if (body.childElementCount === 1) body.firstElementChild.open = true;
     return cleanup;
   }
+  const training = section("Workout tracking");
+  for (const [id, title] of [["gym", "Gym"], ["bodyweight", "Bodyweight"]]) {
+    const label = document.createElement("label");
+    label.className = "settings-toggle-row";
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = trainingFeatures()[id];
+    toggle.addEventListener("change", () => {
+      localStorage.setItem("training." + id, toggle.checked ? "on" : "off");
+      updateTrainingVisibility();
+    });
+    label.append(toggle, title);
+    training.append(label);
+  }
+  body.append(training);
   const lifecycle = new AbortController();
   body.append(buildHabitsSection(store, lifecycle.signal), debriefSlot, buildNotificationsSection(fetchImpl),
     buildBackupSection(store), buildPasswordSection(fetchImpl), buildSessionsSection(fetchImpl));
