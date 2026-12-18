@@ -30,6 +30,7 @@
     {
       "path": "/api/login",
       "cap": 10,
+      "reset": "npx wrangler@4 d1 execute samuelos-preview --remote --command \"DELETE FROM login_failures\"",
       "body": {
         "authToken": "wrong",
         "deviceId": "ship-limit-check"
