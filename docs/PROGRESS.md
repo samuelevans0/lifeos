@@ -4113,3 +4113,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-18: Motion and phone Mail polish deployed to production (1a85d7d9; rollback 98f9e184). Preview and production launch checks passed. Separate review is optional per Samuel.
 
 2026-12-18: Phone Mail now selects on hold with one row of actions. Net worth waits for quote lookup before showing price warnings. Phone browser tests passed hold, scroll cancellation, selection, opening, and action layout. Net worth passed delayed success and failure checks. Full suite passed; preview launch sign-in hit HTTP 429 after the previous release’s rate-limit probe. Production untouched. Retry the unchanged ship after the login window expires.
+
+2026-12-18: Retried after the preview login cooldown. Phone Mail and Net worth fixes shipped as 655ab9ee. Preview and production launch checks passed. Rollback: 1a85d7d9.
