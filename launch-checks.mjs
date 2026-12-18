@@ -94,6 +94,34 @@ export default async ({ page, context, url, view, fail, warn }) => {
   const habits = page.locator('[data-card="habits"]');
   if (!(await habits.count())) fail('signed-in home has no Habits card');
   else if (await habits.locator('.habits-error').count()) fail('the Habits card shows an error');
+  if (view === 'desktop' && await habits.count()) {
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 1240, height: 632 });
+    try {
+      const fits = await habits.evaluate((card) => {
+        const body = card.querySelector('.card-body');
+        const fixture = document.createElement('div');
+        fixture.className = 'habits';
+        fixture.innerHTML = '<div class="habits-ring"></div><ul class="habits-list">' +
+          '<li class="habit-row"><span class="habit-info">Movement<br>1 day streak</span></li>'.repeat(8) +
+          '</ul>';
+        body.append(fixture);
+        const existing = [...body.children].filter((child) => child !== fixture);
+        existing.forEach((child) => { child.style.display = 'none'; });
+        try {
+          return fixture.getBoundingClientRect().bottom <= innerHeight &&
+            getComputedStyle(body).overflowY === 'visible' &&
+            getComputedStyle(document.querySelector('[data-card="todo"] .card-body')).overflowY === 'auto';
+        } finally {
+          fixture.remove();
+          existing.forEach((child) => child.style.removeProperty('display'));
+        }
+      });
+      if (!fits) fail('eight habits do not fit on the laptop without an internal scrollbar');
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  }
   // One task list, under Habits on every width (2026-12-15).
   const order = await page.evaluate(() => [...document.querySelectorAll('.card[data-card]')]
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)
