@@ -105,10 +105,10 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await page.locator(`.tile[data-app="${parent}"]`).click();
     if (child === "tempmail") {
       const nav = page.locator(".ml-mobile-nav");
-      if (await nav.isVisible()) await nav.click();
+      if (view === "phone") await nav.click();
       await page.locator(".ml-address-new").click();
       await page.locator(".tm-dialog").getByText("Cancel", { exact: true }).click();
-      if (await nav.isVisible()) await nav.click();
+      if (view === "phone") await nav.click();
       await page.locator('a[href="#/settings/mail"]').click();
       await page.getByText("Temporary addresses", { exact: true }).first().waitFor();
       if (!(await page.locator(".grid").evaluate(grid => grid.inert))) fail("Home controls reachable behind Mail settings");
@@ -142,7 +142,7 @@ export default async ({ page, context, url, view, fail, warn }) => {
     for (const app of ['mail', 'tempmail', 'gym', 'wishlist', 'finances', 'settings', '']) {
       if (app === "tempmail") {
         const nav = page.locator(".ml-mobile-nav");
-        if (await nav.isVisible()) await nav.click();
+        if (view === "phone") await nav.click();
         await page.locator(".ml-address-new").click();
         await page.locator(".tm-dialog").waitFor();
       } else {
