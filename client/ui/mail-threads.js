@@ -352,7 +352,9 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   }
 
   function onTouchStart(event) {
-    if (!mobile || selected.size || event.touches.length !== 1) return;
+    if (!mobile || event.touches.length !== 1) return;
+    suppressClickUntil = 0;
+    if (selected.size) return;
     if (event.target.closest(".ml-thread-avatar, .ml-thread-check, .ml-thread-hover-actions, [data-swipe-action]")) return;
     const row = event.target.closest(".ml-thread-row");
     if (!row) return;
