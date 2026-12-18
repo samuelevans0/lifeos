@@ -167,7 +167,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.textContent = "";
     const current = mountThreadView(threadEl, {
       fetchImpl, threadId,
-      onBack: closeThread,
+      onBack: () => { if (threadUnmount === current) closeThread(); },
       onDeleted: () => { if (threadUnmount === current) closeThread(); else listHandle?.refresh().catch(() => {}); },
       onReply: (thread, to) => openCompose({ inReplyToThreadId: thread.id, subject: thread.subject, to }),
     });
@@ -235,6 +235,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   function selectAccount(account) {
     if (!canLeave()) return false;
+    sidebarHandle?.setActiveAccount(account === "all" ? "all" : account.id);
     activeAccount = account;
     listTitle = account === "all" ? "All inboxes" : account.email;
     currentSelection = () => selectAccount(account);
@@ -256,6 +257,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   function openSearchResults(q) {
     if (!canLeave()) return false;
     activeAccount = null;
+    sidebarHandle?.setActive(null);
     listTitle = "Search";
     currentSelection = () => openSearchResults(q);
     closeMobileSidebar();
@@ -283,13 +285,17 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     clearCompose();
     destroyList();
     listEl.textContent = "";
-    tempHandle = mountTempInbox(listEl, {
+    const inbox = mountTempInbox(listEl, {
       fetchImpl, address,
       onOpenMessage: openTempMessage,
       onBack: leaveAddress,
       onSettings: openAddressDialog,
-      onDeleted: leaveAddress,
+      onDeleted: () => {
+        if (tempHandle === inbox) leaveAddress();
+        sidebarHandle?.refreshAddresses().catch(() => {});
+      },
     });
+    tempHandle = inbox;
     if (sidebarHandle) sidebarHandle.setActiveAddress(address.id);
     setMobileScreen("list");
   }
@@ -317,7 +323,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     updateListVisibility();
     threadEl.textContent = "";
     const current = mountMessageView(threadEl, {
-      fetchImpl, messageId, onBack: closeThread, onDeleted: closeThread,
+      fetchImpl, messageId, onBack: closeThread,
+      onDeleted: () => {
+        if (threadUnmount === current) closeThread();
+        else tempHandle?.refresh().catch(() => {});
+      },
     });
     threadUnmount = current;
   }

@@ -29,8 +29,10 @@ export function createSync({
 }) {
   let timer = null;
   let running = false;
+  let wakePending = false;
 
   function stop() {
+    wakePending = false;
     if (timer) clearInterval(timer);
     timer = null;
   }
@@ -109,6 +111,10 @@ export function createSync({
       onStatus(err instanceof TypeError ? "offline" : "error");
     } finally {
       running = false;
+      if (wakePending) {
+        wakePending = false;
+        await runOnce();
+      }
     }
   }
 
@@ -116,6 +122,10 @@ export function createSync({
     push,
     pull,
     runOnce,
+    wake() {
+      if (running) wakePending = true;
+      else return runOnce();
+    },
     stop,
     start(intervalMs = 5 * 60 * 1000) {
       stop();

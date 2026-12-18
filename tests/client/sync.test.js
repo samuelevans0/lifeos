@@ -419,3 +419,26 @@ describe("sync: runOnce concurrency guard and start()", () => {
     sync.stop();
   });
 });
+
+it("retries a pending offline push once when connectivity returns mid-request", async () => {
+  const store = await freshStore();
+  await store.put("task", "offline", { title: "queued" });
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const post = vi.fn().mockImplementationOnce(() => {
+    started.resolve();
+    return pending.promise;
+  }).mockResolvedValue(ok({ applied: 1, rejected: [] }));
+  const sync = createSync({ store, fetchImpl: fakeFetch({
+    "POST /api/sync": post,
+    "GET /api/sync": ok({ rows: [], more: false }),
+  }) });
+  const first = sync.runOnce();
+  await started.promise;
+  sync.wake();
+  sync.wake();
+  pending.reject(new TypeError("offline"));
+  await first;
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(await store.outbox()).toEqual([]);
+});

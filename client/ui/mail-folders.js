@@ -102,11 +102,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     all.className = activeAccountId === "all" ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
     all.textContent = "All inboxes";
     all.addEventListener("click", () => {
-      if (onSelectAccount("all") === false) return;
-      activeAccountId = "all";
-      activeId = null;
-      paint();
-      paintAccounts();
+      onSelectAccount("all");
     });
     accountsList.append(all);
     for (const account of accounts) {
@@ -123,11 +119,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(provider, email);
       if (account.status === "reauthorize") row.title = "Sign in again from Settings";
       row.addEventListener("click", () => {
-        if (onSelectAccount(account) === false) return;
-        activeAccountId = account.id;
-        activeId = null;
-        paint();
-        paintAccounts();
+        onSelectAccount(account);
       });
       accountsList.append(row);
     }
@@ -235,11 +227,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(badge);
     }
     row.addEventListener("click", () => {
-      if (onSelect(folder.id) === false) return;
-      activeId = folder.id;
-      activeAccountId = null;
-      paint();
-      paintAccounts();
+      onSelect(folder.id);
     });
     return row;
   }
@@ -307,10 +295,20 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   refresh().catch((err) => console.error("folder sidebar failed to load:", err));
   refreshAddresses().catch((err) => console.error("temporary addresses failed to load:", err));
 
+  function highlight(folder, account, address) {
+    activeId = folder;
+    activeAccountId = account;
+    activeAddressId = address;
+    paint();
+    paintAccounts();
+    paintAddresses(true);
+  }
+
   return {
-    setActive(id) { activeId = id; paint(); },
+    setActive(id) { highlight(id, null, null); },
+    setActiveAccount(id) { highlight(null, id, null); },
     // Forced: the highlight moved, which the list signature cannot see.
-    setActiveAddress(id) { activeAddressId = id; paintAddresses(true); },
+    setActiveAddress(id) { highlight(null, null, id); },
     refresh,
     refreshAddresses,
     destroy() {},

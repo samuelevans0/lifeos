@@ -103,6 +103,19 @@ export default async ({ page, context, url, view, fail, warn }) => {
   if (tabs.join(",") !== "home,mail,gym,finances") fail("Unexpected app destinations: " + tabs.join(","));
   for (const [parent, child] of [["finances", "wishlist"], ["mail", "tempmail"]]) {
     await page.locator(`.tile[data-app="${parent}"]`).click();
+    if (child === "tempmail") {
+      const nav = page.locator(".ml-mobile-nav");
+      if (await nav.isVisible()) await nav.click();
+      await page.locator(".ml-address-new").click();
+      await page.locator(".tm-dialog").getByText("Cancel", { exact: true }).click();
+      if (await nav.isVisible()) await nav.click();
+      await page.locator('a[href="#/settings/mail"]').click();
+      await page.getByText("Temporary addresses", { exact: true }).first().waitFor();
+      if (!(await page.locator(".grid").evaluate(grid => grid.inert))) fail("Home controls reachable behind Mail settings");
+      await page.locator('.settings-head a[href="#/mail"]').click();
+      await page.locator('.tile[data-app="home"]').click();
+      continue;
+    }
     await page.locator(`header a[href="#/${child}"], .ml-head a[href="#/${child}"]`).first().click();
     await page.locator(`a[href="#/settings/${child}"]`).click();
     await page.locator(".settings-head").waitFor();
@@ -127,7 +140,14 @@ export default async ({ page, context, url, view, fail, warn }) => {
   for (const size of ['', '200%']) {
     await page.evaluate((v) => { document.documentElement.style.fontSize = v; }, size);
     for (const app of ['mail', 'tempmail', 'gym', 'wishlist', 'finances', 'settings', '']) {
-      await page.evaluate((v) => { location.hash = `#/${v}`; }, app);
+      if (app === "tempmail") {
+        const nav = page.locator(".ml-mobile-nav");
+        if (await nav.isVisible()) await nav.click();
+        await page.locator(".ml-address-new").click();
+        await page.locator(".tm-dialog").waitFor();
+      } else {
+        await page.evaluate((v) => { location.hash = `#/${v}`; }, app);
+      }
       await page.waitForTimeout(700);
       const wide = await page.evaluate(() => {
         const edge = document.documentElement.clientWidth + 1;

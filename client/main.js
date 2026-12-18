@@ -637,7 +637,7 @@ function wireSync(store, shell) {
   pushSoon = () => sync.runOnce();
 
   function onWake() {
-    sync.runOnce();
+    sync.wake();
   }
   function onVisibilityWake() {
     if (document.visibilityState === "visible") onWake();
