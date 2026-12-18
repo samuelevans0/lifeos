@@ -7,7 +7,7 @@
 // (tempmail-address-landing.js) and its code, along with ~90 lines of CSS
 // for it, has been removed rather than left to rot.
 
-const MAIL_DOMAIN = "374585.xyz";
+export const MAIL_DOMAIN = "374585.xyz";
 
 export function addressDisplayName(addr) {
   return addr.label || addr.localPart;

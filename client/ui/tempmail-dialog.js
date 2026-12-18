@@ -4,7 +4,7 @@
 // app. It is now opened from inside Mail -- "New address" in the sidebar's
 // Temporary section, and the settings cog on an open inbox -- so it lives on
 // its own rather than inside a shell that no longer exists.
-import { addressEmail } from "./tempmail-addresses.js";
+import { addressEmail, MAIL_DOMAIN } from "./tempmail-addresses.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);

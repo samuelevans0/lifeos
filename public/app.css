@@ -2412,7 +2412,7 @@ body.dnd-active {
 .tm-dialog-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 20;
   display: grid;
   place-items: center;
   padding: 1.25rem;
