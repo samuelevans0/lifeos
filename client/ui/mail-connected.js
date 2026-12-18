@@ -102,7 +102,7 @@ function inboxShell(el, titleText, fetchImpl) {
     }));
     return accounts.size === 1 ? [...accounts][0] : undefined;
   }, folderId => run("move", folderId));
-  actions.insertBefore(move, unread);
+  actions.append(move);
   toolbar.append(selectAll, actions);
   el.append(heading, toolbar, status, retry, list);
 
