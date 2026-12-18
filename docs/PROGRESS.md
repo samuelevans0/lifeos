@@ -4111,3 +4111,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-18: b25a1ac aligns app entrances with the Home slide, restores the habit press without a motion preference gate, softens streak feedback, settles cancelled drags back into their original slots, and adds Select/Done to phone Mail. Focused Mail tests pass. Production still needs visual verification and the Tier B review.
 
 2026-12-18: Motion and phone Mail polish deployed to production (1a85d7d9; rollback 98f9e184). Preview and production launch checks passed. Separate review is optional per Samuel.
+
+2026-12-18: Phone Mail now selects on hold with one row of actions. Net worth waits for quote lookup before showing price warnings. Phone browser tests passed hold, scroll cancellation, selection, opening, and action layout. Net worth passed delayed success and failure checks. Full suite passed; preview launch sign-in hit HTTP 429 after the previous release’s rate-limit probe. Production untouched. Retry the unchanged ship after the login window expires.
