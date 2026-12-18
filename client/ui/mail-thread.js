@@ -1,3 +1,4 @@
+import { moveButton } from "./mail-move.js";
 // The open thread: every message top to bottom, collapsed to a header line
 // except the most recent and any unread ones (so a long thread doesn't
 // require scrolling past messages already read). HTML bodies render in a
@@ -69,6 +70,17 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
       iframe.title = "Message contents";
       iframe.sandbox = EMAIL_FRAME_SANDBOX;
       iframe.src = bodyUrl;
+      if (m.textBody) {
+        const fallback = document.createElement("pre");
+        fallback.className = "ml-message-plain";
+        fallback.textContent = m.textBody;
+        bodyWrap.append(fallback);
+        iframe.hidden = true;
+        iframe.addEventListener("load", () => {
+          fallback.remove();
+          iframe.hidden = false;
+        }, { once: true });
+      }
       bodyWrap.append(iframe);
       if (typeof window !== "undefined") {
         window.addEventListener("message", (event) => {
@@ -139,7 +151,14 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
   return wrap;
 }
 
-export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDeleted, onReply }) {
+export function rememberThread(recent, key, result) {
+  if (!recent) return;
+  recent.delete(key);
+  recent.set(key, result);
+  if (recent.size > 12) recent.delete(recent.keys().next().value);
+}
+
+export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, preview, onBack, onDeleted, onReply }) {
   el.textContent = "";
   el.className = "ml-thread-view";
 
@@ -166,7 +185,14 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
   del.type = "button";
   del.className = "ml-btn ml-btn-danger";
   del.textContent = "Trash";
-  actions.append(reply, archive, del);
+  const move = moveButton(fetchImpl, () => null, async folderId => {
+    await fetchJson(fetchImpl, "/api/mail/threads/" + encodeURIComponent(threadId), {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ folderId }),
+    });
+    onBack();
+  });
+  actions.append(reply, move, archive, del);
   header.append(back, actions);
 
   const subjectEl = document.createElement("h2");
@@ -197,10 +223,17 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
     error.textContent = "";
     retry.hidden = true;
     reply.disabled = true;
-    list.textContent = "Loading conversation…";
+    const saved = recent?.get(threadId);
+    subjectEl.textContent = preview?.subject || saved?.thread.subject || "";
+    list.textContent = preview?.snippet || "Loading conversation…";
+    if (saved) {
+      list.textContent = "";
+      saved.messages.forEach((m, i) => list.append(renderMessage(m, i === saved.messages.length - 1, undefined, undefined, frameEvents.signal)));
+    }
     try {
       const data = await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`);
       if (destroyed) return;
+      rememberThread(recent, threadId, data);
       thread = data.thread;
       subjectEl.textContent = thread.subject || "(no subject)";
       if (thread.folderId === "trash") {
@@ -208,11 +241,13 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
         del.classList.remove("ml-btn-danger");
       }
       reply.disabled = data.messages.length === 0;
-      list.textContent = "";
-      data.messages.forEach((m, i) => {
-        const expanded = i === data.messages.length - 1 || m.readAt == null;
-        list.append(renderMessage(m, expanded, undefined, undefined, frameEvents.signal));
-      });
+      if (!saved || JSON.stringify(data.messages) !== JSON.stringify(saved.messages)) {
+        list.textContent = "";
+        data.messages.forEach((m, i) => {
+          const expanded = i === data.messages.length - 1 || m.readAt == null;
+          list.append(renderMessage(m, expanded, undefined, undefined, frameEvents.signal));
+        });
+      }
       // Reply targets whoever the other party is: the sender of their last
       // message to us, or -- if we sent last and they haven't replied yet --
       // the same recipients we already sent to.
@@ -229,7 +264,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, onBack, onDel
     } catch (err) {
       if (destroyed) return;
       console.error("thread view failed to load:", err);
-      list.textContent = "";
+      if (!saved) list.textContent = "";
       error.textContent = "Couldn't load this conversation.";
       retry.hidden = false;
     }

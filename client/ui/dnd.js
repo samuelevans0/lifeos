@@ -67,9 +67,6 @@ const registry = new WeakMap();
 
 let active = null;
 
-// Reduced motion: rows jump to their new place instead of gliding there.
-
-
 // Does the dragged row, held at x/y, belong before the row in `box`? A plain
 // list only looks at height. In a grid of tiles, rows that share a line are
 // ordered left to right.

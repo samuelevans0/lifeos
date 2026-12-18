@@ -1,4 +1,5 @@
-import { renderMessage } from "./mail-thread.js";
+import { moveButton } from "./mail-move.js";
+import { renderMessage, rememberThread } from "./mail-thread.js";
 import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 import { lineIcon } from "./line-icon.js";
 
@@ -94,6 +95,14 @@ function inboxShell(el, titleText, fetchImpl) {
     button.textContent = label;
     actions.append(button);
   }
+  const move = moveButton(fetchImpl, () => {
+    const accounts = new Set([...selected].map(key => {
+      const t = visible.get(key).thread;
+      return t.native ? null : t.accountId;
+    }));
+    return accounts.size === 1 ? [...accounts][0] : undefined;
+  }, folderId => run("move", folderId));
+  actions.append(move);
   toolbar.append(selectAll, actions);
   el.append(heading, toolbar, status, retry, list);
 
@@ -144,29 +153,29 @@ function inboxShell(el, titleText, fetchImpl) {
     if (selectAll.checked) for (const key of visible.keys()) selected.add(key);
     updateSelection();
   });
-  async function act(thread, action) {
+  async function act(thread, action, folderId) {
     if (thread.native) {
       const path = `/api/mail/threads/${encodeURIComponent(thread.id)}`;
       if (action === "trash") return fetchJson(fetchImpl, path, { method: "DELETE" });
       return fetchJson(fetchImpl, path, {
         method: "PATCH", headers: { "content-type": "application/json" },
-        body: JSON.stringify(action === "archive" ? { folderId: "archive" } : { unread: true }),
+        body: JSON.stringify(action === "move" ? { folderId } : action === "archive" ? { folderId: "archive" } : { unread: true }),
       });
     }
     return fetchJson(fetchImpl, `/api/mail/accounts/${encodeURIComponent(thread.accountId)}/action`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ threadId: thread.id, action }),
+      body: JSON.stringify({ threadId: thread.id, action, folderId }),
     });
   }
-  async function run(action) {
+  async function run(action, folderId) {
     if (!selected.size || busy) return;
     busy = true;
-    unread.disabled = archive.disabled = trash.disabled = true;
+    move.disabled = unread.disabled = archive.disabled = trash.disabled = true;
     const chosen = [...selected].map((key) => visible.get(key)?.thread).filter(Boolean);
-    const results = await Promise.allSettled(chosen.map((thread) => act(thread, action)));
+    const results = await Promise.allSettled(chosen.map((thread) => act(thread, action, folderId)));
     const failures = results.filter((result) => result.status === "rejected").length;
     busy = false;
-    unread.disabled = archive.disabled = trash.disabled = false;
+    move.disabled = unread.disabled = archive.disabled = trash.disabled = false;
     await refresh();
     if (failures) {
       status.classList.add("ml-note-bad");
@@ -295,9 +304,10 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
     status.classList.remove("ml-note-bad");
     retry.hidden = true;
     try {
-      const accountsResult = await fetchJson(fetchImpl, "/api/mail/accounts")
-        .catch(() => ({ accounts: [], failed: true }));
-      const addressesResult = await fetchJson(fetchImpl, "/api/mail/addresses").catch(() => ({ addresses: [] }));
+      const [accountsResult, addressesResult] = await Promise.all([
+        fetchJson(fetchImpl, "/api/mail/accounts").catch(() => ({ accounts: [], failed: true })),
+        fetchJson(fetchImpl, "/api/mail/addresses").catch(() => ({ addresses: [] })),
+      ]);
       const nativeEmail = addressesResult.addresses?.length === 1
         ? addressesResult.addresses[0].email || "SamuelOS mail" : "SamuelOS mail";
       const sources = await Promise.allSettled([
@@ -340,7 +350,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
     ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };
 }
 
-export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadId, onBack, onReply }) {
+export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadId, recent, preview, onBack, onReply }) {
   el.textContent = "";
   el.className = "ml-thread-view";
   const head = document.createElement("div");
@@ -365,7 +375,8 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
   trash.type = "button";
   trash.className = "ml-btn ml-btn-danger";
   trash.textContent = "Trash";
-  actions.append(reply, archive, trash);
+  const move = moveButton(fetchImpl, () => accountId, folderId => act("move", folderId));
+  actions.append(reply, move, archive, trash);
   head.append(back, actions);
   const subject = document.createElement("h2");
   subject.className = "ml-thread-subject-head";
@@ -386,21 +397,10 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
   let destroyed = false;
   let frameEvents = new AbortController();
 
+  const key = JSON.stringify([accountId, threadId]);
   const query = encodeURIComponent(threadId);
-  async function load() {
-    frameEvents.abort();
-    frameEvents = new AbortController();
-    retry.hidden = true;
-    error.textContent = "";
-    list.textContent = "Loading conversation…";
-    reply.disabled = true;
-    try {
-      const result = await fetchJson(fetchImpl, `/api/mail/accounts/${accountId}/thread?id=${query}`);
-      if (destroyed) return;
-      thread = result.thread;
-      messages = result.messages;
-      subject.textContent = thread.subject || "(no subject)";
-      list.textContent = "";
+  function paintMessages(messages) {
+    list.textContent = "";
       messages.forEach((message, i) => {
         const bodyUrl = `/api/mail/accounts/${accountId}/body?thread=${query}&message=${encodeURIComponent(message.id)}`;
         list.append(renderMessage({ ...message, readAt: message.read ? 1 : null },
@@ -408,10 +408,29 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
           (attachment) => `/api/mail/accounts/${accountId}/attachment?thread=${query}&message=${encodeURIComponent(message.id)}&attachment=${encodeURIComponent(attachment.id)}`,
           frameEvents.signal));
       });
+  }
+  async function load() {
+    frameEvents.abort();
+    frameEvents = new AbortController();
+    retry.hidden = true;
+    error.textContent = "";
+    const saved = recent?.get(key);
+    subject.textContent = preview?.subject || saved?.thread.subject || "";
+    list.textContent = preview?.snippet || "Loading conversation…";
+    if (saved) paintMessages(saved.messages);
+    reply.disabled = true;
+    try {
+      const result = await fetchJson(fetchImpl, `/api/mail/accounts/${accountId}/thread?id=${query}`);
+      if (destroyed) return;
+      rememberThread(recent, key, result);
+      thread = result.thread;
+      messages = result.messages;
+      subject.textContent = thread.subject || "(no subject)";
+      if (!saved || JSON.stringify(saved.messages) !== JSON.stringify(messages)) paintMessages(messages);
       reply.disabled = !messages.some((message) => message.direction === "in" && message.fromAddr);
     } catch (err) {
       if (destroyed) return;
-      list.textContent = "";
+      if (!saved) list.textContent = "";
       error.textContent = `Couldn't load this conversation. ${err.message}`;
       retry.hidden = false;
     }
@@ -428,14 +447,14 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
     });
   });
 
-  async function act(action) {
+  async function act(action, folderId) {
     error.textContent = "";
     archive.disabled = true;
     trash.disabled = true;
     try {
       await fetchJson(fetchImpl, `/api/mail/accounts/${accountId}/action`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ threadId, action }),
+        body: JSON.stringify({ threadId, action, folderId }),
       });
       onBack();
     } catch (err) {

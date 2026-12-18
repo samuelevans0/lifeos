@@ -156,7 +156,9 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     listEl.hidden = !composeEl.hidden || (!threadEl.hidden && !splitView.matches);
   }
   splitView.addEventListener("change", updateListVisibility);
-  function openThread(threadId) {
+  // Lives only until Mail unmounts. Never put message bodies in local storage.
+  const recent = new Map();
+  function openThread(threadId, preview) {
     clearCompose();
     threadIsTemp = false;
     panel.classList.add("ml-panel-thread-open");
@@ -166,7 +168,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     updateListVisibility();
     threadEl.textContent = "";
     const current = mountThreadView(threadEl, {
-      fetchImpl, threadId,
+      fetchImpl, threadId, recent, preview,
       onBack: () => { if (threadUnmount === current) closeThread(); },
       onDeleted: () => { if (threadUnmount === current) closeThread(); else listHandle?.refresh().catch(() => {}); },
       onReply: (thread, to) => openCompose({ inReplyToThreadId: thread.id, subject: thread.subject, to }),
@@ -184,7 +186,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     updateListVisibility();
     threadEl.textContent = "";
     const current = mountConnectedThread(threadEl, {
-      fetchImpl, accountId: thread.accountId, threadId: thread.id,
+      fetchImpl, accountId: thread.accountId, threadId: thread.id, recent, preview: thread,
       onBack: () => { if (threadUnmount === current) closeThread(); },
       onReply: openCompose,
     });
@@ -193,6 +195,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   function closeThread() {
     clearThread();
+    if (!splitView.matches) listEl.animate?.(
+      [{ translate: "-36px 0", opacity: .5 }, { translate: "0 0", opacity: 1 }],
+      { duration: 240, easing: "cubic-bezier(.18,.84,.24,1)" },
+    );
+    sidebarHandle?.refresh().catch(() => {});
     if (listHandle) listHandle.refresh().catch(() => {});
   }
 
@@ -246,10 +253,10 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     listEl.textContent = "";
     listHandle = account === "all"
       ? mountAllInboxes(listEl, {
-        fetchImpl, onOpenNative: (thread) => openThread(thread.id), onOpenConnected: openConnectedThread,
+        fetchImpl, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread,
       })
       : account.provider === "samuelos"
-        ? mountNativeInbox(listEl, { fetchImpl, account, onOpenThread: (thread) => openThread(thread.id) })
+        ? mountNativeInbox(listEl, { fetchImpl, account, onOpenThread: (thread) => openThread(thread.id, thread) })
         : mountConnectedInbox(listEl, { fetchImpl, account, onOpenThread: openConnectedThread });
     setMobileScreen("list");
   }
@@ -313,7 +320,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (tempHandle) { tempHandle.destroy(); tempHandle = null; }
   }
 
-  function openTempMessage(messageId) {
+  function openTempMessage(messageId, preview) {
     clearCompose();
     threadIsTemp = true;
     panel.classList.add("ml-panel-thread-open");
@@ -323,7 +330,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     updateListVisibility();
     threadEl.textContent = "";
     const current = mountMessageView(threadEl, {
-      fetchImpl, messageId, onBack: closeThread,
+      fetchImpl, messageId, preview, onBack: closeThread,
       onDeleted: () => {
         if (threadUnmount === current) closeThread();
         else tempHandle?.refresh().catch(() => {});

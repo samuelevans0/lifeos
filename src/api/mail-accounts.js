@@ -128,14 +128,16 @@ export async function handleConnectedInbox(request, env, url, accountId) {
   return json(await listProviderInbox(account, token, { folder, cursor }));
 }
 
-export async function handleConnectedThread(request, env, url, accountId) {
+export async function handleConnectedThread(request, env, url, accountId, ctx) {
   const id = url.searchParams.get("id");
   if (!id || id.length > 1000) throw new HttpError(400, "thread id is required");
   const { account, token } = await accountAndToken(env, accountId);
   const messages = await getProviderThread(account, token, id);
   if (!messages.length) throw new HttpError(404, "thread not found");
   if (messages.some((message) => !message.read && message.direction === "in")) {
-    await changeProviderThread(account, token, id, "read").catch(() => {});
+    const read = changeProviderThread(account, token, id, "read").catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(read);
+    else await read;
   }
   // Email HTML is only served through the scoped body endpoint, never JSON.
   const safeMessages = messages.map(({ htmlBody, ...message }) => ({

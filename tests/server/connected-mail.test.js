@@ -169,3 +169,22 @@ it("downloads a Gmail attachment without exposing provider tokens to the client"
   expect(calls[0].url).toContain("/messages/m1/attachments/a1");
   expect(calls[0].authorization).toBe("Bearer access-secret");
 });
+
+it("moves Gmail mail by applying the chosen label and clearing Inbox together", async () => {
+  let sent;
+  await changeProviderThread(gmail, "access", "t1", "move", async (_, init) => {
+    sent = JSON.parse(init.body);
+    return Response.json({});
+  }, "Label_7");
+  expect(sent).toEqual({ addLabelIds: ["Label_7"], removeLabelIds: ["INBOX"] });
+});
+
+it("moves only inbox copies of an Outlook conversation to the chosen folder", async () => {
+  const moves = [];
+  await changeProviderThread({ provider: "outlook" }, "access", "t1", "move", async (url, init) => {
+    if (url.includes("/mailFolders/inbox/messages?")) return Response.json({ value: [{ id: "inbound" }] });
+    moves.push([url, JSON.parse(init.body)]);
+    return Response.json({});
+  }, "work");
+  expect(moves).toEqual([["https://graph.microsoft.com/v1.0/me/messages/inbound/move", { destinationId: "work" }]]);
+});

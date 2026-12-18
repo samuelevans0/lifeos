@@ -21,7 +21,7 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onDeleted }) {
+export function mountMessageView(el, { fetchImpl = fetch, messageId, preview, onBack, onDeleted }) {
   el.textContent = "";
   el.className = "tm-message";
 
@@ -54,7 +54,7 @@ export function mountMessageView(el, { fetchImpl = fetch, messageId, onBack, onD
   meta.className = "tm-message-meta";
   const loadingNote = document.createElement("p");
   loadingNote.className = "tm-note";
-  loadingNote.textContent = "Loading message…";
+  loadingNote.textContent = [preview?.subject, preview?.snippet].filter(Boolean).join(" · ") || "Loading message…";
   meta.append(loadingNote);
 
   const delError = document.createElement("p");

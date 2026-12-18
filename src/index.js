@@ -211,7 +211,7 @@ async function route(request, env, ctx) {
     const [, accountId, operation] = connectedAccountRoute;
     if (operation === "folders" && method === "GET") return handleConnectedFolders(request, env, accountId);
     if (operation === "inbox" && method === "GET") return handleConnectedInbox(request, env, url, accountId);
-    if (operation === "thread" && method === "GET") return handleConnectedThread(request, env, url, accountId);
+    if (operation === "thread" && method === "GET") return handleConnectedThread(request, env, url, accountId, ctx);
     if (operation === "body" && method === "GET") return handleConnectedMessageBody(request, env, url, accountId);
     if (operation === "attachment" && method === "GET") return handleConnectedAttachment(request, env, url, accountId);
     if (operation === "action" && method === "POST") return handleConnectedThreadAction(request, env, accountId);

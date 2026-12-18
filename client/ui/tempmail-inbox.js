@@ -49,7 +49,7 @@ export function mountInboxPane(el, { fetchImpl = fetch, addressId = null, onOpen
   // that buys nothing over reading the id back off the row that was hit.
   function onListClick(event) {
     const row = event.target.closest(".tm-row");
-    if (row && row.dataset.id) onOpenMessage(row.dataset.id);
+    if (row && row.dataset.id) onOpenMessage(row.dataset.id, lastMessages.get(addressId)?.find(m => m.id === row.dataset.id));
   }
   list.addEventListener("click", onListClick);
 
