@@ -232,13 +232,25 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   bulkDelete.title = "Delete";
   bulkDelete.innerHTML = iconSvg("trash");
   bulkActions.append(bulkCount, bulkUnread, bulkMove, bulkDelete);
-  toolbar.append(selectAll, bulkActions);
+  const selectMode = document.createElement("button");
+  selectMode.type = "button";
+  selectMode.className = "ml-btn ml-select-mode";
+  selectMode.textContent = "Select";
+  toolbar.append(selectAll, bulkActions, selectMode);
 
   const list = document.createElement("div");
   list.className = "ml-thread-list";
   el.append(toolbar, list);
 
   const selected = new Set();
+  let selecting = false;
+  selectMode.addEventListener("click", () => {
+    selecting = !selecting;
+    toolbar.classList.toggle("ml-selecting", selecting);
+    selectMode.textContent = selecting ? "Done" : "Select";
+    if (!selecting) selected.clear();
+    paintToolbar();
+  });
   const mobile = isMobileViewport();
   let suppressClickUntil = 0;
   let swipe = null;
@@ -297,7 +309,11 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     }
 
     const openBtn = event.target.closest(".ml-thread-open");
-    if (openBtn && openBtn.dataset.id) { onOpenThread(openBtn.dataset.id); return; }
+    if (openBtn?.dataset.id) {
+      if (selecting) row?.querySelector(".ml-thread-avatar")?.click();
+      else onOpenThread(openBtn.dataset.id);
+      return;
+    }
 
     const actionBtn = event.target.closest("[data-action]");
     if (actionBtn) {
@@ -427,7 +443,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   }
 
   function onTouchStart(event) {
-    if (!mobile || event.touches.length !== 1) return;
+    if (!mobile || selecting || event.touches.length !== 1) return;
     if (event.target.closest(".ml-thread-avatar, .ml-thread-check, .ml-thread-hover-actions, [data-swipe-action]")) return;
     const row = event.target.closest(".ml-thread-row");
     if (!row) return;

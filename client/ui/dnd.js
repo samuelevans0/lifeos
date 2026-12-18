@@ -220,7 +220,7 @@ function stopDrag(commit) {
   if (!active) return;
   if (active.refused) commit = false;
   const {
-    row, originContainer, originNextSibling, pointerId, started, nestTarget, tx, ty,
+    row, originContainer, originNextSibling, pointerId, started, nestTarget,
   } = active;
 
   clearTimeout(active.timer);
@@ -238,23 +238,20 @@ function stopDrag(commit) {
   row.dataset.dndSuppressClick = "true";
   setTimeout(() => { delete row.dataset.dndSuppressClick; }, 0);
 
-  // Settle into the slot rather than teleporting into it. Clearing the
-  // transform outright is the one snap the drag would still have, and it
-  // lands at the moment the gesture ends where it is most visible.
+  // Start at the actual painted position, even when cancelling across slots.
+  const from = row.getBoundingClientRect();
   row.style.transform = "";
-  if ((tx || ty) && typeof row.animate === "function") {
+  if (!commit) originContainer.insertBefore(row, originNextSibling);
+  const to = row.getBoundingClientRect();
+  const dx = from.left - to.left;
+  const dy = from.top - to.top;
+  if ((dx || dy) && typeof row.animate === "function") {
     row.animate(
-      [{ transform: `translate3d(${tx}px, ${ty}px, 0)` }, { transform: "none" }],
-      { duration: SETTLE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      [{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: "none" }],
+      { duration: SETTLE_MS, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)" },
     );
   }
-
-  if (!commit) {
-    // Put the row back. Rows move in the DOM live, so abandoning a drag
-    // without this leaves it visibly in the wrong list with nothing written.
-    originContainer.insertBefore(row, originNextSibling);
-    return;
-  }
+  if (!commit) return;
 
   const movedId = row.dataset.id;
 

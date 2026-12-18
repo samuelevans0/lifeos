@@ -12,7 +12,7 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
-function rowForThread(thread, onOpen) {
+function rowForThread(thread) {
   const row = document.createElement("div");
   row.className = thread.unreadCount ? "ml-connected-row ml-connected-row-unread" : "ml-connected-row";
   const checkbox = document.createElement("input");
@@ -53,8 +53,7 @@ function rowForThread(thread, onOpen) {
   top.append(sender, time);
   copy.append(top, subject, detail);
   row.append(checkbox, avatar, copy);
-  copy.addEventListener("click", () => onOpen(thread));
-  return { row, checkbox, avatar, avatarLabel };
+  return { row, checkbox, avatar, avatarLabel, copy };
 }
 
 function inboxShell(el, titleText, fetchImpl) {
@@ -103,10 +102,22 @@ function inboxShell(el, titleText, fetchImpl) {
     return accounts.size === 1 ? [...accounts][0] : undefined;
   }, folderId => run("move", folderId));
   actions.append(move);
-  toolbar.append(selectAll, actions);
+  const selectMode = document.createElement("button");
+  selectMode.type = "button";
+  selectMode.className = "ml-btn ml-select-mode";
+  selectMode.textContent = "Select";
+  toolbar.append(selectAll, actions, selectMode);
   el.append(heading, toolbar, status, retry, list);
 
   const selected = new Set();
+  let selecting = false;
+  selectMode.addEventListener("click", () => {
+    selecting = !selecting;
+    toolbar.classList.toggle("ml-selecting", selecting);
+    selectMode.textContent = selecting ? "Done" : "Select";
+    if (!selecting) selected.clear();
+    updateSelection();
+  });
   const visible = new Map();
   let refresh = () => {};
   let busy = false;
@@ -129,7 +140,11 @@ function inboxShell(el, titleText, fetchImpl) {
   }
   function add(thread, onOpen) {
     const key = keyFor(thread);
-    const elements = rowForThread(thread, onOpen);
+    const elements = rowForThread(thread);
+    elements.copy.addEventListener("click", () => {
+      if (selecting) elements.avatar.click();
+      else onOpen(thread);
+    });
     visible.set(key, { ...elements, thread });
     elements.checkbox.addEventListener("change", () => {
       if (elements.checkbox.checked) selected.add(key); else selected.delete(key);
