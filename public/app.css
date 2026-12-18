@@ -2420,11 +2420,13 @@ body.dnd-active {
 }
 
 .tm-dialog {
+  min-width: 0;
+  overflow-wrap: anywhere;
   width: min(30rem, 100%);
   max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 1.5rem;
+  padding: 1.5rem min(1.5rem, 5vw);
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
@@ -2436,7 +2438,7 @@ body.dnd-active {
   word-break: break-all;
 }
 
-.tm-field { display: grid; gap: 0.4rem; margin-top: 1.1rem; }
+.tm-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin-top: 1.1rem; }
 .tm-field[hidden] { display: none; }
 .tm-field-label {
   font-size: var(--t-xs);
@@ -2465,9 +2467,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 /* The local part and the domain are one address, so they are drawn as one
    control: a bare input inside the bordered shell, which carries the focus
    ring for both halves. */
-.tm-input-joined { display: flex; align-items: baseline; gap: 0.15rem; }
+.tm-input-joined { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem; }
 .tm-input-joined input {
-  flex: 1;
+  flex: 1 1 7ch;
   min-width: 0;
   background: none;
   border: none;
@@ -2480,7 +2482,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   flex: none;
   font-size: var(--t-md);
   color: var(--accent);
-  white-space: nowrap;
+  max-width: 100%;
 }
 
 .tm-dialog-error {
@@ -2490,6 +2492,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   color: var(--bad);
 }
 .tm-dialog-actions {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
