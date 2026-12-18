@@ -4107,3 +4107,5 @@ Removed the per-row "Back" (send to Tasks) button from To-do rows in `client/ui/
 ## 2026-12-17 — app-wide usability pass, in review
 
 Approved: preserve Home, check every app against a public-release standard, keep access private. Four tabs, Mail/temporary addresses, finance heart, app-specific settings, inline child tasks, milestone colors and group freezes are implemented. Added navigation checks and overlapping freeze regression. First review raised authentication expiry and discarded drafts; 52b5a4a and 4ddda55 address these. Verify the final preview, finish open reviews and recheck before production. Last live release 2e4dda05.
+
+2026-12-18: b25a1ac aligns app entrances with the Home slide, restores the habit press without a motion preference gate, softens streak feedback, settles cancelled drags back into their original slots, and adds Select/Done to phone Mail. Focused Mail tests pass. Production still needs visual verification and the Tier B review.
