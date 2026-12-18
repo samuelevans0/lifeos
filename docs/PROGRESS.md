@@ -4115,3 +4115,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-18: Phone Mail now selects on hold with one row of actions. Net worth waits for quote lookup before showing price warnings. Phone browser tests passed hold, scroll cancellation, selection, opening, and action layout. Net worth passed delayed success and failure checks. Full suite passed; preview launch sign-in hit HTTP 429 after the previous release’s rate-limit probe. Production untouched. Retry the unchanged ship after the login window expires.
 
 2026-12-18: Retried after the preview login cooldown. Phone Mail and Net worth fixes shipped as 655ab9ee. Preview and production launch checks passed. Rollback: 1a85d7d9.
+
+2026-12-18: 1a0fd44 compacts desktop habits, moves internal scrolling to the task list, and adds separate device settings for Gym and Bodyweight. Multiplayer is pending confirmation of Andrew's live hosting. The existing Apple Pay Shortcut accepts expense records only; Apple documents its tap trigger, not online purchases. No universal online feed has been verified.
