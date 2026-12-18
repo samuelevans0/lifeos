@@ -4,7 +4,7 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import { isLocalPart } from "../lib/validate.js";
 import { revealImages } from "../lib/reveal-images.js";
-import { frameEmailHtml, mailPolicy } from "../lib/email-frame.js";
+import { frameEmailHtml, mailPolicy, restoreAddresses } from "../lib/email-frame.js";
 import {
   listAddresses, createAddress, updateAddress, deleteAddress, findAddressByLocalPart, findAddressById,
   listInbox, getMessage, markRead, markUnread, deleteMessage,
@@ -124,13 +124,13 @@ export async function handleMessageBody(request, env, url) {
   if (!row || !row.htmlBody) return new Response("", { status: 404 });
   const showImages = url.searchParams.get("images") === "1";
   const html = showImages ? revealImages(row.htmlBody) : row.htmlBody;
-  return new Response(frameEmailHtml(html), {
+  return restoreAddresses(new Response(frameEmailHtml(html), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "private, no-store, no-transform",
       "content-security-policy": mailPolicy(showImages),
     },
-  });
+  }), html);
 }
 
 export async function handleDeleteMessage(request, env, url) {

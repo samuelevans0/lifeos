@@ -528,11 +528,16 @@ function syncOverlaysWithHash() {
     if (shellHandle) shellHandle.setActiveApp("finances");
     return;
   }
+  const returningHome = document.body.classList.contains("app-open");
   closeSettings();
   closeGym();
   closeWishlist();
   closeMail();
   closeFinances();
+  if (returningHome) root.querySelector(".grid")?.animate?.(
+    [{ opacity: .6, translate: "-28px 0" }, { opacity: 1, translate: "0 0" }],
+    { duration: 270, easing: "cubic-bezier(.18,.84,.24,1)" },
+  );
   if (shellHandle) shellHandle.setActiveApp(null);
 }
 

@@ -3710,3 +3710,12 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 .ml-move h2 { font-size:var(--t-base); }
 .ml-move div { display:grid; gap:.35rem; margin-block:.9rem; }
 .ml-move div .ml-btn { justify-content:start; min-height:44px; overflow-wrap:anywhere; white-space:normal; }
+
+@keyframes tab-select { 45% { translate:0 -4px; scale:1.15; } }
+.tile-active .tile-mark { animation:tab-select .34s ease-out; }
+.habit-completed .habit-streak { animation:tab-select .4s ease-out; }
+.ml-connected-list,.ml-thread-list { animation:reveal-note .26s ease-out; }
+.ml-message-plain { animation:reveal-note .19s ease-out; }
+
+.ml-connected-toolbar .ml-list-bulk-actions { flex-wrap:wrap; }
+.ml-connected-toolbar.ml-list-toolbar-active { flex-shrink:0; height:auto; }

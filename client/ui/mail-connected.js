@@ -102,7 +102,7 @@ function inboxShell(el, titleText, fetchImpl) {
     }));
     return accounts.size === 1 ? [...accounts][0] : undefined;
   }, folderId => run("move", folderId));
-  actions.append(move);
+  actions.insertBefore(move, unread);
   toolbar.append(selectAll, actions);
   el.append(heading, toolbar, status, retry, list);
 
@@ -401,13 +401,13 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
   const query = encodeURIComponent(threadId);
   function paintMessages(messages) {
     list.textContent = "";
-      messages.forEach((message, i) => {
-        const bodyUrl = `/api/mail/accounts/${accountId}/body?thread=${query}&message=${encodeURIComponent(message.id)}`;
-        list.append(renderMessage({ ...message, readAt: message.read ? 1 : null },
-          i === messages.length - 1 || !message.read, bodyUrl,
-          (attachment) => `/api/mail/accounts/${accountId}/attachment?thread=${query}&message=${encodeURIComponent(message.id)}&attachment=${encodeURIComponent(attachment.id)}`,
-          frameEvents.signal));
-      });
+    messages.forEach((message, i) => {
+      const bodyUrl = `/api/mail/accounts/${accountId}/body?thread=${query}&message=${encodeURIComponent(message.id)}`;
+      list.append(renderMessage({ ...message, readAt: message.read ? 1 : null },
+        i === messages.length - 1 || !message.read, bodyUrl,
+        (attachment) => `/api/mail/accounts/${accountId}/attachment?thread=${query}&message=${encodeURIComponent(message.id)}&attachment=${encodeURIComponent(attachment.id)}`,
+        frameEvents.signal));
+    });
   }
   async function load() {
     frameEvents.abort();

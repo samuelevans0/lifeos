@@ -33,3 +33,10 @@ it("allows only the unique trusted sizing script in a Mail body", async () => {
   expect(html.startsWith("<!doctype html>")).toBe(true);
   expect(html).toContain("height: auto !important");
 });
+
+it("restores saved masked addresses as text and prevents another proxy rewrite", async () => {
+  const encoded = "23" + Array.from("hello@example.org", c => (c.charCodeAt(0) ^ 35).toString(16).padStart(2, "0")).join("");
+  const response = mailBodyResponse(`<span data-cfemail="${encoded}">[email protected]</span>`);
+  expect(response.headers.get("cache-control")).toContain("no-transform");
+  expect(await response.text()).toContain("hello@example.org");
+});

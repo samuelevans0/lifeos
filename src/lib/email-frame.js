@@ -67,11 +67,27 @@ export function mailBodyResponse(html, showImages) {
   const script = `<script nonce="${nonce}">${SIZE_SCRIPT}</script>`;
   // Mail often has no doctype. In quirks mode the body is at least as tall as
   // the iframe viewport, creating a resize feedback loop.
-  return new Response(`<!doctype html>${script}${frameEmailHtml(html)}`, {
+  const response = new Response(`<!doctype html>${script}${frameEmailHtml(html)}`, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "private, no-store, no-transform",
       "content-security-policy": mailPolicy(showImages, `'nonce-${nonce}'`),
     },
   });
+  return restoreAddresses(response, html);
+}
+
+// Older messages sometimes arrived with masked addresses already in the HTML.
+// Decode only the address text, never executable markup or a sender-supplied URL.
+export function restoreAddresses(response, html) {
+  if (!html.includes("data-cfemail")) return response;
+  return new HTMLRewriter().on("span[data-cfemail], a[data-cfemail]", {
+    element(el) {
+      const hex = el.getAttribute("data-cfemail");
+      if (!/^(?:[a-f0-9]{2}){4,321}$/i.test(hex)) return;
+      const bytes = Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16));
+      const address = new TextDecoder().decode(bytes.slice(1).map(byte => byte ^ bytes[0]));
+      if (/^[^<>@\s]+@[^<>@\s]+$/.test(address)) el.replace(address, { html: false });
+    },
+  }).transform(response);
 }
