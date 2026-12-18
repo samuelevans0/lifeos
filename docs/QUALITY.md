@@ -193,3 +193,5 @@ Walk before judging: misses 160/160, AI tells 64/64. Lines that changed somethin
 
 ## 2026-12-17: app-wide polish, Tier C
 Mandatory from Samuel's approved brief: keep Glass Home, test stable syncing and zero/long streaks, bulk freeze and immediate resume including overlapping legacy pauses, nested task checks, four destinations and contextual settings. Verify every app and error recovery by browser, mobile and desktop, keyboard, large type and reduced motion. Private preview through ship, independent reviews before production. No public access change. Prior mail review exception not granted.
+
+Mandatory Mail regression from the second design review: with six accounts, three temporary addresses and ten folders, keep New address and New folder in view. Scope inbox sizing to the inbox, scroll long account lists separately. Astra replayed the mocked mobile design checks on Dec 18: crowded sidebar 713px content in 713px, folder list 134px. Empty, canceled draft, motion, settings, contrast, naming and failed inbox checks passed. Independent third review requires Samuel's decision.
