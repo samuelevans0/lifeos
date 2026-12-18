@@ -4117,3 +4117,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-18: Retried after the preview login cooldown. Phone Mail and Net worth fixes shipped as 655ab9ee. Preview and production launch checks passed. Rollback: 1a85d7d9.
 
 2026-12-18: 1a0fd44 compacts desktop habits, moves internal scrolling to the task list, and adds separate device settings for Gym and Bodyweight. Multiplayer is pending confirmation of Andrew's live hosting. The existing Apple Pay Shortcut accepts expense records only; Apple documents its tap trigger, not online purchases. No universal online feed has been verified.
+
+2026-12-18: Compact Habits and separate workout switches shipped as e489b996 after preview and production launch checks passed. Laptop fixture verified all eight habits fit. Rollback: 655ab9ee. Preview login probes now reset preview counters after each run.
