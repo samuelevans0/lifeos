@@ -103,15 +103,14 @@ describe("the coding rules that keep the policy working", () => {
     expect(offenders).toEqual([]);
   });
 
-  // The one permitted indirection: item(label, icon, ...) forwards `icon` to
-  // iconSvg. Every caller must name an icon from the literal table.
+  // Check every call now that the old row menu wrapper is gone.
   it("passes iconSvg only literal icon names", () => {
-    const text = readFileSync(join(ROOT, "client/ui/mail-threads.js"), "utf8");
-    // `append(item(...))` matches the call sites, not the declaration.
-    const calls = [...text.matchAll(/append\(item\(\s*("[^"]*"|[A-Za-z_$][\w$.]*)\s*,\s*("[^"]*"|[A-Za-z_$][\w$.]*)?/g)];
+    const text = readFileSync(join(ROOT, "client/ui/mail-threads.js"), "utf8")
+      .replace(/function iconSvg\(name\)/, "");
+    const calls = [...text.matchAll(/\biconSvg\(([^)]*)\)/g)];
     expect(calls.length).toBeGreaterThan(5);
-    for (const [, , icon] of calls) {
-      expect(icon, `item() called with a non-literal icon: ${icon}`).toMatch(/^"[a-z]+"$/);
+    for (const [, icon] of calls) {
+      expect(icon, `iconSvg() called with a non-literal icon: ${icon}`).toMatch(/^"[a-z]+"$/);
     }
   });
 
