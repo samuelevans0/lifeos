@@ -127,6 +127,7 @@ export async function handleMessageBody(request, env, url) {
   return new Response(frameEmailHtml(html), {
     headers: {
       "content-type": "text/html; charset=utf-8",
+      "cache-control": "private, no-store, no-transform",
       "content-security-policy": mailPolicy(showImages),
     },
   });

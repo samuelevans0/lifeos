@@ -274,13 +274,24 @@ export async function getProviderAttachment(account, token, messageId, attachmen
   return data;
 }
 
-export async function changeProviderThread(account, token, threadId, action, fetchImpl = fetch) {
-  if (!new Set(["read", "unread", "archive", "trash"]).has(action)) throw new Error("unsupported mail action");
+export async function providerFolders(account, token, fetchImpl = fetch) {
+  if (account.provider === "gmail") {
+    const { labels } = await providerJson("https://gmail.googleapis.com/gmail/v1/users/me/labels", token, fetchImpl);
+    return labels.filter(l => l.type === "user").map(({ id, name }) => ({ id, name }));
+  }
+  const { value } = await providerJson("https://graph.microsoft.com/v1.0/me/mailFolders?$select=id,displayName&$top=100", token, fetchImpl);
+  return value.map(({ id, displayName }) => ({ id, name: displayName }));
+}
+
+export async function changeProviderThread(account, token, threadId, action, fetchImpl = fetch, folderId) {
+  if (action === "move" && !folderId) throw new Error("missing destination");
+  if (!new Set(["read", "unread", "archive", "trash", "move"]).has(action)) throw new Error("unsupported mail action");
   if (account.provider === "gmail") {
     const base = `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`;
     if (action === "trash") return providerJson(`${base}/trash`, token, fetchImpl, { method: "POST" });
     const body = action === "read" ? { removeLabelIds: ["UNREAD"] }
       : action === "unread" ? { addLabelIds: ["UNREAD"] }
+        : action === "move" ? { addLabelIds: [folderId], removeLabelIds: ["INBOX"] }
         : { removeLabelIds: ["INBOX"] };
     return providerJson(`${base}/modify`, token, fetchImpl, { method: "POST", body: JSON.stringify(body) });
   }
@@ -297,7 +308,7 @@ export async function changeProviderThread(account, token, threadId, action, fet
       await providerJson(base, token, fetchImpl, { method: "PATCH", body: JSON.stringify({ isRead: action === "read" }) });
     } else {
       await providerJson(`${base}/move`, token, fetchImpl, {
-        method: "POST", body: JSON.stringify({ destinationId: action === "trash" ? "deleteditems" : "archive" }),
+        method: "POST", body: JSON.stringify({ destinationId: action === "move" ? folderId : action === "trash" ? "deleteditems" : "archive" }),
       });
     }
   }

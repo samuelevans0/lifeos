@@ -7,7 +7,7 @@ import {
   consumeOAuthState, getConnectedAccount, listConnectedAccounts,
   markConnectedAccountNeedsLogin, saveConnectedAccount, saveOAuthState, updateConnectedTokens,
 } from "../db/mail-accounts.js";
-import { changeProviderThread, getProviderAttachment, getProviderThread, listProviderInbox, sendProviderMail, summarizeThread } from "../lib/connected-mail.js";
+import { providerFolders, changeProviderThread, getProviderAttachment, getProviderThread, listProviderInbox, sendProviderMail, summarizeThread } from "../lib/connected-mail.js";
 import { mailBodyResponse } from "../lib/email-frame.js";
 import { revealImages } from "../lib/reveal-images.js";
 import { isEmail } from "../lib/validate.js";
@@ -178,16 +178,24 @@ export async function handleConnectedAttachment(request, env, url, accountId) {
   });
 }
 
+export async function handleConnectedFolders(request, env, accountId) {
+  const { account, token } = await accountAndToken(env, accountId);
+  return json({ folders: await providerFolders(account, token) });
+}
+
 export async function handleConnectedThreadAction(request, env, accountId) {
   const body = await readJson(request);
   if (!body.threadId || typeof body.threadId !== "string" || body.threadId.length > 1000) {
     throw new HttpError(400, "thread id is required");
   }
-  if (!["read", "unread", "archive", "trash"].includes(body.action)) {
+  if (!["read", "unread", "archive", "trash", "move"].includes(body.action)) {
     throw new HttpError(400, "unsupported mail action");
   }
   const { account, token } = await accountAndToken(env, accountId);
-  await changeProviderThread(account, token, body.threadId, body.action);
+  if (body.action === "move" && !(await providerFolders(account, token)).some(f => f.id === body.folderId)) {
+    throw new HttpError(400, "Choose an available folder");
+  }
+  await changeProviderThread(account, token, body.threadId, body.action, fetch, body.folderId);
   return json({ ok: true });
 }
 

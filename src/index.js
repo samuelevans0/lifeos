@@ -36,7 +36,7 @@ import { handleUploadAttachment, handleCompose, handleRetryMessage } from "./api
 import {
   handleListConnectedAccounts, handleStartMailConnection, handleMailConnectionCallback,
   handleDisconnectMailAccount, handleConnectedInbox, handleConnectedThread,
-  handleConnectedMessageBody, handleConnectedAttachment, handleConnectedThreadAction, handleConnectedSend,
+  handleConnectedMessageBody, handleConnectedAttachment, handleConnectedFolders, handleConnectedThreadAction, handleConnectedSend,
 } from "./api/mail-accounts.js";
 
 const NOINDEX = "noindex, nofollow, noarchive";
@@ -206,9 +206,10 @@ async function route(request, env, ctx) {
   if (path === "/api/mail/accounts/callback" && method === "GET") return handleMailConnectionCallback(request, env, url);
   if (path === "/api/mail/accounts/connect/gmail" && method === "POST") return handleStartMailConnection(request, env, "gmail");
   if (path === "/api/mail/accounts/connect/outlook" && method === "POST") return handleStartMailConnection(request, env, "outlook");
-  const connectedAccountRoute = /^\/api\/mail\/accounts\/([\w-]+)\/(inbox|thread|body|attachment|action|send)$/.exec(path);
+  const connectedAccountRoute = /^\/api\/mail\/accounts\/([\w-]+)\/(inbox|folders|thread|body|attachment|action|send)$/.exec(path);
   if (connectedAccountRoute) {
     const [, accountId, operation] = connectedAccountRoute;
+    if (operation === "folders" && method === "GET") return handleConnectedFolders(request, env, accountId);
     if (operation === "inbox" && method === "GET") return handleConnectedInbox(request, env, url, accountId);
     if (operation === "thread" && method === "GET") return handleConnectedThread(request, env, url, accountId);
     if (operation === "body" && method === "GET") return handleConnectedMessageBody(request, env, url, accountId);

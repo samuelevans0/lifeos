@@ -68,7 +68,7 @@ const registry = new WeakMap();
 let active = null;
 
 // Reduced motion: rows jump to their new place instead of gliding there.
-const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 
 // Does the dragged row, held at x/y, belong before the row in `box`? A plain
 // list only looks at height. In a grid of tiles, rows that share a line are
@@ -148,18 +148,19 @@ function animateShift(mutate) {
   }
   const before = nodes.map((n) => n.getBoundingClientRect());
 
+  for (const node of nodes) node.getAnimations?.().filter(a => a.id === "row-shift").forEach(a => a.cancel());
   mutate();
 
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
-    if (typeof node.animate !== "function" || reducedMotion()) continue;
+    if (typeof node.animate !== "function") continue;
     const after = node.getBoundingClientRect();
     const dx = before[i].left - after.left;
     const dy = before[i].top - after.top;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
     node.animate(
       [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-      { duration: SHIFT_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      { id: "row-shift", duration: SHIFT_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
     );
   }
 }
@@ -244,7 +245,7 @@ function stopDrag(commit) {
   // transform outright is the one snap the drag would still have, and it
   // lands at the moment the gesture ends where it is most visible.
   row.style.transform = "";
-  if ((tx || ty) && typeof row.animate === "function" && !reducedMotion()) {
+  if ((tx || ty) && typeof row.animate === "function") {
     row.animate(
       [{ transform: `translate3d(${tx}px, ${ty}px, 0)` }, { transform: "none" }],
       { duration: SETTLE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },

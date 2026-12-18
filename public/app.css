@@ -3610,16 +3610,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-row-sheet-item-danger svg { color: var(--bad); }
 }
 
-/* Reduced motion covers every transition and animation in the app. */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
 /* --- App panes -----------------------------------------------------------
    Every app opens the same way: the whole screen under the tab bar on a
    phone, and a full pane beside the rail on a computer. Both stay tappable,
@@ -3692,14 +3682,31 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-panel-thread-open .ml-body { grid-template-columns:14rem minmax(19rem, 32%) minmax(0,1fr); }
   .ml-panel-thread-open .ml-list-pane { display:flex; flex-direction:column; border-right:1px solid var(--line); }
 }
-@media (prefers-reduced-motion:no-preference) {
-  @keyframes app-arrive { from { opacity:.35; transform:translateY(9px); } }
-  @keyframes habit-hit { 45% { transform:scale(1.13); } }
-  :is(.gym-body,.settings-body,.ml-body,.tm-body,.wishlist-body,.finance-body,.ml-thread-view,.ml-compose,.todo-sheet) { animation:app-arrive .24s ease-out; }
-  .habit-row:active,.todo-child:active,.tile:active { transform:scale(.97); }
-  .habit-row,.todo-child,.app-link { transition:transform .18s ease,background-color .18s ease; }
-  .habit-completed .check { animation:habit-hit .32s ease-out; }
+@keyframes app-arrive { from { opacity:.35; translate:0 20px; } }
+@keyframes mail-enter { from { opacity:.4; translate:min(16vw,90px) 0; } }
+@keyframes drawer-enter { from { translate:-90% 0; } }
+@keyframes habit-hit { 40% { scale:1.28; rotate:-8deg; } 72% { scale:.93; } }
+@keyframes reveal-note { from { opacity:0; translate:0 10px; } }
+:is(.gym-body,.settings-body,.ml-body,.wishlist-body,.finance-body,.todo-sheet,.tm-dialog,.ml-list-bulk-actions) {
+  animation:app-arrive .32s cubic-bezier(.18,.84,.24,1);
 }
-
+:is(.ml-thread-view,.ml-compose,.ml-temp,.tm-message) { animation:mail-enter .32s cubic-bezier(.18,.84,.24,1); }
+.ml-panel-sidebar-open .ml-sidebar { animation:drawer-enter .29s cubic-bezier(.18,.84,.24,1); }
+.ml-message-open .ml-message-body,.ml-thread-subject-head,.ml-connected-toolbar { animation:reveal-note .24s ease-out; }
+:is(.tile,.app-link,.ml-btn,.ml-connected-avatar,.todo-child) { transition:scale .16s ease,background-color .18s ease; }
+:is(.tile,.app-link,.ml-btn,.ml-connected-avatar,.todo-child):active { scale:.94; }
+.habit-completed .check,.todo-check:checked,.ml-connected-row-selected .ml-connected-avatar { animation:habit-hit .36s ease-out; }
+.habit-row { transition:background-color .18s ease; }
+.dragging { transition:none; }
+.ml-connected-row { transition:background-color .2s ease; }
+.ml-connected-row:active { background:color-mix(in srgb,var(--accent) 13%,var(--panel)); }
+.ml-thread-view-actions { min-width:0; }
+.ml-thread-messages { overflow-wrap:anywhere; }
 .ml-head .app-link:first-of-type { margin-left:auto; }
 input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5aec1; opacity:1; }
+
+.ml-move { margin:auto; width:min(24rem,92vw); max-height:75dvh; border:1px solid var(--line); border-radius:var(--r-md); background:var(--panel); color:var(--ink); padding:1rem; animation:app-arrive .26s ease-out; }
+.ml-move::backdrop { background:var(--scrim); }
+.ml-move h2 { font-size:var(--t-base); }
+.ml-move div { display:grid; gap:.35rem; margin-block:.9rem; }
+.ml-move div .ml-btn { justify-content:start; min-height:44px; overflow-wrap:anywhere; white-space:normal; }

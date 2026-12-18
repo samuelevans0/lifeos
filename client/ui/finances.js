@@ -31,7 +31,6 @@ function native(n, currency) {
 }
 const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const longDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
-const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -227,9 +226,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   const summaryMeta = el("div", "finance-summary-meta");
   const priceStatus = el("p", "finance-price-status");
   priceStatus.setAttribute("role", "status");
-  const refreshButton = el("button", "finance-text-button", "Refresh prices");
-  refreshButton.type = "button";
-  summaryMeta.append(priceStatus, refreshButton);
+  summaryMeta.append(priceStatus);
   summary.append(netBox, liquidBox, assetsBox, summaryMeta);
 
   // Bills that have come due, each waiting for Record or Skip.
@@ -781,14 +778,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     hideButton.setAttribute("aria-label", hidden ? "Show balances" : "Hide balances");
     panel.classList.toggle("finance-hidden", hidden);
     const notes = [];
-    if (refreshing) notes.push("Updating prices…");
-    else if (lastFetched) notes.push(`Prices at ${clock.format(lastFetched)}`);
     if (t.missing) notes.push(`${t.missing} without a price, left out of the totals`);
     else if (t.stale && !refreshing) notes.push(`${t.stale} using the last known price`);
     priceStatus.textContent = notes.join(" · ");
     priceStatus.classList.toggle("finance-warning", !!(t.missing || t.stale));
-    refreshButton.disabled = refreshing;
-    refreshButton.hidden = !holdings.some((h) => priceSymbol(h));
   }
 
   // An unnamed stock or coin takes the market's name for it ("Apple Inc."),
@@ -1257,7 +1250,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     }
   }
 
-  async function refreshPrices(fresh = false) {
+  async function refreshPrices() {
     const symbols = [...new Set(holdings
       .filter((h) => !Number.isFinite(h.manualPrice))
       .map(priceSymbol)
@@ -1268,7 +1261,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     renderSummary();
     let result = null;
     try {
-      const res = await fetchImpl(`/api/prices?symbols=${encodeURIComponent(symbols.join(","))}${fresh ? "&fresh=1" : ""}`);
+      const res = await fetchImpl(`/api/prices?symbols=${encodeURIComponent(symbols.join(","))}`);
       if (res.ok) result = await res.json();
     } catch {
       result = null;
@@ -1296,7 +1289,6 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     renderAll();
     store.setMeta(HIDDEN_KEY, hidden).catch(() => {});
   });
-  refreshButton.addEventListener("click", () => refreshPrices(true));
 
   function onKeydown(event) {
     if (event.key !== "Escape") return;

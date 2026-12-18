@@ -70,6 +70,7 @@ export function mailBodyResponse(html, showImages) {
   return new Response(`<!doctype html>${script}${frameEmailHtml(html)}`, {
     headers: {
       "content-type": "text/html; charset=utf-8",
+      "cache-control": "private, no-store, no-transform",
       "content-security-policy": mailPolicy(showImages, `'nonce-${nonce}'`),
     },
   });
