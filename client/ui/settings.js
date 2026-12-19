@@ -1,3 +1,4 @@
+import { sharingSettings } from "./habit-sharing.js";
 import { trainingFeatures, updateTrainingVisibility } from "../core/training-features.js";
 import { appLink } from "./app-link.js";
 // The Settings screen (Task 16), reached from the dock's ST tile
@@ -1372,6 +1373,7 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     training.append(label);
   }
   body.append(training);
+  body.append(sharingSettings(true, section));
   const lifecycle = new AbortController();
   body.append(buildHabitsSection(store, lifecycle.signal), debriefSlot, buildNotificationsSection(fetchImpl),
     buildBackupSection(store), buildPasswordSection(fetchImpl), buildSessionsSection(fetchImpl));

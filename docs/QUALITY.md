@@ -210,3 +210,6 @@ Mocked phone: normal and reduced modes both rendered Mail slides, habit hit and 
 Samuel approved compact habits and scrolling in the task list only. Mandatory: all eight visible at the reported laptop size, no habit scroller, larger habit lists remain reachable, task list still scrolls, and narrow/touch behavior remains intact. Check signed-in preview at laptop and phone sizes before release. This layout change adds no stored data or service. Multiplayer and payment ingestion need their own gates.
 
 Workout switches: Samuel approved independent Gym and Bodyweight toggles. Check both on, each alone, both off, direct routes, reload and restore without data loss. SamuelOS uses device preferences for these display controls.
+
+### Multiplayer habits
+Approved by both owners. Mandatory: explicit invite/accept, opt-out and removal, summary only, revoked codes fail, no cross-app login access, and both editions work with their actual hosts. Pending invites expire after a day. Up to eight relationships. Test bad codes, concurrent acceptance, both revocations, offline recovery and scoped access. Host uses its signed-in session; Andrew sends a separate pairing key only to an isolated summary endpoint. Preview D1 remains separate. No public signup or new service. Keep the existing D1 backup and rollout/rollback path.

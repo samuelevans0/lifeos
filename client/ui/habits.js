@@ -1,3 +1,4 @@
+import { progressSharing } from "./habit-sharing.js";
 import { currentToday } from "../core/habits-model.js";
 import { makeSortable } from "./dnd.js";
 import { lineIcon } from "./line-icon.js";
@@ -536,10 +537,16 @@ export async function mountHabits(el, model) {
   empty.className = "habits-empty";
   empty.textContent = "No habits yet.";
 
+  const peers = document.createElement("div");
+  peers.className = "habits-caption";
+  peers.hidden = true;
+  const share = progressSharing(peers, true);
   const menus = { close: null };
   async function refresh(completedId) {
-    const state = await model.load(currentToday());
+    const today = currentToday();
+    const state = await model.load(today);
     const day = dayProgress(state.habits);
+    share({ day: today, done: day.done, total: day.total, streak: state.overall });
     head.hidden = day.total === 0;
     ring.set(day.done, day.total);
     left.textContent = day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
@@ -572,7 +579,7 @@ export async function mountHabits(el, model) {
 
   const addForm = buildAddForm(model, refresh);
 
-  wrap.append(head, list, addForm);
+  wrap.append(head, peers, list, addForm);
   el.append(wrap);
 
   await refresh();

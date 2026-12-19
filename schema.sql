@@ -340,3 +340,12 @@ CREATE TABLE IF NOT EXISTS mail_deleted_send_times (
   sent_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_deleted_send_times ON mail_deleted_send_times(sent_at);
+CREATE TABLE IF NOT EXISTS habit_shares (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  invite TEXT UNIQUE,
+  guest TEXT UNIQUE,
+  created INTEGER NOT NULL,
+  host_summary TEXT,
+  guest_summary TEXT
+);

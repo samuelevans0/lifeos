@@ -1,3 +1,4 @@
+import { handleHostHabitShare, handleGuestHabitShare } from "./api/habit-sharing.js";
 import { BUILD_ID } from "./build-id.js";
 import { json, HttpError, checkOrigin } from "./lib/http.js";
 import { requireSession } from "./lib/session.js";
@@ -139,6 +140,8 @@ async function route(request, env, ctx) {
     return handleWallet(request, env);
   }
 
+  if (path === "/habit-share/guest") return handleGuestHabitShare(request, env);
+
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
     throw new HttpError(403, "origin check failed");
   }
@@ -162,6 +165,8 @@ async function route(request, env, ctx) {
   if (path.startsWith("/api/") && !OPEN_PATHS.includes(path)) {
     await requireSession(request, env);
   }
+
+  if (path === "/api/habit-share") return handleHostHabitShare(request, env);
 
   if (path === "/api/kdf" && method === "GET") return handleKdf(request, env);
   if (path === "/api/setup" && method === "POST") return handleSetup(request, env);
