@@ -4123,3 +4123,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-19: 8d210b2 built a session-gated habit-sharing relay plus invite management and summary UI. Guest keys and invites only authorize a single pairing and only signed-in Samuel can make an invite. Andrew uses the existing Pages build bridge for private sync and a separate route for summaries.
 
 2026-12-19: Settings > Manage habits > Habit day starts at shipped in 3ee1ab50 (rollback f4eade42). Synced local time defaults to midnight. Existing entries and task dates stay put. Suite, preview and production launch passed. Headless browser tested failed save, retry, late tick and rollover. Widget built; laptop offline, install pending.
+
+2026-12-19: Laptop widgets updated to 0d493f5. Both share a cache that now keeps the habit day start and pulls once from the beginning to recover previously skipped settings. Verified installed bundles and isolated rollover and offline writes. No desktop restart.
