@@ -15,7 +15,15 @@ export function loadDb(file) {
   } catch {
     // Missing or unreadable: start empty and pull everything again.
   }
-  return { file, data, dirty: false };
+  // Old caches skipped settings rows. Replay the pull once to pick up an
+  // already saved cutoff, leaving cached records and offline writes intact.
+  const upgrade = !data.meta.habitDayStartCache;
+  if (upgrade) {
+    delete data.meta.cursor;
+    delete data.meta.cursorId;
+    data.meta.habitDayStartCache = { k: "habitDayStartCache", v: true };
+  }
+  return { file, data, dirty: upgrade };
 }
 
 export function saveDb(db) {
@@ -32,7 +40,11 @@ export async function get(db, store, key) {
 }
 
 export async function put(db, store, value) {
-  if (store === "records" && !KEEP.has(value.type)) return;
+  if (store === "records" && !KEEP.has(value.type)) {
+    if (value.type !== "settings" || value.id !== "settings") return;
+    const start = value.body?.habitDayStart;
+    value = { ...value, body: { habitDayStart: start } };
+  }
   if (store === "outbox" && !KEEP.has(value.type)) return;
   db.data[store][value[KEY[store]]] = value;
   db.dirty = true;
