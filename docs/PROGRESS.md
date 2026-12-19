@@ -4119,3 +4119,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-18: 1a0fd44 compacts desktop habits, moves internal scrolling to the task list, and adds separate device settings for Gym and Bodyweight. Multiplayer is pending confirmation of Andrew's live hosting. The existing Apple Pay Shortcut accepts expense records only; Apple documents its tap trigger, not online purchases. No universal online feed has been verified.
 
 2026-12-18: Compact Habits and separate workout switches shipped as e489b996 after preview and production launch checks passed. Laptop fixture verified all eight habits fit. Rollback: 655ab9ee. Preview login probes now reset preview counters after each run.
+
+2026-12-19: 8d210b2 built a session-gated habit-sharing relay plus invite management and summary UI. Guest keys and invites only authorize a single pairing and only signed-in Samuel can make an invite. Andrew uses the existing Pages build bridge for private sync and a separate route for summaries.

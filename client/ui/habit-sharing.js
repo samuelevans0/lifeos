@@ -143,7 +143,7 @@ export function progressSharing(node, isHost) {
         last = roster ? published : "";
       } else {
         const data = await call(guest, "POST", { action: "exchange", key, summary: last === value ? null : JSON.parse(value) });
-        last = value;
+        if (data.saved) last = value;
         rows = [{ name: "Samuel", connected: true, ...data }];
       }
       const lines = rows.filter((row) => row.connected).map(({ name, summary }) => {

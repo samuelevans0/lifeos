@@ -19,7 +19,7 @@ async function call(path, { method = "POST", from = origin, data, cookie } = {})
 
 it("isolates summaries, accepts an invite once, and revokes access from either side", async () => {
   expect((await call(host, { method: "GET" })).status).toBe(401);
-  const setup = await call("/api/setup", { data: { authToken: "test-token", salt: "test-salt", deviceId: "browser" } });
+  const setup = await call("/api/setup", { data: { authToken: "a".repeat(64), kdfSalt: "cafebabe", kdfIterations: 600000 } });
   expect(setup.status).toBe(200);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
   const owner = (data, method = "POST") => call(host, { method, cookie, data });
@@ -34,7 +34,9 @@ it("isolates summaries, accepts an invite once, and revokes access from either s
   expect((await owner({ action: "progress", summary })).status).toBe(200);
   const exchange = await peer(joined, { action: "exchange", summary });
   expect(exchange.headers.get("access-control-allow-origin")).toBe(guestOrigin);
-  expect(await exchange.json()).toEqual({ summary: { day: summary.day, done: 3, total: 8, streak: 4 } });
+  expect(await exchange.json()).toEqual({ summary: { day: summary.day, done: 3, total: 8, streak: 4 }, saved: true });
+  const quickWrites = await Promise.all(Array.from({ length: 12 }, () => peer(joined, { action: "exchange", summary: { ...summary, done: 4 } })));
+  for (const response of quickWrites) expect((await response.json()).saved).toBe(false);
   const [row] = await (await owner(undefined, "GET")).json();
   expect(row).toEqual({ id: expect.any(String), name: "Andrew", connected: 1, summary: { day: summary.day, done: 3, total: 8, streak: 4 } });
   await owner({ id: row.id }, "DELETE");

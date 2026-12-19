@@ -92,9 +92,10 @@ export async function handleGuestHabitShare(request, { DB }) {
   if (input.action === "exchange") {
     const value = input.summary == null ? null : summary(input.summary);
     if (input.summary != null && !value) return reply(null, 400, true);
-    if (value) await DB.prepare("UPDATE habit_shares SET guest_summary=? WHERE guest=? AND guest_summary IS NOT ?").bind(value, key, value).run();
-    const row = await DB.prepare("SELECT host_summary FROM habit_shares WHERE guest=?").bind(key).first();
-    return row ? reply({ summary: JSON.parse(row.host_summary) }, 200, true) : reply(null, 404, true);
+    const now = Date.now();
+    if (value) await DB.prepare("UPDATE habit_shares SET guest_summary=?, guest_at=? WHERE guest=? AND guest_summary IS NOT ? AND guest_at <= ?").bind(value, now, key, value, now - 60000).run();
+    const row = await DB.prepare("SELECT host_summary, guest_summary FROM habit_shares WHERE guest=?").bind(key).first();
+    return row ? reply({ summary: JSON.parse(row.host_summary), saved: value === null || value === row.guest_summary }, 200, true) : reply(null, 404, true);
   }
   return reply(null, 400, true);
 }

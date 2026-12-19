@@ -5,5 +5,6 @@ CREATE TABLE IF NOT EXISTS habit_shares (
   guest TEXT UNIQUE,
   created INTEGER NOT NULL,
   host_summary TEXT,
-  guest_summary TEXT
+  guest_summary TEXT,
+  guest_at INTEGER NOT NULL DEFAULT 0
 );
