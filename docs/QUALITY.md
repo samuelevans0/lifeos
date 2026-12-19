@@ -1,5 +1,6 @@
 # Quality map
 
+2026-12-19 Samuel request, mandatory: synced habit start time only, midnight fallback, late entries and rollover across reload, unchanged task date and past logs. Check model, browser, ship with rollback. No release hold.
 Audit of 2026-12-11. What SamuelOS must do, for whom, in which states, on which platform settings, and the bar it is held to. `launch-checks.mjs` checks the parts a machine can check on every deploy.
 
 ## People and tasks
