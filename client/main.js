@@ -146,6 +146,8 @@ function refreshCards() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos-sync-applied"));
 }
 
+let habitDayChanged;
+
 function habitsCard() {
   return {
     id: "habits",
@@ -161,7 +163,10 @@ function habitsCard() {
       // at. Caught and surfaced instead (review finding, Task 14 fix round).
       getStore()
         .then((store) => mountHabits(el, createHabitsModel(store)))
-        .then((card) => cardRefreshers.set("habits", card.refresh))
+        .then((card) => {
+          habitDayChanged = card.dayChanged;
+          cardRefreshers.set("habits", card.refresh);
+        })
         .catch((err) => {
           console.error("habits card failed to mount:", err);
           el.textContent = "";
@@ -745,7 +750,7 @@ function followClock() {
   if (!shellHandle || document.visibilityState !== "visible") return;
   shellHandle.setNow(new Date());
   const day = currentToday();
-  if (day === shownDay) return;
+  if (day === shownDay && !habitDayChanged?.()) return;
   shownDay = day;
   refreshCards();
 }

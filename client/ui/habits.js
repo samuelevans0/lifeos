@@ -1,5 +1,4 @@
 import { progressSharing } from "./habit-sharing.js";
-import { currentToday } from "../core/habits-model.js";
 import { makeSortable } from "./dnd.js";
 import { lineIcon } from "./line-icon.js";
 import { progressRing } from "./progress-ring.js";
@@ -34,7 +33,7 @@ function buildRow(habit, model, refresh, menus) {
     minus.textContent = "−";
     minus.setAttribute("aria-label", `Decrease ${habit.name}`);
     minus.addEventListener("click", async () => {
-      await model.setQuantity(habit.id, currentToday(), Math.max(0, habit.value - 1));
+      await model.setQuantity(habit.id, model.today(), Math.max(0, habit.value - 1));
       await refresh();
     });
 
@@ -50,7 +49,7 @@ function buildRow(habit, model, refresh, menus) {
     plus.textContent = "+";
     plus.setAttribute("aria-label", `Increase ${habit.name}`);
     plus.addEventListener("click", async () => {
-      await model.setQuantity(habit.id, currentToday(), habit.value + 1);
+      await model.setQuantity(habit.id, model.today(), habit.value + 1);
       await refresh();
     });
 
@@ -66,7 +65,7 @@ function buildRow(habit, model, refresh, menus) {
     checkbox.addEventListener("change", async () => {
       checkbox.disabled = true;
       row.classList.toggle("habit-row-done", checkbox.checked);
-      await model.toggle(habit.id, currentToday());
+      await model.toggle(habit.id, model.today());
       await refresh(checkbox.checked ? habit.id : null);
     });
     control.append(checkbox);
@@ -114,7 +113,7 @@ function buildRow(habit, model, refresh, menus) {
     if (habit.frozen) {
       const badge = document.createElement("span");
       badge.className = "habit-badge";
-      badge.textContent = freezeLabel(habit, currentToday());
+      badge.textContent = freezeLabel(habit, model.today());
       nameRow.append(badge);
     }
 
@@ -218,10 +217,10 @@ function buildRow(habit, model, refresh, menus) {
           fields.target = targetInput.value;
           fields.unit = unitInput.value;
         }
-        // currentToday(), never new Date(): today is re-stamped against the
+        // model.today(), never new Date(): today is re-stamped against the
         // new goal and every other civil date in this card comes from the
         // same one definition.
-        await model.editHabit(habit.id, fields, currentToday());
+        await model.editHabit(habit.id, fields, model.today());
         await refresh();
       } finally {
         save.disabled = false;
@@ -318,10 +317,10 @@ function buildRow(habit, model, refresh, menus) {
     }
     archiveItem.disabled = true;
     try {
-      // currentToday(), not new Date(): archivedOn is the date the habit stops
+      // model.today(), not new Date(): archivedOn is the date the habit stops
       // being required, and every other civil date in this card comes from the
-      // same one definition (client/core/civil.js via currentToday).
-      await model.archive(habit.id, currentToday());
+      // same one definition (client/core/civil.js via model.today).
+      await model.archive(habit.id, model.today());
       await refresh();
     } finally {
       archiveItem.disabled = false;
@@ -463,7 +462,7 @@ function buildAddForm(model, refresh) {
           target: Number(targetInput.value),
           unit: unitInput.value.trim() || null,
         },
-        currentToday(),
+        model.today(),
       );
       form.reset();
       targetField.hidden = true;
@@ -542,9 +541,12 @@ export async function mountHabits(el, model) {
   peers.hidden = true;
   const share = progressSharing(peers, true);
   const menus = { close: null };
+  let shownDay;
   async function refresh(completedId) {
-    const today = currentToday();
+    await model.readDayStart();
+    const today = model.today();
     const state = await model.load(today);
+    shownDay = today;
     const day = dayProgress(state.habits);
     share({ day: today, done: day.done, total: day.total, streak: state.overall });
     head.hidden = day.total === 0;
@@ -589,5 +591,5 @@ export async function mountHabits(el, model) {
   // which is exactly why a sync pull landing rows used to leave the card
   // frozen: nothing here knows the store changed underneath it. client/
   // main.js wires this to createSync's onApplied.
-  return { refresh };
+  return { refresh, dayChanged: () => shownDay !== model.today() };
 }

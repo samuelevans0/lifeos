@@ -191,7 +191,7 @@ async function todoView({ tasks, reminders }) {
 }
 
 async function habitsView({ habits }) {
-  const today = currentToday();
+  const today = habits.today();
   const { overall, habits: list } = await habits.load(today);
   return {
     today,
@@ -209,6 +209,7 @@ const todo = (write) => session(async (m) => {
 });
 
 const habit = (write) => session(async (m) => {
+  await m.habits.readDayStart();
   if (write) await write(m);
   return { wrote: Boolean(write), view: habitsView };
 });
@@ -222,8 +223,8 @@ const commands = {
   "todo-back": () => todo((m) => m.tasks.setTodo(a, false)),
   "recurring-done": () => todo((m) => m.reminders.complete(a, currentToday())),
   habits: () => habit(),
-  "habit-toggle": () => habit((m) => m.habits.toggle(a, currentToday())),
-  "habit-set": () => habit((m) => m.habits.setQuantity(a, currentToday(), b)),
+  "habit-toggle": () => habit((m) => m.habits.toggle(a, m.habits.today())),
+  "habit-set": () => habit((m) => m.habits.setQuantity(a, m.habits.today(), b)),
 };
 
 const run = commands[cmd];

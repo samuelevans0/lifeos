@@ -19,20 +19,6 @@ import { appLink } from "./app-link.js";
 // of the Habits card by construction, so this is the only screen left that
 // can offer a way back.
 //
-// Day boundary (spec 3.4's sixth section) was removed in the final
-// whole-branch review (item 6): it persisted a `dayBoundary` value that
-// nothing read back -- three independent hardcoded "00:00" literals
-// (habits.js, tasks.js, this file's own currentToday(), plus
-// src/debrief.js's default parameter) computed "today" regardless of what
-// the control saved. A control that visibly saves and silently does
-// nothing is worse than no control. Threading the value through instead
-// was the other option on the table, but it is a genuinely cross-cutting
-// change (every todayCivil call site on both the client and the server,
-// including a new way for the server to learn the value at all, since
-// debrief_state has no column for it) -- exactly the kind of change that
-// must not be half-done under time pressure. Deferred to Phase 2 rather
-// than rushed.
-//
 // The one design point that matters (see the task brief and spec 2.4's
 // comment on debrief_state): the debrief time is written to TWO places --
 // the local, encrypted-free `settings` record (UI state, synced like any
@@ -54,18 +40,12 @@ import { section } from "./settings-section.js";
 import { buildWalletSection } from "./wallet-settings.js";
 import { clearCachedInboxes } from "./mail-cache.js";
 import { changePassword } from "../core/auth.js";
-import { todayCivil } from "../core/civil.js";
 import { isValidTime } from "../../shared/time.js";
 
 // Singleton record id, mirroring debrief_state's own `id = 1` singleton
 // shape (schema.sql) -- there is exactly one settings record, so a fixed id
 // beats generating and remembering a UUID for it.
 const SETTINGS_ID = "settings";
-const DAY_BOUNDARY = "00:00";
-
-function currentToday() {
-  return todayCivil(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
-}
 
 async function readLocalSettings(store) {
   const row = await store.get(SETTINGS_ID);
@@ -531,10 +511,10 @@ function freezeControls(model, today, habits, refresh) {
   }
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (currentToday() !== today) return refresh();
+    if (model.today() !== today) return refresh();
     change(() => model.freeze("ALL", "", today, until.value));
   });
-  resume.onclick = () => change(() => model.resumeAll(currentToday()));
+  resume.onclick = () => change(() => model.resumeAll(model.today()));
   form.append(status);
   if (frozen.length < habits.length) form.append(label, save);
   if (frozen.length) form.append(resume);
@@ -597,10 +577,49 @@ function buildHabitsSection(store, signal) {
   const archivedList = document.createElement("div");
   archivedList.className = "settings-list";
 
-  wrap.append(list, archivedHeading, archivedList);
+  const form = document.createElement("form");
+  form.className = "settings-form";
+  const label = document.createElement("label");
+  label.className = "settings-field";
+  label.textContent = "Habit day starts at";
+  const start = document.createElement("input");
+  start.type = "time";
+  start.className = "settings-input";
+  start.required = true;
+  label.append(start);
+  const save = document.createElement("button");
+  save.className = "settings-action";
+  save.textContent = "Save time";
+  const status = statusLine("settings-status");
+  form.append(label, save, status);
+  wrap.append(form, list, archivedHeading, archivedList);
+
+  let editing = false;
+  start.oninput = () => {
+    editing = true;
+    status.textContent = "";
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!isValidTime(start.value)) return;
+    save.disabled = start.disabled = true;
+    try {
+      const current = await readLocalSettings(store);
+      await store.put("settings", SETTINGS_ID, { ...current, habitDayStart: start.value });
+      editing = false;
+      status.textContent = "Saved";
+      await refresh();
+    } catch {
+      status.textContent = "Couldn’t save time. Try again.";
+    } finally {
+      save.disabled = start.disabled = false;
+    }
+  };
 
   async function refresh() {
-    const today = currentToday();
+    const boundary = await habitsModel.readDayStart();
+    if (!editing) start.value = boundary;
+    const today = habitsModel.today();
     const state = await habitsModel.load(today);
 
     list.textContent = "";

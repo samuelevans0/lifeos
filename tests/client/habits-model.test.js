@@ -551,3 +551,20 @@ it("resumes today across overlapping group and individual freezes without losing
   expect((await model.load("2026-08-03")).habits[0].frozen).toBe(false);
   expect((await model.load("2026-08-02")).habits[0].frozen).toBe(true);
 });
+
+it("uses the saved local cutoff for late check-ins without moving earlier entries", async () => {
+  const { model, store } = await freshModel();
+  const late = new Date(2026, 0, 1, 2, 14);
+  expect(await model.readDayStart()).toBe("00:00");
+  expect(model.today(late)).toBe("2026-01-01");
+  const id = await model.add({ name: "Read", kind: "check" }, "2025-12-30");
+  await store.put("settings", "settings", { habitDayStart: "02:15" });
+  const reopened = createHabitsModel(store);
+  await reopened.readDayStart();
+  await reopened.toggle(id, reopened.today(late));
+  expect(await model.isDone(id, "2025-12-31")).toBe(true);
+  expect(reopened.today(new Date(2026, 0, 1, 2, 15))).toBe("2026-01-01");
+  await store.put("settings", "settings", { habitDayStart: "25:00" });
+  expect(await reopened.readDayStart()).toBe("00:00");
+  expect(await model.isDone(id, reopened.today(late))).toBe(false);
+});

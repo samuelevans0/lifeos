@@ -23,6 +23,7 @@
 // amber, three parts of one card disagreeing about the same day.
 import { computeStreaks, isComplete, isPaused } from "./streak.js";
 import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
+import { isValidTime } from "../../shared/time.js";
 import { addDays, compare, todayCivil } from "./civil.js";
 
 // Thrown for a freeze that is well-formed enough to reach validation but must
@@ -33,14 +34,6 @@ export class HabitValidationError extends Error {}
 
 
 const GRID_DAYS = 30;
-// A configurable day boundary was considered (Settings had a control for
-// it briefly) and removed in the final whole-branch review: it saved a
-// value nothing read, across this file, tasks.js, and src/debrief.js, with
-// no single contained change able to wire all three without rushing it.
-// Deferred to Phase 2 (see client/ui/settings.js's file-level comment).
-// Every "today" in this card uses civil.js's own default boundary.
-const DAY_BOUNDARY = "00:00";
-
 function entryId(habitId, date) {
   return `entry:${habitId}:${date}`;
 }
@@ -56,11 +49,13 @@ function findEntry(entries, habitId, date) {
 // The current civil date in the browser's own timezone. Exported so
 // mountHabits and any future caller share one definition rather than each
 // re-deriving "today" slightly differently.
-export function currentToday(now = new Date()) {
-  return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, DAY_BOUNDARY);
+export function currentToday(now = new Date(), boundary = "00:00") {
+  return todayCivil(now, Intl.DateTimeFormat().resolvedOptions().timeZone, boundary);
 }
 
 export function createHabitsModel(store) {
+  let boundary = "00:00";
+
   async function readAll() {
     const [habitRows, entryRows, pauseRows] = await Promise.all([
       store.list("habit"),
@@ -75,6 +70,16 @@ export function createHabitsModel(store) {
   }
 
   return {
+    async readDayStart() {
+      const start = (await store.get("settings"))?.body?.habitDayStart;
+      boundary = isValidTime(start) ? start : "00:00";
+      return boundary;
+    },
+
+    today(now) {
+      return currentToday(now, boundary);
+    },
+
     // Everything mountHabits needs for one paint: the trusted overall
     // number (from computeStreaks, never recomputed here), each active
     // habit's own streak, its today status, and a 30-day history strip.
