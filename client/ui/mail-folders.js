@@ -232,7 +232,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
         const move = document.createElement("button");
         move.type = "button";
         move.className = "ml-btn";
-        move.textContent = delta < 0 ? "↑" : "↓";
+        move.append(lineIcon(delta < 0 ? "up" : "down"));
         move.setAttribute("aria-label", "Move " + folder.name + (delta < 0 ? " up" : " down"));
         const next = index + delta;
         move.disabled = !rows[next];

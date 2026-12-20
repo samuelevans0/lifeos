@@ -779,7 +779,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
         if (localStorage.getItem(prefKey("finance." + key)) === "off") continue;
         const gain = investmentProfit(initial, txns, prices, since);
         const line = el("span", gain == null ? "" : gain >= 0 ? "finance-up" : "finance-down",
-          label + " " + (gain == null ? "—" : gainText(gain, null)));
+          label + " " + (gain == null ? "Unavailable" : gainText(gain, null)));
         line.style.display = "block";
         assetsGain.append(line);
       }
