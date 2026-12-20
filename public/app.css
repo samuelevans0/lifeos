@@ -3757,12 +3757,12 @@ button.life-friend {
   background: none; border: 0; border-top: 1px solid var(--line); min-height: 2.75rem;
 }
 .life-friend:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.friend-progress {
+.friend-progress, .freeze-range {
   margin: auto; width: min(36rem, 94vw); max-height: 85dvh; overflow-y: auto;
   overscroll-behavior: contain; padding: 1rem; color: var(--ink); background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r-lg);
 }
-.friend-progress::backdrop { background: rgb(0 0 0 / 65%); }
+.friend-progress::backdrop, .freeze-range::backdrop { background: rgb(0 0 0 / 65%); }
 .friend-progress .habits-head { gap: .75rem; }
 .friend-heading { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .friend-progress .habits-list:not(:empty) { margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(9.25rem, 100%), 1fr)); }
@@ -3770,7 +3770,8 @@ button.life-friend {
 .friend-progress .habits-ring[hidden] { display: none; }
 
 .freeze-range { min-width: 0; max-width: 24rem; }
-.freeze-range summary { cursor: pointer; color: var(--ink); padding: .75rem; background: var(--field); border-radius: var(--r-sm); }
+.freeze-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.freeze-range .freeze-header button { color: var(--accent); padding-inline: .5rem; }
 .freeze-month, .freeze-days { display: grid; align-items: center; text-align: center; }
 .freeze-month { grid-template-columns: 2.75rem 1fr 2.75rem; margin-block: .5rem; }
 .freeze-month button:last-child svg { transform: rotate(180deg); }

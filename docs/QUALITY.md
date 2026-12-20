@@ -1,5 +1,7 @@
 # Quality map
 
+Mandatory Samuel correction: Freeze habits button opens a modal calendar with no dropdown. Verify dismiss, reopen, same-day and cross-month selection, and automatic save.
+
 Range, pull and returns gates passed per docs/PROGRESS.md. Keep prior price fields across client cache reads and writes and retain explicit coverage. Follow existing hover media query spacing.
 
 Samuel follow-up required: one freeze calendar auto-saves on second date, pull with resistance and visible release and recovery, and measured returns with explicit partial coverage. Check browser interactions, mixed coverage, failed refresh and recovery. Prior freeze header and score checks passed on mobile and desktop.

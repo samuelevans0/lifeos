@@ -5,10 +5,25 @@ const monthTitle = new Intl.DateTimeFormat("en-US", {month:"long",year:"numeric"
 const dayTitle = new Intl.DateTimeFormat("en-US", {dateStyle:"long",timeZone:"UTC"});
 
 export function freezeRange(today, onRange) {
-  const picker = document.createElement("details");
+  const controls = document.createDocumentFragment();
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "settings-action";
+  open.textContent = "Freeze habits";
+  open.setAttribute("aria-haspopup", "dialog");
+  const picker = document.createElement("dialog");
   picker.className = "freeze-range";
-  const label = document.createElement("summary");
-  label.textContent = "Freeze dates";
+  picker.setAttribute("aria-label", "Freeze habits");
+  const header = document.createElement("div");
+  header.className = "freeze-header";
+  const label = document.createElement("strong");
+  label.setAttribute("aria-live", "polite");
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "Cancel";
+  close.onclick = () => picker.close();
+  header.append(label, close);
+  controls.append(open, picker);
   const bar = document.createElement("div");
   bar.className = "freeze-month";
   const title = document.createElement("strong");
@@ -31,7 +46,7 @@ export function freezeRange(today, onRange) {
   }
   const previous = step(-1);
   bar.append(previous, title, step(1));
-  picker.append(label, bar, grid);
+  picker.append(header, bar, grid);
   function paint() {
     title.textContent = monthTitle.format(month);
     previous.disabled = dayKey(month).slice(0,7) === today.slice(0,7);
@@ -60,19 +75,29 @@ export function freezeRange(today, onRange) {
           return;
         }
         const [from,to] = [start,value].sort();
-        picker.open = false;
+        picker.close();
         onRange(from,to);
       };
       grid.append(day);
       date.setUTCDate(date.getUTCDate()+1);
     }
   }
-  picker.ontoggle = () => {
-    if (picker.open) paint();
-    else {
-      start = null;
-      label.textContent = "Freeze dates";
-    }
+  open.onclick = () => {
+    start = null;
+    month.setTime(Date.parse(today.slice(0, 7) + "-01T00:00:00Z"));
+    label.textContent = "Freeze habits";
+    paint();
+    picker.showModal();
+    grid.querySelector("[aria-current]").focus({preventScroll:true});
   };
-  return picker;
+  picker.onkeydown = event => {
+    if (event.key === "Escape") event.stopPropagation();
+  };
+  picker.onclick = event => {
+    if (event.target !== picker) return;
+    const rect = picker.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) picker.close();
+  };
+  return controls;
 }
