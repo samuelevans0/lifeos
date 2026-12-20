@@ -3780,7 +3780,7 @@ button.life-friend {
 .freeze-range button:disabled { opacity: .3; cursor: default; }
 .freeze-days [aria-current] { color: var(--accent); }
 .freeze-range button:focus-visible { outline: 2px solid var(--accent); }
-@media (hover:hover) { .freeze-range button:enabled:hover { background: var(--field); } }
+@media (hover: hover) { .freeze-range button:enabled:hover { background: var(--field); } }
 .freeze-days button[aria-pressed=true] { background: var(--earned); color: var(--bg); }
 
 .ml-body { overflow: clip; }
