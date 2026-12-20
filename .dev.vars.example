@@ -1,6 +1,10 @@
 # Copy to .dev.vars (gitignored) and fill in real values for local `wrangler dev`.
 # In production these are set as Cloudflare Pages secrets, never committed.
 
+# Your owner account and display name (defaults: samuel / Samuel).
+# OWNER_ACCOUNT=you
+# OWNER_NAME=Your Name
+
 SESSION_SECRET=change-me-session-secret
 TICK_SECRET=change-me-tick-secret
 PUBLIC_ORIGIN=http://localhost:8788

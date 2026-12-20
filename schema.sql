@@ -358,4 +358,5 @@ CREATE TABLE IF NOT EXISTS life_accounts (
 CREATE TABLE IF NOT EXISTS life_friends (
  a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY(a,b), CHECK(a<b)
 );
-INSERT OR IGNORE INTO life_accounts(id,name,approved,created) VALUES ('samuel','Samuel',1,0);
+-- The owner row is created by the Worker from OWNER_ACCOUNT / OWNER_NAME on
+-- first use. Friend rows come from the approval flow.

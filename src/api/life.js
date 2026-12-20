@@ -53,9 +53,6 @@ export async function life(request, env, path) {
   if (id === owner) {
     const existing = await db.prepare("SELECT id FROM life_accounts WHERE id=?").bind(owner).first();
     if (!existing) {
-      // A fresh database seeds "samuel"; replace that default once when the
-      // deployment configures its own owner account.
-      if (owner !== "samuel") await db.prepare("DELETE FROM life_accounts WHERE id='samuel' AND created=0").run();
       await db.prepare("INSERT OR IGNORE INTO life_accounts(id,name,approved,created) VALUES (?,?,1,0)").bind(owner, ownerName).run();
     }
   }
