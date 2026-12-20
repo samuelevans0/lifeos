@@ -1,3 +1,5 @@
+import { accountPicker } from "./life.js";
+import { account } from "../core/account.js";
 // The screen standing between a stranger with the URL and the owner's data.
 // No PBKDF2/derivation details here -- client/core/auth.js owns talking to
 // the server; this file only renders a form and reacts to the two outcomes
@@ -18,9 +20,12 @@ function buildPanel(mode) {
 
   const heading = document.createElement("h1");
   heading.className = "auth-heading";
-  heading.textContent = mode === "setup" ? "First run" : "SamuelOS";
+  heading.textContent = mode === "setup" ? "First run" : "LifeOS";
 
   panel.append(heading);
+  const accountName = document.createElement("p");
+  accountName.textContent = "@"+account;
+  panel.append(accountName);
   if (mode === "setup") {
     const rule = document.createElement("p");
     rule.className = "auth-hint";
@@ -78,6 +83,7 @@ function renderForm(el, mode, { onAuthenticated, fetchImpl }) {
 
   form.append(submit, error);
   panel.append(form);
+  accountPicker(panel);
   el.append(wrap);
 
   form.addEventListener("submit", (event) => {
@@ -117,8 +123,9 @@ function renderUnreachable(el) {
   const { wrap, panel } = buildPanel("login");
   const message = document.createElement("p");
   message.className = "auth-error";
-  message.textContent = "Could not reach the server. Reload to try again.";
+  message.textContent = "Check your connection or account approval, then reload.";
   panel.append(message);
+  accountPicker(panel);
   el.append(wrap);
 }
 

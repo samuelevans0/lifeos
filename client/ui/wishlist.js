@@ -1,3 +1,4 @@
+import { key as prefKey, owner, visible } from "../core/account.js";
 import { appLink } from "./app-link.js";
 // Wishlist is a direct dock app rather than Settings: it should be just as
 // quick to capture a purchase idea as it is to check a task off.
@@ -281,7 +282,7 @@ export function mountWishlist(root, { store }) {
     if (!wanted.length) active.append(el("p", "wishlist-empty", "Nothing on the list."));
     for (const item of wanted) active.append(itemView(item));
     for (const item of boughtItems) bought.append(itemView(item));
-    boughtSection.hidden = !boughtItems.length || localStorage.getItem("wishlist.showBought") === "no";
+    boughtSection.hidden = !boughtItems.length || localStorage.getItem(prefKey("wishlist.showBought")) === "no";
     updateCalculator(items);
     wireSortableList(active, false);
     wireSortableList(bought, true);

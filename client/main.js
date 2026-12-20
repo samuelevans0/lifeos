@@ -1,3 +1,4 @@
+import { account, bindAccount, owner, visible, life, key as prefKey } from "./core/account.js";
 import { trainingFeatures, updateTrainingVisibility } from "./core/training-features.js";
 // App entry: boot, unlock, route (per the plan's directory map). Task 12
 // built the chrome; Task 13 put the login gate in front of it. This task
@@ -23,7 +24,7 @@ import { prefetchMail } from "./ui/mail-folders.js";
 import { mountMail } from "./ui/mail.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
-const NAME = "Samuel";
+let NAME = owner ? "Samuel" : account;
 
 const SYNC_LABELS = {
   syncing: "Syncing…",
@@ -507,7 +508,8 @@ function syncOverlaysWithHash() {
   // tile and an in-screen close button must all funnel through the same place.
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
-  if (/^#\/(settings\/)?gym$/.test(location.hash) && !Object.values(trainingFeatures()).some(Boolean)) {
+  const target = location.hash.match(/^#\/(?:settings\/)?(gym|mail|finances|wishlist)$/)?.[1];
+  if ((target && !visible(target)) || (location.hash === "#/gym" && !Object.values(trainingFeatures()).some(Boolean))) {
     location.hash = "#/";
     return;
   }
@@ -588,6 +590,14 @@ if (typeof document !== "undefined") {
 }
 
 function mountShell(offline = false) {
+  if (!owner) {
+    localStorage.removeItem(prefKey("claim"));
+    life("friends").then(profile => {
+      NAME = profile.name;
+      const heading = document.querySelector(".greeting-name");
+      if (heading) heading.textContent = heading.textContent.split(", ")[0]+", "+NAME;
+    }).catch(()=>{});
+  }
   updateTrainingVisibility();
   // syncStatusLabel("syncing") as the initial line, never a blank one that
   // would flip to real content a tick later: enterShell() below only calls
@@ -596,8 +606,8 @@ function mountShell(offline = false) {
   return renderShell({
     root,
     name: NAME,
-    cards: CARDS,
-    dock: DOCK,
+    cards: CARDS.filter(card => visible(card.id)),
+    dock: DOCK.filter(tile => visible(tile.id)),
     onNavigate,
     onIntent,
     offline,
@@ -858,6 +868,10 @@ export function settleWithin(promise, ms, fallback) {
 
 async function boot() {
   const session = checkSession(fetch);
+  if (!owner) {
+    if (await session !== "authenticated") return mountLoginScreen();
+    return enterShell(false);
+  }
   const first = await settleWithin(session, BOOT_WAIT_MS, null);
   if (first === null) {
     enterShell(true);
@@ -893,6 +907,7 @@ if (typeof document !== "undefined") {
     }, 350);
   });
   window.addEventListener("resize", () => document.documentElement.style.removeProperty("--screen-height"));
+  bindAccount();
   boot();
 }
 

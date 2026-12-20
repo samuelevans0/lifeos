@@ -3748,3 +3748,8 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 .ml-ordered-folder .ml-btn:disabled { opacity: .25; }
 .ml-connected-list > .ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
 .ml-list-pane { overscroll-behavior-y: contain; }
+
+.life-friend, .life-picker { padding-block: .75rem; border-top: 1px solid var(--line); }
+.life-picker > * { margin-block: .4rem; }
+.life-friend summary, .life-picker summary { color: var(--ink); cursor: pointer; }
+.life-friend p { overflow-wrap: anywhere; }

@@ -1,8 +1,9 @@
+import { key } from "./account.js";
 // Thin promise wrapper over IndexedDB. Three object stores: "records" (the
 // local-first source of truth), "outbox" (durable queue of pending pushes),
 // "meta" (small key/value state such as the sync cursor).
 
-export function openDb(name = "samuelos") {
+export function openDb(name = key("samuelos")) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, 1);
     req.onupgradeneeded = () => {

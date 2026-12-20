@@ -1,3 +1,4 @@
+import { key as prefKey, owner, visible } from "../core/account.js";
 import { appLink } from "./app-link.js";
 // Finances is a dock app. One + button adds a transaction, an account or
 // holding, or a recurring bill. The top is balances: net worth, liquid value
@@ -175,7 +176,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   plus.setAttribute("aria-label", "Add");
   plus.setAttribute("aria-expanded", "false");
   plus.setAttribute("aria-controls", "finance-add-menu");
-  headActions.append(hideButton, appLink("wishlist", "wishlist", "Wishlist"), plus, appLink("settings/finances", "settings", "Finance settings"));
+  headActions.append(hideButton, ...(visible("wishlist") ? [appLink("wishlist", "wishlist", "Wishlist")] : []), plus, appLink("settings/finances", "settings", "Finance settings"));
   head.append(heading, headActions);
 
   const addMenu = el("div", "finance-add-menu");
@@ -771,11 +772,11 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     netValue.textContent = money(t.net);
     liquidValue.textContent = money(t.liquid);
     assetsValue.textContent = money(t.assets);
-    history.hidden = localStorage.getItem("finance.chart") === "off";
+    history.hidden = localStorage.getItem(prefKey("finance.chart")) === "off";
     assetsGain.replaceChildren();
     if (!hidden && initial.some(isPriced)) {
       for (const [key, label, since] of [["day", "24h", Date.now() - DAY], ["all", "All time", 0]]) {
-        if (localStorage.getItem("finance." + key) === "off") continue;
+        if (localStorage.getItem(prefKey("finance." + key)) === "off") continue;
         const gain = investmentProfit(initial, txns, prices, since);
         const line = el("span", gain == null ? "" : gain >= 0 ? "finance-up" : "finance-down",
           label + " " + (gain == null ? "—" : gainText(gain, null)));

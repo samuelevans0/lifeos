@@ -1,4 +1,5 @@
-import { sharingSettings } from "./habit-sharing.js";
+import { key as prefKey, owner, visible } from "../core/account.js";
+import { accountSettings, sharingSettings } from "./life.js";
 import { trainingFeatures, updateTrainingVisibility } from "../core/training-features.js";
 import { appLink } from "./app-link.js";
 // The Settings screen (Task 16), reached from the dock's ST tile
@@ -321,7 +322,7 @@ function buildDebriefSection(fetchImpl, store, initial) {
 // ---------------------------------------------------------------------------
 
 export const IOS_NOTIFICATIONS_HINT =
-  "On iPhone, add SamuelOS to the Home Screen and open it from there.";
+  "On iPhone, add LifeOS to the Home Screen and open it from there.";
 
 // pushManager.subscribe()'s applicationServerKey wants raw bytes, and the
 // server hands back the VAPID public key as base64url (the same encoding
@@ -1415,7 +1416,7 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
         toggle.type = "checkbox";
         toggle.checked = trainingFeatures()[id];
         toggle.addEventListener("change", () => {
-          localStorage.setItem("training." + id, toggle.checked ? "on" : "off");
+          localStorage.setItem(prefKey("training." + id), toggle.checked ? "on" : "off");
           updateTrainingVisibility();
         });
         label.append(toggle, title);
@@ -1436,12 +1437,13 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
         label.className = "settings-toggle-row";
         const toggle = document.createElement("input");
         toggle.type = "checkbox";
-        toggle.checked = localStorage.getItem("finance." + key) !== "off";
-        toggle.onchange = () => localStorage.setItem("finance." + key, toggle.checked ? "on" : "off");
+        toggle.checked = localStorage.getItem(prefKey("finance." + key)) !== "off";
+        toggle.onchange = () => localStorage.setItem(prefKey("finance." + key), toggle.checked ? "on" : "off");
         label.append(toggle, title);
         display.append(label);
       }
-      body.append(display, buildWalletSection(fetchImpl, store));
+      body.append(display);
+      if (owner) body.append(buildWalletSection(fetchImpl, store));
     }
     if (scope === "wishlist") {
       const display = section("Display");
@@ -1449,9 +1451,9 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
       label.className = "settings-toggle-row";
       const toggle = document.createElement("input");
       toggle.type = "checkbox";
-      toggle.checked = localStorage.getItem("wishlist.showBought") !== "no";
+      toggle.checked = localStorage.getItem(prefKey("wishlist.showBought")) !== "no";
       toggle.addEventListener("change", () => {
-        localStorage.setItem("wishlist.showBought", toggle.checked ? "yes" : "no");
+        localStorage.setItem(prefKey("wishlist.showBought"), toggle.checked ? "yes" : "no");
       });
       label.append(toggle, "Show bought items");
       display.append(label);
@@ -1465,9 +1467,9 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   greeting.className = "settings-toggle-row";
   const show = document.createElement("input");
   show.type = "checkbox";
-  show.checked = localStorage.getItem("home.greeting") !== "off";
+  show.checked = localStorage.getItem(prefKey("home.greeting")) !== "off";
   show.onchange = () => {
-    localStorage.setItem("home.greeting", show.checked ? "on" : "off");
+    localStorage.setItem(prefKey("home.greeting"), show.checked ? "on" : "off");
     const heading = document.querySelector(".greeting-name");
     if (heading) heading.hidden = !show.checked;
   };
@@ -1480,11 +1482,12 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     link.textContent = "Workout settings";
     appearance.append(link);
   }
-  body.append(sharingSettings(true, section));
+  body.append(accountSettings(section),sharingSettings(section));
   const lifecycle = new AbortController();
-  body.append(buildHabitsSection(store, lifecycle.signal), debriefSlot, buildNotificationsSection(fetchImpl),
+  body.append(buildHabitsSection(store, lifecycle.signal), ...(owner ? [debriefSlot, buildNotificationsSection(fetchImpl)] : []),
     buildBackupSection(store), buildPasswordSection(fetchImpl), buildSessionsSection(fetchImpl));
 
+  if (!owner) return () => { lifecycle.abort(); cleanup(); };
   function fillDebrief(initial) {
     const next = buildDebriefSection(fetchImpl, store, initial);
     next.open = Boolean(debriefSlot.querySelector("details")?.open);
