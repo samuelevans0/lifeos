@@ -250,3 +250,6 @@ Approved by both owners. Mandatory: explicit invite/accept, opt-out and removal,
 The guest endpoint consumes at most two indexed row reads per exchange, bounded by the Worker request quota. Actual guest progress writes are limited to one per minute per accepted pair, or 11,520 daily across eight pairs before index overhead. Joining and removals are bounded by invitations issued by the authenticated owner. No payment or account fields cross the relay.
 
 Laptop habit cutoff, mandatory: retain only the habit cutoff in the shared widget cache, recover previously skipped settings without dropping offline entries, verify both widget bundles and leave the live desktop alone.
+
+### Automatic Pages deploy
+Samuel authorized pushes to build-v1 to deploy the existing Pages site. Required: a fresh install resolves both test packages, failed tests block deploy, and a successful push passes schema checks and serves the live site. Fork pushes must not deploy production. Rollback uses the preceding Cloudflare Pages production deployment.
