@@ -1,3 +1,4 @@
+import { life } from "./api/life.js";
 import { handleHostHabitShare, handleGuestHabitShare } from "./api/habit-sharing.js";
 import { BUILD_ID } from "./build-id.js";
 import { json, HttpError, checkOrigin } from "./lib/http.js";
@@ -145,6 +146,8 @@ async function route(request, env, ctx) {
   if (method !== "GET" && method !== "HEAD" && !checkOrigin(request)) {
     throw new HttpError(403, "origin check failed");
   }
+
+  if (path.startsWith("/api/life/") || (path.startsWith("/api/") && request.headers.has("x-life-account"))) return life(request, env, path);
 
   // Session gate applies to the /api/* namespace only -- NOT to the static
   // shell (index.html/app.js/app.css/manifest/icons/sw.js), which falls

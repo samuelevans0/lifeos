@@ -14,7 +14,7 @@ Samuel approved phase one. Investment returns exclude flows, code grants friends
 
 Release gates from project hubs and AGENTS: verify builds, tests, source scan, diff, recovery, preview and rollback before SamuelOS release. Hold AndrewOS for LifeOS scope decision. No Mail or distribution for Andrew.
 
-December 20 additional mandatory checks: start/end freeze with neutral skips and earned completions. LifeOS release held until account isolation, approval, feature enforcement and reversible import with matching data are verified.
+December 20 additional mandatory checks: start/end freeze with neutral skips and earned completions. Samuel approved one LifeOS at os.374585.xyz, SamuelOS source, retire AndrewOS after verified cutover, personal feature choices and Samuel-only mail. Friends see names, completion and streaks below habits. LifeOS release held until account isolation, approval, feature enforcement and reversible import with matching data are verified.
 
 2026-12-19 Samuel request, mandatory: synced habit start time only, midnight fallback, late entries and rollover across reload, unchanged task date and past logs. Check model, browser, ship with rollback. No release hold.
 Audit of 2026-12-11. What SamuelOS must do, for whom, in which states, on which platform settings, and the bar it is held to. `launch-checks.mjs` checks the parts a machine can check on every deploy.
