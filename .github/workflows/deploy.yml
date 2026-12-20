@@ -1,0 +1,48 @@
+name: Deploy LifeOS
+
+on:
+  push:
+    branches: [build-v1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-lifeos-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run build
+
+      - name: Check live database schema
+        if: github.repository == 'samuelevans0/lifeos'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --no-warnings scripts/schema-check.mjs samuelos-db samuelos-preview
+
+      - name: Deploy to Cloudflare Pages
+        if: github.repository == 'samuelevans0/lifeos'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler pages deploy public --project-name samuelos --branch main --commit-dirty=true
+
+      - name: Check live site
+        if: github.repository == 'samuelevans0/lifeos'
+        run: curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o /dev/null https://os.374585.xyz/
