@@ -1,5 +1,5 @@
 import { progressRing } from "./progress-ring.js";
-import { key, life, owner, selectAccount, visible } from "../core/account.js";
+import { key, life, owner, visible } from "../core/account.js";
 
 function node(tag, style, text = "") {
   const el = document.createElement(tag);
@@ -25,30 +25,6 @@ function field(label) {
   input.setAttribute("aria-label",label);
   return input;
 }
-export function accountPicker(panel) {
-  const box = node("details","life-picker");
-  const status = node("p","settings-error");
-  const id = field("Username");
-  id.autocomplete = "username";
-  id.autocapitalize = "none";
-  const name = field("Display name");
-  name.maxLength = 40;
-  function read() {
-    const value = id.value.trim().toLowerCase();
-    if (!/^[a-z][a-z0-9_-]{2,29}$/.test(value)) throw new Error("Use 3–30 letters or numbers, starting with a letter.");
-    return value;
-  }
-  box.append(node("summary","","Switch or request an account"),id,action("Use account",()=>selectAccount(read()),status),name,
-    action("Request approval",async()=>{
-      const value = read();
-      if (!name.value.trim()) throw new Error("Enter a display name.");
-      const claim = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+","-").replaceAll("/","_").slice(0,43);
-      await life("request",{account:value,name:name.value,claim});
-      localStorage.setItem("life."+value+".claim",claim);
-      status.textContent = "Requested. After approval, choose Use account in this browser.";
-    },status),status);
-  panel.append(box);
-}
 export function accountSettings(section) {
   const box = section("Features");
   for (const [id,title] of [["habits","Habits"],["todo","To-do"],["gym","Workouts"],["finances","Finances"],["wishlist","Wishlist"],["mail","Mail"]]) {
@@ -70,6 +46,8 @@ export function accountSettings(section) {
   const list = node("div","settings-list");
   async function load(data) {
     const rows = await life("requests",data);
+    if (!requests.isConnected) return;
+    requests.querySelector("h2").textContent = rows.length ? "Account requests (" + rows.length + ")" : "Account requests";
     list.replaceChildren();
     if (!rows.length) list.append(node("p","settings-row-meta","No pending requests"));
     for (const row of rows) {
@@ -79,7 +57,18 @@ export function accountSettings(section) {
     }
   }
   requests.append(list,status);
-  requests.ontoggle = () => { if (requests.open) load().catch(e=>status.textContent=e.message); };
+  let timer;
+  async function update() {
+    if (!requests.isConnected) return;
+    if (!document.hidden) {
+      try { await load(); status.textContent = ""; }
+      catch (e) { status.textContent = e.message; }
+    }
+    clearTimeout(timer);
+    if (requests.isConnected) timer = setTimeout(update, requests.open ? 10000 : 30000);
+  }
+  timer = setTimeout(update, 0);
+  requests.ontoggle = () => { clearTimeout(timer); void update(); };
   const group = document.createDocumentFragment();
   group.append(box,requests);
   return group;

@@ -1,142 +1,181 @@
-import { accountPicker } from "./life.js";
-import { account } from "../core/account.js";
-// The screen standing between a stranger with the URL and the owner's data.
-// No PBKDF2/derivation details here -- client/core/auth.js owns talking to
-// the server; this file only renders a form and reacts to the two outcomes
-// (authenticated, or not). Styling is entirely via classes in app.css:
-// the CSP (`style-src 'self'`, no `unsafe-inline`) rules out `style="..."`
-// attributes, and every handler is wired with addEventListener rather than
-// an inline `on*` attribute.
-import { checkSetup, setupVault, login } from "../core/auth.js";
+import { account, accountFetch, life, selectAccount } from "../core/account.js";
+import { setupVault, login } from "../core/auth.js";
 
-const MIN_PASSWORD_LENGTH = 12;
-
-function buildPanel(mode) {
-  const wrap = document.createElement("div");
-  wrap.className = "auth";
-
-  const panel = document.createElement("div");
-  panel.className = "auth-panel";
-
-  const heading = document.createElement("h1");
-  heading.className = "auth-heading";
-  heading.textContent = mode === "setup" ? "First run" : "LifeOS";
-
-  panel.append(heading);
-  const accountName = document.createElement("p");
-  accountName.textContent = "@"+account;
-  panel.append(accountName);
-  if (mode === "setup") {
-    const rule = document.createElement("p");
-    rule.className = "auth-hint";
-    rule.textContent = `Minimum ${MIN_PASSWORD_LENGTH} characters.`;
-    panel.append(rule);
-  }
-  wrap.append(panel);
-  return { wrap, panel };
+function element(tag, className, text = "") {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  return el;
 }
 
-function buildField(id, labelText, autocomplete) {
-  const label = document.createElement("label");
-  label.className = "auth-label";
-  label.htmlFor = id;
-  label.textContent = labelText;
-
-  const input = document.createElement("input");
-  input.className = "auth-input";
-  input.id = id;
-  input.type = "password";
+function formField(form, id, title, autocomplete) {
+  const label = element("label", "auth-label", title);
+  const input = element("input", "auth-input");
+  label.htmlFor = input.id = "auth-" + id;
   input.autocomplete = autocomplete;
   input.required = true;
-
-  return { label, input };
+  form.append(label, input);
+  return input;
 }
 
-function renderForm(el, mode, { onAuthenticated, fetchImpl }) {
-  const { wrap, panel } = buildPanel(mode);
-
-  const form = document.createElement("form");
-  form.className = "auth-form";
-  form.noValidate = true;
-
-  const password = buildField(
-    "auth-password",
-    "Password",
-    mode === "setup" ? "new-password" : "current-password",
-  );
-  form.append(password.label, password.input);
-
-  let confirm = null;
-  if (mode === "setup") {
-    confirm = buildField("auth-confirm", "Confirm password", "new-password");
-    form.append(confirm.label, confirm.input);
-  }
-
-  const submit = document.createElement("button");
-  submit.className = "auth-submit";
-  submit.type = "submit";
-  submit.textContent = mode === "setup" ? "Create vault" : "Unlock";
-
-  const error = document.createElement("p");
-  error.className = "auth-error";
+export function mountLogin(el, { onAuthenticated }) {
+  const wrap = element("div", "auth");
+  const panel = element("div", "auth-panel");
+  const heading = element("h1", "auth-heading", "LifeOS");
+  const form = element("form", "auth-form");
+  const username = formField(form, "username", "Username", "username");
+  username.value = account;
+  username.autocapitalize = "none";
+  username.spellcheck = false;
+  const password = formField(form, "password", "Password", "current-password");
+  password.type = "password";
+  const submit = element("button", "auth-submit", "Sign in");
+  const error = element("p", "auth-error");
   error.setAttribute("role", "alert");
-
+  const back = element("button", "settings-action", "Back to sign in");
+  back.type = "button";
+  back.hidden = true;
+  const status = element("p", "auth-status");
+  status.setAttribute("role", "status");
   form.append(submit, error);
-  panel.append(form);
-  accountPicker(panel);
-  el.append(wrap);
+  panel.append(heading, form, status, back);
+  wrap.append(panel);
+  el.replaceChildren(wrap);
+  let name, timer, waiting = false;
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    error.textContent = "";
-
-    const pw = password.input.value;
-
-    if (mode === "setup") {
-      if (pw.length < MIN_PASSWORD_LENGTH) {
-        error.textContent = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-        return;
-      }
-      if (pw !== confirm.input.value) {
-        error.textContent = "Passwords do not match.";
-        return;
-      }
+  function reset() {
+    clearTimeout(timer);
+    sessionStorage.removeItem("life.waiting");
+    waiting = false;
+    form.hidden = false;
+    username.readOnly = password.readOnly = false;
+    submit.disabled = false;
+    submit.textContent = "Sign in";
+    if (name) {
+      name.previousElementSibling.remove();
+      name.remove();
+      name = null;
     }
-
-    submit.disabled = true;
-    const attempt = mode === "setup" ? setupVault(pw, fetchImpl) : login(pw, fetchImpl);
-    attempt
-      .then(() => onAuthenticated())
-      .catch((err) => {
-        submit.disabled = false;
-        error.textContent =
-          err.message === "wrong-password" ? "Wrong password."
-          : err.message === "too-many-attempts" ? "Too many wrong passwords. Try again in 15 minutes."
-          : "Could not reach the server. Try again.";
-      });
-  });
-
-  password.input.focus();
-}
-
-function renderUnreachable(el) {
-  const { wrap, panel } = buildPanel("login");
-  const message = document.createElement("p");
-  message.className = "auth-error";
-  message.textContent = "Check your connection or account approval, then reload.";
-  panel.append(message);
-  accountPicker(panel);
-  el.append(wrap);
-}
-
-export async function mountLogin(el, { onAuthenticated, fetchImpl = fetch } = {}) {
-  el.textContent = "";
-  let kdf;
-  try {
-    kdf = await checkSetup(fetchImpl);
-  } catch {
-    renderUnreachable(el);
-    return;
+    back.hidden = true;
+    status.textContent = error.textContent = password.value = "";
+    username.select();
   }
-  renderForm(el, kdf.setup ? "login" : "setup", { onAuthenticated, fetchImpl });
+  back.onclick = reset;
+
+  async function unlock(id, setup, kdf) {
+    const db = id === "samuel" ? "samuelos" : "life." + id + ".samuelos";
+    if (setup) await setupVault(password.value, accountFetch(id), db);
+    else await login(password.value, accountFetch(id), db, kdf);
+    sessionStorage.removeItem("life.waiting");
+    password.value = "";
+    localStorage.removeItem("life." + id + ".claim");
+    if (id !== account) selectAccount(id);
+    else onAuthenticated();
+  }
+
+  function waitForApproval(id, claim) {
+    waiting = true;
+    sessionStorage.setItem("life.waiting", id);
+    form.hidden = true;
+    back.hidden = false;
+    const message = "Waiting for Samuel’s approval. This page will update automatically.";
+    status.textContent = message;
+    async function check() {
+      if (!waiting || !wrap.isConnected) return;
+      try {
+        const result = await life("status", { account: id, claim });
+        if (!waiting || !wrap.isConnected) return;
+        if (result === "closed") {
+          localStorage.removeItem("life." + id + ".claim");
+          reset();
+          error.textContent = "This request was declined or expired.";
+          return;
+        }
+        if (result === "approved") {
+          if (!password.value) {
+            reset();
+            status.textContent = "Approved. Enter your password to sign in.";
+            password.focus();
+            return;
+          }
+          back.hidden = true;
+          status.textContent = "Approved. Signing in…";
+          try { await unlock(id, true); }
+          catch {
+            reset();
+            error.textContent = "Approved. Sign in again to finish.";
+          }
+          return;
+        }
+        status.textContent = message;
+      } catch {
+        if (!waiting) return;
+        status.textContent = "Connection lost. Checking again shortly…";
+      }
+      timer = setTimeout(check, document.hidden ? 30000 : 5000);
+    }
+    void check();
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const id = username.value.trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_-]{2,29}$/.test(id)) {
+      error.textContent = "Use 3–30 letters, numbers, underscores or hyphens. Start with a letter.";
+      return;
+    }
+    error.textContent = "";
+    submit.disabled = true;
+    username.readOnly = password.readOnly = true;
+    back.disabled = true;
+    try {
+      const claimKey = "life." + id + ".claim";
+      let claim = localStorage.getItem(claimKey);
+      if (name) {
+        if (!name.value.trim()) throw new Error("name");
+        claim = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+          .replaceAll("+","-").replaceAll("/","_").slice(0,43);
+        localStorage.setItem(claimKey, claim);
+        await life("request", { account: id, name: name.value.trim(), claim });
+        waitForApproval(id, claim);
+        return;
+      }
+      const response = await accountFetch(id)("/api/kdf");
+      if (response.status === 401 && id !== "samuel") {
+        if (claim) return waitForApproval(id, claim);
+        if (password.value.length < 12) throw new Error("short");
+        name = formField(form, "name", "Your name", "name");
+        name.maxLength = 40;
+        form.append(submit, error);
+        submit.textContent = "Request approval";
+        back.hidden = false;
+        name.focus();
+        return;
+      }
+      if (!response.ok) throw new Error("offline");
+      const kdf = await response.json();
+      if (!kdf.setup && id !== "samuel" && !claim) throw new Error("original");
+      if (!kdf.setup && password.value.length < 12) throw new Error("short");
+      await unlock(id, !kdf.setup, kdf);
+    } catch (e) {
+      error.textContent = ({
+        "wrong-password": "Wrong password.",
+        "too-many-attempts": "Too many attempts. Try again in 15 minutes.",
+        short: "New accounts need a password of at least 12 characters.",
+        original: "Finish setup in the browser where you requested access.",
+        name: "Enter your name.",
+        "Username unavailable.": "This username is already requested. Try another.",
+      })[e.message] || "Could not reach the server. Try again.";
+    } finally {
+      back.disabled = submit.disabled = false;
+      if (!name && !waiting) username.readOnly = password.readOnly = false;
+    }
+  };
+  const pending = sessionStorage.getItem("life.waiting");
+  const claim = pending && localStorage.getItem("life." + pending + ".claim");
+  if (claim) {
+    username.value = pending;
+    waitForApproval(pending, claim);
+  } else username.select();
 }

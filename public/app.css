@@ -3749,9 +3749,9 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 .ml-connected-list > .ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
 .ml-list-pane { overscroll-behavior-y: contain; }
 
-.life-friend, .life-picker { padding-block: .75rem; border-top: 1px solid var(--line); }
-.life-picker > * { margin-block: .4rem; }
-.life-friend, .life-picker summary { color: var(--ink); cursor: pointer; }
+.life-friend { padding-block: .75rem; }
+.auth-status:not(:empty) { line-height: 1.5; margin-bottom: 1rem; }
+.life-friend { color: var(--ink); cursor: pointer; }
 button.life-friend {
   display: block; width: 100%; text-align: left; font: inherit; overflow-wrap: anywhere;
   background: none; border: 0; border-top: 1px solid var(--line); min-height: 2.75rem;

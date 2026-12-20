@@ -1,5 +1,7 @@
 # Quality map
 
+Mandatory Samuel login follow-up: username and password together, unknown user name prompt, owner request and automatic approval transition. Verify wrong password cannot create accounts, pending reload, denial and recovery, and cross-account isolation on preview.
+
 Mandatory 2026-12-20 Samuel correction: exact friend row below habits and read-only popup matching own ring and tiles. Verify touch, keyboard, updates, missing data and dismissal on phone and desktop before release. No account or sharing expansion.
 
 Final LifeOS evidence and owner-device limits: see docs/PROGRESS.md, 2026-12-20. Private household use. Verify real iPhone behavior and any original-browser-only edits before dropping the old browser. No load capacity claim. Lessons: use vector controls, label missing prices and only publish shared progress from authenticated views.

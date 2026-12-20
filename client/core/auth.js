@@ -23,21 +23,21 @@ export async function checkSetup(fetchImpl = fetch) {
   return res.json();
 }
 
-export async function setupVault(password, fetchImpl = fetch) {
+export async function setupVault(password, fetchImpl = fetch, dbName) {
   const kdfSalt = toHex(randomBytes(16));
   const authToken = await deriveAuthToken(password, kdfSalt, ITERATIONS);
   return postJson(fetchImpl, "/api/setup", {
-    authToken, kdfSalt, kdfIterations: ITERATIONS, deviceId: await deviceId(),
+    authToken, kdfSalt, kdfIterations: ITERATIONS, deviceId: await deviceId(dbName),
   });
 }
 
-export async function login(password, fetchImpl = fetch) {
-  const kdf = await checkSetup(fetchImpl);
+export async function login(password, fetchImpl = fetch, dbName, existingKdf) {
+  const kdf = existingKdf ?? await checkSetup(fetchImpl);
   if (!kdf.setup) throw new Error("not-set-up");
   // Use the server's stated iteration count so raising it later needs no
   // client rebuild.
   const authToken = await deriveAuthToken(password, kdf.kdfSalt, kdf.kdfIterations);
-  return postJson(fetchImpl, "/api/login", { authToken, deviceId: await deviceId() });
+  return postJson(fetchImpl, "/api/login", { authToken, deviceId: await deviceId(dbName) });
 }
 
 export async function changePassword(currentPassword, newPassword, fetchImpl = fetch) {
@@ -105,9 +105,9 @@ export function screenFor(sessionState) {
   return "shell-offline";
 }
 
-export async function deviceId() {
+export async function deviceId(dbName) {
   const { openDb, get, put } = await import("./idb.js");
-  const db = await openDb();
+  const db = await openDb(dbName);
   const row = await get(db, "meta", "deviceId");
   if (row) return row.v;
   const id = crypto.randomUUID();

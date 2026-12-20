@@ -41,6 +41,13 @@ export async function life(request, env, path) {
     requireThat(row,409);
     return output(true);
   }
+  if (path === "/api/life/status" && post) {
+    const { account, claim } = await readJson(request, 512);
+    requireThat(valid(account) && typeof claim === "string" && /^[\w-]{43}$/.test(claim));
+    const row = await db.prepare("SELECT approved FROM life_accounts WHERE id=? AND claim=?")
+      .bind(account, await sha256Url(claim)).first();
+    return output(row ? (row.approved ? "approved" : "pending") : "closed");
+  }
   const user = await db.prepare("SELECT * FROM life_accounts WHERE id=? AND approved=1").bind(id).first();
   requireThat(user,401);
   if (id !== "samuel") {
