@@ -3652,7 +3652,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   .ml-head { padding: 1.5rem 2.5rem 1.125rem; }
   /* One centred column per app, its heading on the same edge as its content. */
   .settings-panel, .wishlist-panel, .tm-panel { --column: 46rem; }
-  .gym-panel, .finance-panel { --column: 76rem; }
+  .gym-panel { --column: 48rem; }
+  .finance-panel { --column: 76rem; }
   .settings-head, .gym-head, .wishlist-head, .finance-head, .tm-head { padding: 2rem max(2.5rem, (100% - var(--column)) / 2) 1rem; border-bottom: 0; }
   .settings-body, .gym-body, .wishlist-body, .finance-body, .tm-body, .finance-add-menu { padding-inline: max(2.5rem, (100% - var(--column)) / 2); }
   .finance-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
@@ -3739,3 +3740,11 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 .ml-connected-toolbar.ml-list-toolbar-active { flex-shrink:0; height:auto; }
 
 .training-off .tile[data-app="gym"] { display: none; }
+
+.ml-sidebar, .ml-sidebar:has(.ml-account-list:empty) { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; }
+.ml-sidebar :is(.ml-folder-list,.ml-account-list,.ml-temp-list) { overflow: visible; max-height: none; }
+.ml-ordered-folder { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; }
+.ml-ordered-folder .ml-btn { padding: .4rem; min-width: 2rem; }
+.ml-ordered-folder .ml-btn:disabled { opacity: .25; }
+.ml-connected-list > .ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
+.ml-list-pane { overscroll-behavior-y: contain; }

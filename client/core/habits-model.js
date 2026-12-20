@@ -367,6 +367,15 @@ export function createHabitsModel(store) {
     // through JSON.stringify by sync and backup, which silently drops
     // `undefined` keys, so null is the value that actually survives a trip
     // to the server and back.
+    async deleteArchived(id) {
+      const { habits, entries, pauses } = await readAll();
+      if (!habits.some(h => h.id === id && h.archived)) return;
+      for (const row of [...entries, ...pauses]) {
+        if (row.habitId === id) await store.remove(row.id);
+      }
+      await store.remove(id);
+    },
+
     async unarchive(id) {
       const { habits } = await readAll();
       const habit = habits.find((h) => h.id === id);

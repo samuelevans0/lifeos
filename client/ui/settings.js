@@ -479,7 +479,19 @@ function buildNotificationsSection(fetchImpl) {
 function freezeControls(model, today, habits, refresh) {
   const form = document.createElement("form");
   form.className = "settings-form";
+  const from = document.createElement("input");
+  from.type = "date";
+  from.className = "settings-input";
+  from.min = from.value = today;
+  from.required = true;
+  const begin = document.createElement("label");
+  begin.className = "settings-field";
+  begin.append("Freeze from", from);
   const until = document.createElement("input");
+  from.onchange = () => {
+    until.min = from.value || today;
+    if (until.value < until.min) until.value = until.min;
+  };
   until.type = "date";
   until.className = "settings-input";
   until.min = until.value = today;
@@ -512,11 +524,11 @@ function freezeControls(model, today, habits, refresh) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (model.today() !== today) return refresh();
-    change(() => model.freeze("ALL", "", today, until.value));
+    change(() => model.freeze("ALL", "", from.value, until.value));
   });
   resume.onclick = () => change(() => model.resumeAll(model.today()));
   form.append(status);
-  if (frozen.length < habits.length) form.append(label, save);
+  if (frozen.length < habits.length) form.append(begin, label, save);
   if (frozen.length) form.append(resume);
   return form;
 }
@@ -558,7 +570,22 @@ function buildArchivedRow(habit, habitsModel, refresh) {
     await habitsModel.unarchive(habit.id);
     await refresh();
   });
-  row.append(unarchiveButton);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "settings-action";
+  remove.textContent = "Delete";
+  remove.onclick = async () => {
+    if (!confirm("Permanently delete " + habit.name + " and its history?")) return;
+    remove.disabled = unarchiveButton.disabled = true;
+    try {
+      await habitsModel.deleteArchived(habit.id);
+      await refresh();
+    } catch {
+      remove.disabled = unarchiveButton.disabled = false;
+      remove.textContent = "Retry deletion";
+    }
+  };
+  row.append(unarchiveButton, remove);
 
   return row;
 }
@@ -587,11 +614,8 @@ function buildHabitsSection(store, signal) {
   start.className = "settings-input";
   start.required = true;
   label.append(start);
-  const save = document.createElement("button");
-  save.className = "settings-action";
-  save.textContent = "Save time";
   const status = statusLine("settings-status");
-  form.append(label, save, status);
+  form.append(label, status);
   wrap.append(form, list, archivedHeading, archivedList);
 
   let editing = false;
@@ -599,10 +623,10 @@ function buildHabitsSection(store, signal) {
     editing = true;
     status.textContent = "";
   };
-  form.onsubmit = async event => {
-    event.preventDefault();
+  form.onsubmit = event => event.preventDefault();
+  start.onchange = async () => {
     if (!isValidTime(start.value)) return;
-    save.disabled = start.disabled = true;
+    start.disabled = true;
     try {
       const current = await readLocalSettings(store);
       await store.put("settings", SETTINGS_ID, { ...current, habitDayStart: start.value });
@@ -612,7 +636,7 @@ function buildHabitsSection(store, signal) {
     } catch {
       status.textContent = "Couldn’t save time. Try again.";
     } finally {
-      save.disabled = start.disabled = false;
+      start.disabled = false;
     }
   };
 
@@ -1075,6 +1099,45 @@ function buildMailFolderRow(folder, fetchImpl, refresh) {
 
 function buildMailSection(fetchImpl) {
   const wrap = section("Mail");
+  const addForm = document.createElement("form");
+  addForm.className = "ml-folder-add";
+  const addInput = document.createElement("input");
+  addInput.type = "text";
+  addInput.className = "ml-input";
+  addInput.placeholder = "New folder";
+  addInput.setAttribute("aria-label", "New folder name");
+  addInput.maxLength = 60;
+  const addButton = document.createElement("button");
+  addButton.type = "submit";
+  addButton.className = "ml-btn";
+  addButton.textContent = "+";
+  addButton.setAttribute("aria-label", "Create folder");
+  addForm.append(addInput, addButton);
+
+  addForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = addInput.value.trim();
+    if (!name) return;
+    addButton.disabled = true;
+    try {
+      const response = await fetchImpl( "/api/mail/folders", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!response.ok) throw new Error("Couldn’t create folder. Try again.");
+      addInput.value = "";
+      result.textContent = "Folder created";
+    } catch (err) {
+      result.textContent = err.message;
+    } finally {
+      addButton.disabled = false;
+    }
+  });
+  const result = document.createElement("p");
+  result.setAttribute("role", "status");
+  wrap.append(addForm, result);
+
 
 
   const toggleRow = document.createElement("label");
@@ -1352,6 +1415,21 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   const cleanup = () => document.removeEventListener("keydown", onKeydown);
   if (scope) {
     if (scope === "gym") {
+      const training = section("Workout tracking");
+      for (const [id, title] of [["gym", "Gym"], ["bodyweight", "Bodyweight"]]) {
+        const label = document.createElement("label");
+        label.className = "settings-toggle-row";
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.checked = trainingFeatures()[id];
+        toggle.addEventListener("change", () => {
+          localStorage.setItem("training." + id, toggle.checked ? "on" : "off");
+          updateTrainingVisibility();
+        });
+        label.append(toggle, title);
+        training.append(label);
+      }
+      body.append(training);
       const enabled = trainingFeatures();
       if (enabled.gym) body.append(buildGymExercisesSection(store));
       if (enabled.bodyweight) body.append(buildBodyweightExercisesSection(store));
@@ -1377,21 +1455,26 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     if (body.childElementCount === 1) body.firstElementChild.open = true;
     return cleanup;
   }
-  const training = section("Workout tracking");
-  for (const [id, title] of [["gym", "Gym"], ["bodyweight", "Bodyweight"]]) {
-    const label = document.createElement("label");
-    label.className = "settings-toggle-row";
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.checked = trainingFeatures()[id];
-    toggle.addEventListener("change", () => {
-      localStorage.setItem("training." + id, toggle.checked ? "on" : "off");
-      updateTrainingVisibility();
-    });
-    label.append(toggle, title);
-    training.append(label);
+  const appearance = section("Home");
+  const greeting = document.createElement("label");
+  greeting.className = "settings-toggle-row";
+  const show = document.createElement("input");
+  show.type = "checkbox";
+  show.checked = localStorage.getItem("home.greeting") !== "off";
+  show.onchange = () => {
+    localStorage.setItem("home.greeting", show.checked ? "on" : "off");
+    const heading = document.querySelector(".greeting-name");
+    if (heading) heading.hidden = !show.checked;
+  };
+  greeting.append(show, "Show greeting");
+  appearance.append(greeting);
+  body.append(appearance);
+  if (!Object.values(trainingFeatures()).some(Boolean)) {
+    const link = document.createElement("a");
+    link.href = "#/settings/gym";
+    link.textContent = "Workout settings";
+    appearance.append(link);
   }
-  body.append(training);
   body.append(sharingSettings(true, section));
   const lifecycle = new AbortController();
   body.append(buildHabitsSection(store, lifecycle.signal), debriefSlot, buildNotificationsSection(fetchImpl),

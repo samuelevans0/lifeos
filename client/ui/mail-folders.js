@@ -67,22 +67,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   const tempList = document.createElement("div");
   tempList.className = "ml-temp-list";
 
-  const addForm = document.createElement("form");
-  addForm.className = "ml-folder-add";
-  const addInput = document.createElement("input");
-  addInput.type = "text";
-  addInput.className = "ml-input";
-  addInput.placeholder = "New folder";
-  addInput.setAttribute("aria-label", "New folder name");
-  addInput.maxLength = 60;
-  const addButton = document.createElement("button");
-  addButton.type = "submit";
-  addButton.className = "ml-btn";
-  addButton.textContent = "+";
-  addButton.setAttribute("aria-label", "Create folder");
-  addForm.append(addInput, addButton);
-
-  el.append(searchForm, accountsList, tempList, list, addForm);
+  el.append(searchForm, accountsList, tempList, list);
 
   let folders = [];
   let addresses = [];
@@ -207,7 +192,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     const create = document.createElement("button");
     create.type = "button";
     create.className = "ml-folder-row ml-address-new";
-    create.replaceChildren(lineIcon("plus", 14), "New address");
+    create.setAttribute("aria-label", "New address");
+    create.replaceChildren(lineIcon("plus", 18));
     create.addEventListener("click", () => onCreateAddress());
     tempList.append(create);
   }
@@ -234,11 +220,32 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   function paint() {
     list.textContent = "";
-    const heading = document.createElement("p");
-    heading.className = "ml-sidebar-label";
-    heading.textContent = "Folders";
-    list.append(heading);
-    for (const folder of folders.filter((item) => item.id !== "inbox" && item.id !== "sent")) list.append(renderRow(folder));
+    const order = JSON.parse(localStorage.getItem("mail.folderOrder") || "[]");
+    const rank = id => order.includes(id) ? order.indexOf(id) : order.length;
+    const rows = folders.filter(item => !["inbox", "sent"].includes(item.id))
+      .sort((a,b) => rank(a.id) - rank(b.id));
+    rows.forEach((folder, index) => {
+      const line = document.createElement("div");
+      line.className = "ml-ordered-folder";
+      line.append(renderRow(folder));
+      for (const delta of [-1, 1]) {
+        const move = document.createElement("button");
+        move.type = "button";
+        move.className = "ml-btn";
+        move.textContent = delta < 0 ? "↑" : "↓";
+        move.setAttribute("aria-label", "Move " + folder.name + (delta < 0 ? " up" : " down"));
+        const next = index + delta;
+        move.disabled = !rows[next];
+        move.onclick = () => {
+          [rows[index], rows[next]] = [rows[next], rows[index]];
+          localStorage.setItem("mail.folderOrder", JSON.stringify(rows.map(row => row.id)));
+          paint();
+          list.children[next].firstElementChild.focus();
+        };
+        line.append(move);
+      }
+      list.append(line);
+    });
   }
 
   // Show saved mail before account discovery makes a network round trip.
@@ -269,28 +276,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       ...(connected.status === "fulfilled" ? connected.value.accounts || [] : [])];
     paintAccounts();
   }).catch((err) => console.error("mail accounts failed to load:", err));
-
-  addForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const name = addInput.value.trim();
-    if (!name) return;
-    addButton.disabled = true;
-    try {
-      await fetchJson(fetchImpl, "/api/mail/folders", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-      addInput.value = "";
-      const { folders: rows } = await fetchJson(fetchImpl, "/api/mail/folders");
-      folders = rows;
-      paint();
-    } catch (err) {
-      console.error("create folder failed:", err);
-    } finally {
-      addButton.disabled = false;
-    }
-  });
 
   refresh().catch((err) => console.error("folder sidebar failed to load:", err));
   refreshAddresses().catch((err) => console.error("temporary addresses failed to load:", err));

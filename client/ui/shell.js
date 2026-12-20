@@ -35,6 +35,7 @@ export function renderShell({
   date.className = "greeting-date";
   const hello = document.createElement("h1");
   hello.className = "greeting-name";
+  hello.hidden = globalThis.localStorage?.getItem("home.greeting") === "off";
   function setNow(at) {
     date.textContent = at.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
     hello.textContent = `${greetingFor(at.getHours() * 60 + at.getMinutes())}, ${name}`;

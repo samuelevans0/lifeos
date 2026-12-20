@@ -1,5 +1,21 @@
 # Quality map
 
+# SamuelOS and AndrewOS
+
+Samuel approved phase one. Investment returns exclude flows, code grants friendship while enabled. Mandatory checks from Samuel’s December 19 request:
+
+- Home greeting switch, tracking in each workout cog, narrower desktop Gym. Check both editions on phone and desktop, including reload.
+- Auto-save settings including habit day start. Check invalid input, offline recovery and sync. Confirm permanent deletion from archive and test cancel and stale devices.
+- Use profile names and a reusable switchable invite. Verify multiple joins, disabled codes, existing friendships, privacy and older clients.
+- SamuelOS Mail: center “No email yet”, pull to refresh, plus only for temporary addresses, reorder folders with one sidebar scroll, remove heading and move creation to settings. Check empty, busy, error, retry and persistence.
+- Rotate both ways with keyboard open and closed. Check real tap targets after repeated rotations. Distinguish emulation from iPhone proof.
+- Independent chart, rolling 24-hour and lifetime toggles. Check missing history, transfers, prices and calculations. Daily snapshots alone cannot prove rolling results.
+- Guide Apple Pay connection and account mapping. Test sample events and retries. Real phone automation needs owner verification.
+
+Release gates from project hubs and AGENTS: verify builds, tests, source scan, diff, recovery, preview and rollback before SamuelOS release. Hold AndrewOS for LifeOS scope decision. No Mail or distribution for Andrew.
+
+December 20 additional mandatory checks: start/end freeze with neutral skips and earned completions. LifeOS release held until account isolation, approval, feature enforcement and reversible import with matching data are verified.
+
 2026-12-19 Samuel request, mandatory: synced habit start time only, midnight fallback, late entries and rollover across reload, unchanged task date and past logs. Check model, browser, ship with rollback. No release hold.
 Audit of 2026-12-11. What SamuelOS must do, for whom, in which states, on which platform settings, and the bar it is held to. `launch-checks.mjs` checks the parts a machine can check on every deploy.
 

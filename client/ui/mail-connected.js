@@ -290,7 +290,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
     }
     more.disabled = true;
     retry.hidden = true;
-    status.classList.remove("ml-note-bad");
+    status.classList.remove("ml-note-bad", "ml-empty-inbox");
     if (!background || !list.childElementCount) status.textContent = "Loading mail…";
     try {
       const query = new URLSearchParams({ folder });
@@ -309,7 +309,8 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
       more.hidden = !cursor;
       status.textContent = result.partial
         ? "Some conversations couldn't load. Try again to refresh this folder."
-        : list.childElementCount ? "" : `No ${folder === "inbox" ? "inbox" : "sent"} mail from the last 30 days.`;
+        : list.childElementCount ? "" : "No email yet";
+      status.classList.toggle("ml-empty-inbox", status.textContent === "No email yet");
       retry.hidden = !result.partial;
     } catch (err) {
       if (!destroyed && currentRequest === requestId) {
@@ -347,7 +348,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   async function refresh({ background = false } = {}) {
     const currentRequest = ++requestId;
     if (!background && !cached) status.textContent = "Loading mail…";
-    status.classList.remove("ml-note-bad");
+    status.classList.remove("ml-note-bad", "ml-empty-inbox");
     retry.hidden = true;
     try {
       const [accountsResult, addressesResult] = await Promise.all([
@@ -379,7 +380,8 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
       status.textContent = failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
-        : threads.length ? "" : "No mail from the last 30 days.";
+        : threads.length ? "" : "No email yet";
+      status.classList.toggle("ml-empty-inbox", status.textContent === "No email yet");
       retry.hidden = !failed && !partial;
     } catch (err) {
       if (!destroyed && currentRequest === requestId) {

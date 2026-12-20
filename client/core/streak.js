@@ -118,7 +118,7 @@ function wasLiveOn(habit, date, today) {
 function overallClassifier({ habits, byKey, pauses, today }) {
   return (date) => {
     const required = habits.filter(
-      (h) => wasLiveOn(h, date, today) && !isPaused(pauses, h.id, date),
+      (h) => wasLiveOn(h, date, today) && (!isPaused(pauses, h.id, date) || isComplete(h, byKey.get(`${h.id}|${date}`))),
     );
     // Nothing was required of you that day, so it is neutral rather than
     // earned. That is what a pause is for -- and, since archival is decided
