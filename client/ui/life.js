@@ -1,4 +1,4 @@
-import { account, key, life, owner, selectAccount, visible } from "../core/account.js";
+import { key, life, owner, selectAccount, visible } from "../core/account.js";
 
 function node(tag, style, text = "") {
   const el = document.createElement(tag);
@@ -114,7 +114,7 @@ export function progressSharing(container) {
   let snapshot, sent, running = false, pending = false;
   const expanded = new Set();
   async function refresh() {
-    if (!snapshot || !container.isConnected) return;
+    if (!snapshot || !container.isConnected || document.querySelector(".offline-banner")) return;
     if (running) { pending = true; return; }
     running = true;
     try {

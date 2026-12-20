@@ -590,6 +590,7 @@ if (typeof document !== "undefined") {
 }
 
 function mountShell(offline = false) {
+  if (!offline) localStorage.removeItem("life.locked");
   if (!owner) {
     localStorage.removeItem(prefKey("claim"));
     life("friends").then(profile => {
@@ -868,7 +869,7 @@ export function settleWithin(promise, ms, fallback) {
 
 async function boot() {
   const session = checkSession(fetch);
-  if (!owner) {
+  if (!owner || localStorage.getItem("life.locked") || localStorage.getItem("life.account")) {
     if (await session !== "authenticated") return mountLoginScreen();
     return enterShell(false);
   }

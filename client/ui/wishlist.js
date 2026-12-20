@@ -1,4 +1,4 @@
-import { key as prefKey, owner, visible } from "../core/account.js";
+import { key as prefKey } from "../core/account.js";
 import { appLink } from "./app-link.js";
 // Wishlist is a direct dock app rather than Settings: it should be just as
 // quick to capture a purchase idea as it is to check a task off.

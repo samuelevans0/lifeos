@@ -1,4 +1,4 @@
-import { key as prefKey, owner, visible } from "../core/account.js";
+import { key as prefKey } from "../core/account.js";
 import { appLink } from "./app-link.js";
 import { lineIcon } from "./line-icon.js";
 

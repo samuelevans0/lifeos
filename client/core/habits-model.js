@@ -296,7 +296,14 @@ export function createHabitsModel(store) {
     //
     // The stored record type stays `habit_pause`. Only the vocabulary changed;
     // renaming persisted data buys nothing and there are live records.
+    async scheduled(today) {
+      return (await store.list("habit_pause")).map(toRecord).filter(p => p.habitId === "ALL" && p.from > today);
+    },
+    async cancelScheduled(id) {
+      if ((await this.scheduled(this.today())).some(p => p.id === id)) await store.remove(id);
+    },
     async freeze(id, reason, from, to) {
+      if (!from) throw new HabitValidationError("Choose a start date.");
       if (!to) {
         throw new HabitValidationError("A freeze needs an end date. Pick a day, or freeze just today.");
       }

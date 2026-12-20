@@ -1,4 +1,4 @@
-import { key as prefKey, owner, visible } from "../core/account.js";
+import { key as prefKey, visible } from "../core/account.js";
 import { appLink } from "./app-link.js";
 // Finances is a dock app. One + button adds a transaction, an account or
 // holding, or a recurring bill. The top is balances: net worth, liquid value

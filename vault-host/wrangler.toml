@@ -1,0 +1,15 @@
+name = "andrewos-sync"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+[[rules]]
+type = "Text"
+globs = ["**/*.sql"]
+fallthrough = true
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "AndrewVault"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AndrewVault"]

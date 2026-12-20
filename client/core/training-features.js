@@ -1,4 +1,4 @@
-import { key as prefKey, owner, visible } from "../core/account.js";
+import { key as prefKey } from "../core/account.js";
 export function trainingFeatures() {
   return Object.fromEntries(["gym", "bodyweight"].map((id) => [id, localStorage.getItem(prefKey("training." + id)) !== "off"]));
 }

@@ -1,4 +1,4 @@
-import { key as prefKey, owner, visible } from "../core/account.js";
+import { key as prefKey, owner } from "../core/account.js";
 import { accountSettings, sharingSettings } from "./life.js";
 import { trainingFeatures, updateTrainingVisibility } from "../core/training-features.js";
 import { appLink } from "./app-link.js";
@@ -473,7 +473,7 @@ function buildNotificationsSection(fetchImpl) {
 }
 
 // ---------------------------------------------------------------------------
-function freezeControls(model, today, habits, refresh) {
+function freezeControls(model, today, habits, refresh, scheduled) {
   const form = document.createElement("form");
   form.className = "settings-form";
   const from = document.createElement("input");
@@ -525,6 +525,14 @@ function freezeControls(model, today, habits, refresh) {
   });
   resume.onclick = () => change(() => model.resumeAll(model.today()));
   form.append(status);
+  for (const pause of scheduled) {
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "settings-action";
+    cancel.textContent = "Cancel freeze: " + pause.from + " to " + pause.to;
+    cancel.onclick = () => change(() => model.cancelScheduled(pause.id));
+    form.append(cancel);
+  }
   if (frozen.length < habits.length) form.append(begin, label, save);
   if (frozen.length) form.append(resume);
   return form;
@@ -654,7 +662,7 @@ function buildHabitsSection(store, signal) {
       empty.textContent = state.archived.length > 0 ? "No active habits." : "No habits yet.";
       list.append(empty);
     } else {
-      list.append(freezeControls(habitsModel, today, state.habits, refresh));
+      list.append(freezeControls(habitsModel, today, state.habits, refresh, await habitsModel.scheduled(today)));
     }
 
     // The heading and its list are hidden together when nothing is
@@ -933,7 +941,8 @@ function buildSessionsSection(fetchImpl) {
     signOutButton.disabled = true;
     try {
       await revokeAllSessions(fetchImpl);
-      clearCachedInboxes();
+      if (owner) clearCachedInboxes();
+      localStorage.setItem("life.locked", "yes");
       // This device's own cookie was just revoked along with every other
       // one (handleRevokeAll clears it in the response) -- reloading is
       // simpler and more honest than trying to fake a logged-out UI state
@@ -948,7 +957,24 @@ function buildSessionsSection(fetchImpl) {
     }
   });
 
-  wrap.append(signOutButton, status);
+  const leave = document.createElement("button");
+  leave.type = "button";
+  leave.className = "settings-action";
+  leave.textContent = "Sign out on this device";
+  leave.onclick = async () => {
+    leave.disabled = true;
+    try {
+      const response = await fetchImpl("/api/logout", { method: "POST" });
+      if (!response.ok) throw new Error();
+      if (owner) clearCachedInboxes();
+      localStorage.setItem("life.locked", "yes");
+      location.replace("/");
+    } catch {
+      status.textContent = "Couldn’t sign out. Try again.";
+      leave.disabled = false;
+    }
+  };
+  wrap.append(leave, signOutButton, status);
 
   getSessions(fetchImpl)
     .then((sessions) => {
@@ -1237,7 +1263,8 @@ function buildMailSection(fetchImpl) {
         try {
           const response = await fetchImpl(`/api/mail/accounts/${account.id}`, { method: "DELETE" });
           if (!response.ok) throw new Error("Could not disconnect this account.");
-          clearCachedInboxes();
+          if (owner) clearCachedInboxes();
+      localStorage.setItem("life.locked", "yes");
           await refreshAccounts();
         } catch (err) { accountStatus.textContent = err.message; remove.disabled = false; }
       });
@@ -1258,7 +1285,8 @@ function buildMailSection(fetchImpl) {
           const response = await fetchImpl(`/api/mail/accounts/connect/${provider}`, { method: "POST" });
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || "Could not start sign-in.");
-          clearCachedInboxes();
+          if (owner) clearCachedInboxes();
+      localStorage.setItem("life.locked", "yes");
           window.location.assign(body.url);
         } catch (err) { accountStatus.textContent = err.message; button.disabled = false; }
       });
@@ -1316,19 +1344,15 @@ function buildTempmailSection(fetchImpl) {
   hoursInput.className = "settings-input";
   hoursField.append(hoursInput);
 
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "settings-submit";
-  submit.textContent = "Save";
-
   const status = statusLine("settings-hint");
 
-  form.append(hoursField, submit, status);
+  form.append(hoursField, status);
   wrap.append(form);
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    submit.disabled = true;
+  form.onsubmit = event => event.preventDefault();
+  hoursInput.addEventListener("change", async () => {
+    if (!hoursInput.value || !hoursInput.reportValidity()) return;
+    hoursInput.disabled = true;
     status.className = "settings-hint";
     status.textContent = "";
     try {
@@ -1346,7 +1370,7 @@ function buildTempmailSection(fetchImpl) {
       status.className = "settings-error";
       status.textContent = err.message;
     } finally {
-      submit.disabled = false;
+      hoursInput.disabled = false;
     }
   });
 

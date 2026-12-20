@@ -1,5 +1,12 @@
 # Build log
 
+## 2026-12-20 LifeOS
+
+Samuel approved one Cloudflare app using this source at os.374585.xyz. Prior commits 9e8f31b and 635e2e2 contain the settings, Mail, habits and account changes. Samuel's D1 and IndexedDB names stay fixed. Separate SQLite vaults use the existing andrewos-sync AndrewVault namespace via LIFE binding. Keep its object name andrew and worker identity. Source in vault-host. No Worker replacement required. Never delete this namespace when retiring AndrewOS. Preview uses the separate preview namespace. D1 migration seeded the existing Andrew friendship. Account approval is distinct from friend codes. Friends share habit names, completion and streaks.
+
+Preview da300aa7: tests, schema, source scan, launch checks and browser account creation/approval, separate sync, guest mail/admin refusal, invite revocation with existing friendship, progress details, and repeated portrait/landscape hit tests passed. Signed-out background sharing warning: defer until online. Real iPhone and Andrew's local-only edits need owner checks. Roll back Pages to 3ee1ab50 if necessary, retain additive tables and vaults.
+
+
 ## 2026-12-17 -- Glass redesign, Apple Pay and mail safeguards live
 
 Production `2e4dda05` (rollback `8549e38f`), launch check 0 failures on preview and production, 902 tests pass. This release carries the Glass dark redesign with the left rail on desktop and bottom pill dock on phones, one task list, Apple Pay purchases in Finances, and the mail quota and password revocation safeguards from the release-gate follow-up.

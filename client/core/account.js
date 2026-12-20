@@ -6,8 +6,8 @@ export const visible = id => (owner || id !== "mail") && globalThis.localStorage
 
 export function selectAccount(id) {
   localStorage.setItem("life.account", id);
-  location.replace("/");
-  if (location.pathname === "/" && !location.hash) location.reload();
+  history.replaceState(null, "", "/");
+  location.reload();
 }
 
 // Capture the account once per document. A switch in another tab must never

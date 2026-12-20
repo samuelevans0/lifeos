@@ -34,7 +34,7 @@ export async function life(request, env, path) {
   requireThat(valid(id));
   if (path === "/api/life/request" && post) {
     const { account, name, claim } = await readJson(request, 512);
-    requireThat(valid(account) && typeof name === "string" && name.trim() && name.length <= 40 && /^[\w-]{43}$/.test(claim));
+    requireThat(valid(account) && typeof name === "string" && name.trim() && name.length <= 40 && typeof claim === "string" && /^[\w-]{43}$/.test(claim));
     await db.prepare("DELETE FROM life_accounts WHERE approved=0 AND created<?").bind(Date.now()-604800000).run();
     const row = await db.prepare("INSERT OR IGNORE INTO life_accounts(id,name,claim,created) SELECT ?,?,?,? WHERE (SELECT count(*) FROM life_accounts WHERE approved=0)<50 RETURNING id")
       .bind(account,name.trim(),await sha256Url(claim),Date.now()).first();
@@ -83,7 +83,9 @@ export async function life(request, env, path) {
       const {day,done,total,streak,habits} = input.summary || {};
       const count = n => Number.isInteger(n) && n>=0 && n<=100000;
       requireThat(/^\d{4}-\d\d-\d\d$/.test(day) && [done,total,streak].every(count) && done<=total && Array.isArray(habits) && habits.length<=200);
-      const progress = JSON.stringify({day,done,total,streak,habits:habits.map(({name,done,streak,frozen})=>{
+      const progress = JSON.stringify({day,done,total,streak,habits:habits.map(item=>{
+        requireThat(item && typeof item === "object");
+        const {name,done,streak,frozen}=item;
         requireThat(typeof name==="string" && name.length<=200 && typeof done==="boolean" && count(streak));
         return {name,done,streak,frozen:!!frozen};
       })});
