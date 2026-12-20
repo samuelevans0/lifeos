@@ -1,5 +1,7 @@
 # Quality map
 
+Final LifeOS evidence and owner-device limits: see docs/PROGRESS.md, 2026-12-20. Private household use. Verify real iPhone behavior and any original-browser-only edits before dropping the old browser. No load capacity claim. Lessons: use vector controls, label missing prices and only publish shared progress from authenticated views.
+
 # SamuelOS and AndrewOS
 
 Samuel approved phase one. Investment returns exclude flows, code grants friendship while enabled. Mandatory checks from Samuel’s December 19 request:
