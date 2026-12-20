@@ -1,5 +1,10 @@
 # Build log
 
+## 2026-12-20 Freeze scoring and range selection
+
+Live d59c6f4a, rollback f13cd1bc: single frozen banner, personal credit, overall credit for a full sweep only. Mobile and desktop covered empty, partial, all, undo and resume. Follow-up 9300219 is the single calendar for automatic range freezes. Two taps on the same day select a one-day range.
+
+
 ## 2026-12-20 LifeOS sign-in and friend progress
 
 Live f13cd1bc, rollback 86d3dd77. Username and password replace the account picker. New users enter a name and wait for Samuel in Settings > Account requests. Password stays in the page, never persisted. Reload resumes polling and asks for the password again after approval. Do not treat a wrong password as signup. Preview b47ff8c8 passed signed-in approval, automatic entry, Mail denial, existing credentials, wrong password, reload, decline and recovery. Friend rows use “Andrew: 0/2 done - 4 day streak” below habits. Preview 2cd1aa23 verified tap and popup placement with sample progress. Headless phone and desktop covered ring, checkboxes, keyboard, missing progress, live changes and disconnection. Both releases passed production checks.

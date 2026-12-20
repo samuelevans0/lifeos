@@ -7,7 +7,7 @@ import { appLink } from "./app-link.js";
 // switch masks every figure on this device.
 
 import {
-  investmentProfit, createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
+  investmentSummary, createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
   priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, isPriced, gainOf, CURRENCIES, currencyOf,
 } from "../core/finance-model.js";
 import { createWalletModel } from "../core/wallet-model.js";
@@ -777,9 +777,10 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     if (!hidden && initial.some(isPriced)) {
       for (const [key, label, since] of [["day", "24h", Date.now() - DAY], ["all", "All time", 0]]) {
         if (localStorage.getItem(prefKey("finance." + key)) === "off") continue;
-        const gain = investmentProfit(initial, txns, prices, since);
+        const { gain, included, total } = investmentSummary(initial, txns, prices, since);
+        const coverage = included < total ? " · " + included + "/" + total + " assets" : "";
         const line = el("span", gain == null ? "" : gain >= 0 ? "finance-up" : "finance-down",
-          label + " " + (gain == null ? "Unavailable" : gainText(gain, null)));
+          label + " " + (gain == null ? (refreshing ? "Loading…" : since ? "No price history" : "Missing cost or price") : gainText(gain, null) + coverage));
         line.style.display = "block";
         assetsGain.append(line);
       }
@@ -817,6 +818,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     if (detail) info.append(el("span", "finance-row-detail", detail));
     const tags = el("span", "finance-row-tags");
     if (h.illiquid) tags.append(el("span", "finance-tag", "Illiquid"));
+    if (isPriced(h) && h.quantity && h.cost == null && localStorage.getItem(prefKey("finance.all")) !== "off") tags.append(el("span", "finance-tag", "Missing cost"));
     if (v.source === "manual") tags.append(el("span", "finance-tag", "Your price"));
     const word = isPriced(h) ? "price" : "rate";
     if (v.source === "stale" && !refreshing) tags.append(el("span", "finance-tag finance-tag-warn", `Last known ${word}`));
@@ -1284,7 +1286,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     const next = { ...prices };
     for (const symbol of symbols) {
       const quote = result?.prices?.[symbol];
-      if (quote) next[symbol] = { price: quote.price, asOf: quote.asOf, name: quote.name };
+      if (quote) next[symbol] = { price: quote.price, dayPrice: quote.dayPrice, asOf: quote.asOf, name: quote.name };
       else if (next[symbol]) next[symbol] = { ...next[symbol], stale: true };
     }
     prices = next;

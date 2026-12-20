@@ -1,3 +1,4 @@
+import { freezeRange } from "./freeze-range.js";
 import { key as prefKey, owner } from "../core/account.js";
 import { accountSettings, sharingSettings } from "./life.js";
 import { trainingFeatures, updateTrainingVisibility } from "../core/training-features.js";
@@ -474,32 +475,12 @@ function buildNotificationsSection(fetchImpl) {
 
 // ---------------------------------------------------------------------------
 function freezeControls(model, today, habits, refresh, scheduled) {
-  const form = document.createElement("form");
+  const form = document.createElement("div");
   form.className = "settings-form";
-  const from = document.createElement("input");
-  from.type = "date";
-  from.className = "settings-input";
-  from.min = from.value = today;
-  from.required = true;
-  const begin = document.createElement("label");
-  begin.className = "settings-field";
-  begin.append("Freeze from", from);
-  const until = document.createElement("input");
-  from.onchange = () => {
-    until.min = from.value || today;
-    if (until.value < until.min) until.value = until.min;
-  };
-  until.type = "date";
-  until.className = "settings-input";
-  until.min = until.value = today;
-  until.required = true;
-  const label = document.createElement("label");
-  label.textContent = "Freeze through";
-  label.className = "settings-field";
-  label.append(until);
-  const save = document.createElement("button");
-  save.className = "settings-action";
-  save.textContent = "Freeze all habits";
+  const picker = freezeRange(today, (from,to) => {
+    if (model.today() !== today) return refresh();
+    change(() => model.freeze("ALL", "", from, to));
+  });
   const resume = document.createElement("button");
   resume.type = "button";
   resume.className = "settings-action";
@@ -507,22 +488,21 @@ function freezeControls(model, today, habits, refresh, scheduled) {
   const frozen = habits.filter(h => h.frozen);
   const status = document.createElement("p");
   status.setAttribute("role", "status");
-  if (frozen.length) status.textContent = frozen.length === habits.length ? "All habits frozen" : frozen.length + " frozen";
+  if (frozen.length) {
+    const until = frozen[0].frozenUntil;
+    status.textContent = frozen.length === habits.length && until && frozen.every(h => h.frozenUntil === until)
+      ? "Frozen through " + until : frozen.length + " frozen";
+  }
   async function change(action) {
-    save.disabled = resume.disabled = true;
+    form.inert = true;
     try {
       await action();
       await refresh();
     } catch {
       status.textContent = "Couldn’t update habits. Try again.";
-      save.disabled = resume.disabled = false;
+      form.inert = false;
     }
   }
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    if (model.today() !== today) return refresh();
-    change(() => model.freeze("ALL", "", from.value, until.value));
-  });
   resume.onclick = () => change(() => model.resumeAll(model.today()));
   form.append(status);
   for (const pause of scheduled) {
@@ -533,7 +513,7 @@ function freezeControls(model, today, habits, refresh, scheduled) {
     cancel.onclick = () => change(() => model.cancelScheduled(pause.id));
     form.append(cancel);
   }
-  if (frozen.length < habits.length) form.append(begin, label, save);
+  if (frozen.length < habits.length) form.append(picker);
   if (frozen.length) form.append(resume);
   return form;
 }

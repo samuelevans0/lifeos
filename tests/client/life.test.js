@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { investmentProfit } from "../../client/core/finance-model.js";
+import { investmentProfit, investmentSummary } from "../../client/core/finance-model.js";
 import { computeStreaks } from "../../client/core/streak.js";
 
 it("counts frozen completions on either side of a skipped day", () => {
@@ -40,4 +40,17 @@ it("bridges a partial freeze, awards a full freeze and reverses credit on undo",
   expect(score()).toMatchObject({overall:3,perHabit:{a:3,b:3}});
   entries.pop();
   expect(score().overall).toBe(2);
+});
+
+it("reports independent coverage for missing costs and missing day quotes", () => {
+  const assets = [
+    {kind:"stock",id:"a",symbol:"ABC",quantity:2,cost:null,addedAt:1},
+    {kind:"metal",id:"b",metal:"gold",quantity:1,cost:100,addedAt:1},
+    {kind:"cash",id:"c",balance:200},
+  ];
+  const prices = {ABC:{price:9,dayPrice:10},"GC=F":{price:110}};
+  expect(investmentSummary(assets,[],prices,100)).toEqual({gain:-2,included:1,total:2});
+  expect(investmentSummary(assets,[],prices)).toEqual({gain:10,included:1,total:2});
+  assets[0].cost = 20;
+  expect(investmentSummary(assets,[],prices)).toEqual({gain:8,included:2,total:2});
 });

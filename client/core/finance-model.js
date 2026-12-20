@@ -707,6 +707,18 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
 
 // Mark opening positions to market and subtract purchases, adding sales back.
 // Cash transfers never enter investment performance.
+export function investmentSummary(initial, txns, prices, since = 0) {
+  const assets = initial.filter(isPriced);
+  let sum = 0, included = 0;
+  for (const asset of assets) {
+    const result = investmentProfit([asset], txns, prices, since);
+    if (result === null) continue;
+    included++;
+    sum += result;
+  }
+  return { gain: included ? cents(sum) : null, included, total: assets.length };
+}
+
 export function investmentProfit(initial, txns, prices, since = 0) {
   let profit = 0;
   const assets = initial.filter(isPriced);

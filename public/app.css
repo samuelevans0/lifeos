@@ -3768,3 +3768,34 @@ button.life-friend {
 .friend-progress .habits-list:not(:empty) { margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(9.25rem, 100%), 1fr)); }
 .friend-progress .habit-row, .friend-progress .check { cursor: default; pointer-events: none; opacity: 1; }
 .friend-progress .habits-ring[hidden] { display: none; }
+
+.freeze-range { min-width: 0; max-width: 24rem; }
+.freeze-range summary { cursor: pointer; color: var(--ink); padding: .75rem; background: var(--field); border-radius: var(--r-sm); }
+.freeze-month, .freeze-days { display: grid; align-items: center; text-align: center; }
+.freeze-month { grid-template-columns: 2.75rem 1fr 2.75rem; margin-block: .5rem; }
+.freeze-month button:last-child svg { transform: rotate(180deg); }
+.freeze-days { grid-template-columns: repeat(7,minmax(0,1fr)); row-gap: .2rem; }
+.freeze-days span { font-size: var(--t-xs); color: var(--dim); }
+.freeze-range button { cursor: pointer; background: none; border: none; color: var(--ink); font: inherit; min-height: 2.6rem; padding: 0; border-radius: var(--r-sm); }
+.freeze-range button:disabled { opacity: .3; cursor: default; }
+.freeze-days [aria-current] { color: var(--accent); }
+.freeze-range button:focus-visible { outline: 2px solid var(--accent); }
+@media (hover:hover) { .freeze-range button:enabled:hover { background: var(--field); } }
+.freeze-days button[aria-pressed=true] { background: var(--earned); color: var(--bg); }
+
+.ml-body { overflow: clip; }
+.ml-list-pane, .ml-temp {
+  position: relative;
+  translate: 0 var(--pull-y,0);
+  transition: translate .3s cubic-bezier(.2,.8,.25,1);
+}
+[data-pull=drag], [data-pull=ready] { transition: none; }
+[data-pull]::before {
+  content: ""; position: absolute; left: calc(50% - 10px); top: -36px;
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--dim); border-top-color: transparent;
+  transform: rotate(var(--pull-turn,0deg)); pointer-events: none;
+}
+[data-pull=ready]::before, [data-pull=loading]::before { border-color: var(--accent); border-top-color: transparent; }
+[data-pull=loading]::before { animation: mail-refresh-spin .75s linear infinite; }
+@keyframes mail-refresh-spin { to { transform: rotate(calc(var(--pull-turn,0deg) + 360deg)); } }

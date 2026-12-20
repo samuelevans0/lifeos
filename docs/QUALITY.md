@@ -1,5 +1,7 @@
 # Quality map
 
+Samuel follow-up required: one freeze calendar auto-saves on second date, pull with resistance and visible release and recovery, and measured returns with explicit partial coverage. Check browser interactions, mixed coverage, failed refresh and recovery. Prior freeze header and score checks passed on mobile and desktop.
+
 Mandatory Samuel freeze correction: verify header and no repeated freeze labels, personal credit on partial days, overall credit only on full completion, undo and normal-day recovery. Existing sharing scope.
 
 Both mandatory follow-ups passed. See docs/PROGRESS.md, LifeOS sign-in and friend progress. Keep wrong-password and unknown-account handling separate and use unique ring gradient IDs.

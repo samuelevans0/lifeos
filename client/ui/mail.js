@@ -1,3 +1,4 @@
+import { pullToRefresh } from "./pull-to-refresh.js";
 import { appLink } from "./app-link.js";
 // The Mail overlay shell: a folder sidebar, a thread list for whichever
 // folder (or search) is selected, and one open thread or compose form at a
@@ -385,24 +386,12 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   // Connected inboxes stay current while Mail is open, including when the
   // browser returns from another tab. Background refresh keeps old rows in
   // place until fresh results arrive, so the inbox does not flash empty.
-  let pull = null;
-  listEl.addEventListener("touchstart", event => {
-    pull = null;
-    if (event.touches.length !== 1) return;
-    for (let node = event.target; node && node !== listEl.parentNode; node = node.parentNode) {
-      if (node.scrollTop > 0) return;
-    }
-    pull = event.touches[0];
-  }, { passive: true });
-  listEl.addEventListener("touchcancel", () => { pull = null; });
-  listEl.addEventListener("touchend", event => {
-    const start = pull;
-    pull = null;
-    const end = event.changedTouches[0];
-    if (!start || end.clientY - start.clientY < 72 || Math.abs(end.clientX - start.clientX) > 44) return;
-    (tempHandle || listHandle)?.refresh().catch(() => {});
-    sidebarHandle?.refresh().catch(() => {});
-  }, { passive: true });
+  pullToRefresh(listEl, async () => {
+    await Promise.allSettled([
+      tempHandle ? tempHandle.refresh() : listHandle?.refresh({ background: true }),
+      tempHandle ? sidebarHandle?.refreshAddresses() : sidebarHandle?.refresh(),
+    ]);
+  });
   function refreshVisibleInbox() {
     if (document.hidden || listEl.hidden || !listHandle || (!activeAccount && activeAccount !== "all")) return;
     listHandle.refresh({ background: true }).catch(() => {});
