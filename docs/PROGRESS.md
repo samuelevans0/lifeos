@@ -1,5 +1,10 @@
 # Build log
 
+## 2026-12-20 LifeOS sign-in and friend progress
+
+Live f13cd1bc, rollback 86d3dd77. Username and password replace the account picker. New users enter a name and wait for Samuel in Settings > Account requests. Password stays in the page, never persisted. Reload resumes polling and asks for the password again after approval. Do not treat a wrong password as signup. Preview b47ff8c8 passed signed-in approval, automatic entry, Mail denial, existing credentials, wrong password, reload, decline and recovery. Friend rows use “Andrew: 0/2 done - 4 day streak” below habits. Preview 2cd1aa23 verified tap and popup placement with sample progress. Headless phone and desktop covered ring, checkboxes, keyboard, missing progress, live changes and disconnection. Both releases passed production checks.
+
+
 ## 2026-12-20 LifeOS
 
 Live 3371f134 at https://os.374585.xyz. Rollback 3ee1ab50. Final preview 70250ddb and production passed launch checks without warnings. Source scan, 911 tests, both schemas and preview account, friendship, sync isolation, time autosave, scheduled freeze cancellation, chart hiding, Mail pull and rotation checks passed. Live Andrew KDF matches the claimed original vault and differs from Samuel’s. Guest sync and requests require login, guest Mail refused. Confirmed D1 records and existing Andrew friendship. No data copies or namespace changes. Standalone AndrewOS source retired at a9e1e0f, rollback 235df7e. GitHub token cannot archive the repository. Andrew controls his old Pages address. Pending: compare original-device edits, test iPhone rotation and real Apple Pay. Online checkout is not guaranteed by the Shortcuts tap trigger. Return data is unavailable for assets without historical prices or trades with missing costs or proceeds.

@@ -1,5 +1,7 @@
 # Quality map
 
+Both mandatory follow-ups passed. See docs/PROGRESS.md, LifeOS sign-in and friend progress. Keep wrong-password and unknown-account handling separate and use unique ring gradient IDs.
+
 Mandatory Samuel login follow-up: username and password together, unknown user name prompt, owner request and automatic approval transition. Verify wrong password cannot create accounts, pending reload, denial and recovery, and cross-account isolation on preview.
 
 Mandatory 2026-12-20 Samuel correction: exact friend row below habits and read-only popup matching own ring and tiles. Verify touch, keyboard, updates, missing data and dismissal on phone and desktop before release. No account or sharing expansion.
