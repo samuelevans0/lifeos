@@ -14,7 +14,8 @@
     "/api/wallet/key"
   ],
   "other_units": {
-    "cron-pinger": "Minute tick Worker, unchanged since 2026-08-21; checked by the /api/health heartbeat (lastTickAt within 15 minutes, deliveredOk true)"
+    "cron-pinger": "Minute tick Worker, unchanged since 2026-08-21; checked by the /api/health heartbeat (lastTickAt within 15 minutes, deliveredOk true)",
+    "vault-host": "Existing andrewos-sync Worker remains deployed. Exercise its isolated preview namespace via LIFE: account setup, member session, sync round trip, cross-account and mail refusal. Compare production Andrew KDF with original host after Pages rollout."
   },
   "monitor": {
     "heartbeats": [
