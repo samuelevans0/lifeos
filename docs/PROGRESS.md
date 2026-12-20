@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-20 Freeze habits popup
+
+Production 6caedcb3, rollback 6e2015da. Button launches a modal calendar instead of the inline picker. Signed-in mobile browser with fixture data passed touch, Escape, backdrop, Cancel, reopening, same-day and cross-month autosave. Preview and live launch checks passed.
+
 ## 2026-12-20 Range, pull and asset coverage
 
 Production 6e2015da, rollback d59c6f4a. Preview 426085ec and production launch checks passed. Browser touch checks: calendar crossing month end, same day, cancellation, partial and full pulls, failed inbox and recovery. Calculation and browser fixtures verified independent partial coverage. The client discarded dayPrice and one missing input suppressed the entire portfolio. Live sample quotes carried prior prices for stock and crypto but not metal spot. Five stock costs missing on Samuel’s account. Count only supported holdings, show coverage and mark missing costs. Device feel not checked on physical iOS.
