@@ -406,6 +406,7 @@ export function makeSortable(container, handlers) {
 
   for (const row of rowsOf(container)) {
     row.addEventListener("pointerdown", (event) => {
+      if (row.parentElement?.dataset.filtered === "true") return;
       // Never hijack a real control -- without this, pressing a checkbox or
       // opening the row menu would start a drag.
       if (event.target.closest("button, input, textarea, select, a, form")) return;

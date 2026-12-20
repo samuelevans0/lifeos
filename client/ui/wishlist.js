@@ -279,7 +279,7 @@ export function mountWishlist(root, { store }) {
     const boughtItems = items.filter((item) => item.purchased);
     active.textContent = "";
     bought.textContent = "";
-    if (!wanted.length) active.append(el("p", "wishlist-empty", "Nothing on the list."));
+    if (!wanted.length) active.append(el("p", "wishlist-empty", "Add a wish above to start your list."));
     for (const item of wanted) active.append(itemView(item));
     for (const item of boughtItems) bought.append(itemView(item));
     boughtSection.hidden = !boughtItems.length || localStorage.getItem(prefKey("wishlist.showBought")) === "no";

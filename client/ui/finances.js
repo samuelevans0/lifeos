@@ -920,7 +920,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     if (list.querySelector(".dragging")) return;
     list.textContent = "";
     if (!holdings.length) {
-      list.append(el("p", "finance-empty", "Nothing here yet."));
+      list.append(el("p", "finance-empty", "Use + to add your first balance."));
       return;
     }
     for (const kind of kindOrder) {

@@ -1471,6 +1471,7 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
   greeting.className = "settings-toggle-row";
   const show = document.createElement("input");
   show.type = "checkbox";
+  show.className = "settings-checkbox check";
   show.checked = localStorage.getItem(prefKey("home.greeting")) !== "off";
   show.onchange = () => {
     localStorage.setItem(prefKey("home.greeting"), show.checked ? "on" : "off");

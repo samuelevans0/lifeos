@@ -1,6 +1,7 @@
 import { key as prefKey } from "../core/account.js";
 import { appLink } from "./app-link.js";
 import { lineIcon } from "./line-icon.js";
+import { horizon } from "./horizon.js";
 
 // Three greetings, on the owner's own boundaries. Takes MINUTES past
 // midnight, not an hour: one of the edges is 19:30, and an hour number cannot
@@ -21,6 +22,7 @@ export function renderShell({
   dock,
   onNavigate,
   onIntent,
+  isVisible = () => true,
   now = new Date(),
   offline = false,
   syncStatus = null,
@@ -43,6 +45,20 @@ export function renderShell({
   }
   setNow(now);
   header.append(date, hello, appLink("settings", "settings", "General settings"));
+  if (cards.some(card => card.id === "todo")) {
+    const quick = document.createElement("button");
+    quick.type = "button";
+    quick.className = "quick-task";
+    quick.setAttribute("aria-label", "Jump to add a to-do");
+    quick.append(lineIcon("plus", 20));
+    quick.addEventListener("click", () => {
+      const input = root.querySelector(".todo-add input");
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
+    });
+    header.append(quick);
+  }
+  horizon(header);
 
   // A quiet indicator, not a gate: it lives inside the header, which
   // scrolls with the cards on a phone. Added by Task 13's follow-up fix -- see docs/PROGRESS.md --
@@ -74,14 +90,18 @@ export function renderShell({
   const grid = document.createElement("main");
   grid.className = "grid";
   grid.append(header);
+  const empty = appLink("settings", "settings", "Choose home cards in Settings → Features", true);
+  empty.classList.add("home-empty");
+  grid.append(empty);
 
-  for (const card of cards) {
+  function mountCard(card) {
     const section = document.createElement("section");
     section.className = "card";
     section.dataset.card = card.id;
 
     const h = document.createElement("h2");
     h.textContent = card.title;
+    if (card.id === "habits" || card.id === "todo") h.prepend(lineIcon(card.id, 21));
 
     const body = document.createElement("div");
     body.className = "card-body";
@@ -89,6 +109,7 @@ export function renderShell({
     section.append(h, body);
     grid.append(section);
     card.mount(body);
+    return section;
   }
 
   const bar = document.createElement("nav");
@@ -157,11 +178,38 @@ export function renderShell({
     tiles.append(button);
   }
 
-  bar.append(tiles, caption);
+  const brand = document.createElement("div");
+  brand.className = "life-brand";
+  brand.textContent = "LifeOS";
+  bar.setAttribute("aria-label", "Apps");
+  bar.append(brand, tiles, caption);
   shell.append(grid, bar);
   root.append(shell);
 
+  // Preserve drafts, scroll and the open settings panel when a feature changes.
+  function updateFeatures() {
+    const quick = header.querySelector(".quick-task");
+    if (quick) quick.hidden = !isVisible("todo");
+    for (const button of tiles.children) {
+      button.hidden = button.dataset.app !== "home" && !isVisible(button.dataset.app);
+    }
+    let previous = header;
+    for (const card of cards) {
+      const existing = grid.querySelector(`[data-card="${card.id}"]`);
+      if (!isVisible(card.id)) {
+        existing?.remove();
+        continue;
+      }
+      const section = existing || mountCard(card);
+      if (previous.nextElementSibling !== section) previous.after(section);
+      previous = section;
+    }
+    empty.hidden = previous !== header;
+  }
+  updateFeatures();
+
   return {
+    updateFeatures,
     // The app stays open for days; client/main.js keeps this line current.
     setNow,
 
@@ -179,11 +227,18 @@ export function renderShell({
     // which is already the single place that decides that -- passing null
     // when neither overlay is up.
     setActiveApp(id) {
+      const previous = tiles.querySelector(".tile-active");
       for (const button of tiles.querySelectorAll(".tile")) {
         const on = button.dataset.app === (id ?? "home");
         button.classList.toggle("tile-active", on);
         if (on) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");
+        if (on && previous && previous !== button && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const dx = previous.offsetLeft - button.offsetLeft;
+          const dy = previous.offsetTop - button.offsetTop;
+          button.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "translate(0,0)" }],
+            { duration: 240, easing: "cubic-bezier(.2,.8,.25,1)", pseudoElement: "::before" });
+        }
       }
     },
   };

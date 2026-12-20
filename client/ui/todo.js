@@ -21,6 +21,7 @@ import { currentToday } from "./task-form.js";
 import { openTaskDetail } from "./task-detail.js";
 import { buildReminderForm } from "./reminder-form.js";
 import { makeSortable } from "./dnd.js";
+import { lineIcon } from "./line-icon.js";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -34,9 +35,31 @@ function check(label, onChange) {
   box.type = "checkbox";
   box.className = "todo-check check";
   box.setAttribute("aria-label", label);
-  box.addEventListener("change", () => {
+  box.addEventListener("change", async () => {
+    const keyboard = box.matches(":focus-visible");
+    const list = box.closest(".todo-content");
+    const position = Array.from(list.querySelectorAll(".todo-check")).indexOf(box);
+    const original = !box.checked;
     box.disabled = true;
-    onChange();
+    box.dataset.saving = "true";
+    try {
+      await onChange();
+      if (keyboard && document.activeElement === document.body) {
+        const boxes = [...list.querySelectorAll(".todo-check")].filter(node => !node.closest("[hidden]"));
+        const next = boxes[Math.min(position, boxes.length - 1)] || list.parentElement?.querySelector(".todo-add input");
+        next?.focus({ preventScroll: true });
+      }
+    } catch {
+      box.checked = original;
+      const row = box.closest("li");
+      row.querySelector(".todo-error")?.remove();
+      const error = el("span", "todo-error", "Couldn’t save. Try again.");
+      error.setAttribute("role", "alert");
+      row.append(error);
+    } finally {
+      delete box.dataset.saving;
+      box.disabled = false;
+    }
   });
   return box;
 }
@@ -149,6 +172,16 @@ export async function mountTodo(root, { store, tasksModel }) {
 
   function onKey(event) {
     if (event.key === "Escape" && sheet) closeSheet();
+    if (sheet || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey ||
+        document.body.classList.contains("app-open") ||
+        document.querySelector('dialog[open], .task-detail-overlay, [aria-modal="true"]')) return;
+    if (event.key === "Escape" && event.target === filter) {
+      toggleFilter(false);
+      search.focus();
+    } else if (event.key === "/" && !event.target.closest?.("input, textarea, select, [contenteditable]")) {
+      event.preventDefault();
+      toggleFilter(true);
+    }
   }
 
   // The title opens the row. A span, not a button: dnd.js will not start a
@@ -183,7 +216,9 @@ export async function mountTodo(root, { store, tasksModel }) {
     const item = el("li", "todo-row");
     item.dataset.id = task.id;
     item.append(check(`Done: ${task.title}`, async () => {
-      await tasksModel.complete(task.id, currentToday());
+      await animateSave(tasksModel.complete(task.id, currentToday()));
+      // Completing a parent also checks its unfinished children.
+      showUndo([task.id, ...subtasks.filter(child => !child.completedAt).map(child => child.id)]);
       await refresh();
     }));
     item.append(titleOf(task.title, `Open ${task.title}`, () => openTask(task), task.notes || ""));
@@ -239,7 +274,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     const item = el("li", "todo-row");
     item.dataset.id = reminder.id;
     item.append(check(`Done: ${reminder.title}`, async () => {
-      await remindersModel.complete(reminder.id, today);
+      await animateSave(remindersModel.complete(reminder.id, today));
       await refresh();
     }));
     item.append(titleOf(reminder.title, `Edit ${reminder.title}`, () => openReminderSheet(reminder), reminder.notes || ""));
@@ -271,12 +306,18 @@ export async function mountTodo(root, { store, tasksModel }) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const title = input.value.trim();
-      if (!title) return;
+      if (!title || save.disabled) return;
       save.disabled = true;
       try {
+        form.querySelector(".todo-error")?.remove();
         await tasksModel.add({ title, todo: true });
-        input.value = "";
+        if (input.value.trim() === title) input.value = "";
+        toggleFilter(false);
         await refresh();
+      } catch {
+        const error = el("span", "todo-error", "Couldn’t add task. Try again.");
+        error.setAttribute("role", "alert");
+        form.append(error);
       } finally {
         save.disabled = false;
         input.focus();
@@ -288,37 +329,118 @@ export async function mountTodo(root, { store, tasksModel }) {
   const addTodo = addForm();
   const content = el("div", "todo-content");
   root.textContent = "";
-  root.append(addTodo, content);
-  // How many are left, beside the card's own title.
   const count = el("span", "todo-count");
-  root.closest(".card")?.querySelector("h2")?.append(count);
+  const search = el("button", "todo-search");
+  search.type = "button";
+  search.setAttribute("aria-label", "Search to-dos");
+  search.setAttribute("aria-keyshortcuts", "/");
+  search.title = "Search to-dos (/)";
+  search.append(lineIcon("search", 19));
+  root.closest(".card")?.querySelector("h2")?.append(count, search);
+  const filter = el("input", "tasks-add-input todo-filter");
+  filter.type = "search";
+  filter.placeholder = "Find a task, note or subtask";
+  filter.setAttribute("aria-label", "Filter to-dos");
+  filter.addEventListener("input", applyFilter);
+  const feedback = el("div", "todo-feedback");
+  const message = el("span", "");
+  message.setAttribute("role", "status");
+  const undo = el("button", "todo-undo", "Undo");
+  undo.type = "button";
+  feedback.append(message, undo);
+  feedback.hidden = true;
+  let timer;
+  const completed = [];
+  function showUndo(ids) {
+    if (ids) completed.push(ids);
+    clearTimeout(timer);
+    feedback.hidden = !completed.length;
+    message.textContent = completed.length === 1 ? "Task completed" : `${completed.length} tasks completed`;
+    timer = setTimeout(() => {
+      if (feedback.matches(":focus-within")) {
+        feedback.addEventListener("focusout", () => showUndo(), { once: true });
+        return;
+      }
+      completed.length = 0;
+      feedback.hidden = true;
+    }, 10000);
+  }
+  undo.addEventListener("click", async () => {
+    const ids = completed.at(-1);
+    if (!ids) return;
+    clearTimeout(timer);
+    undo.disabled = true;
+    try {
+      for (const id of ids) await tasksModel.uncomplete(id);
+      completed.splice(completed.indexOf(ids), 1);
+      await refresh();
+      showUndo();
+      if (feedback.hidden) content.querySelector(`[data-id="${CSS.escape(ids[0])}"] .todo-check`)?.focus({ preventScroll: true });
+    } catch {
+      message.textContent = "Couldn’t undo. Try again.";
+    } finally { undo.disabled = false; }
+  });
+  function animateSave(save) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return save;
+    return Promise.all([save, new Promise(resolve => setTimeout(resolve, 210))]);
+  }
+  const emptySearch = el("p", "todo-empty", "No matching tasks");
+  emptySearch.setAttribute("role", "status");
+  function applyFilter() {
+    const q = filter.value.trim().toLowerCase();
+    const items = content.querySelectorAll(".todo-row");
+    const rows = content.querySelector(".todo-rows");
+    if (rows) rows.dataset.filtered = String(Boolean(q));
+    let visible = 0;
+    for (const item of items) {
+      item.hidden = !item.textContent.toLowerCase().includes(q);
+      if (!item.hidden) visible++;
+    }
+    emptySearch.hidden = !q || visible > 0 || !items.length;
+    count.textContent = q ? `${visible}/${items.length}` : String(items.length || "");
+  }
+  function toggleFilter(open) {
+    search.setAttribute("aria-expanded", String(open));
+    filter.hidden = !open;
+    if (open) filter.focus();
+    else { filter.value = ""; applyFilter(); }
+  }
+  search.addEventListener("click", () => toggleFilter(filter.hidden));
+  root.append(addTodo, filter, feedback, emptySearch, content);
+  toggleFilter(false);
+  let revision = 0;
+  let previous;
 
   async function refresh() {
+    const request = ++revision;
     const today = currentToday();
     const [todos, allTasks, reminders] = await Promise.all([
       tasksModel.todos(),
       tasksModel.load(),
       remindersModel.list(),
     ]);
+    if (disposed || request !== revision) return;
     const all = todoList(todos, reminders, today);
-    count.textContent = all.length ? String(all.length) : "";
 
     content.textContent = "";
     const rows = el("ul", "todo-rows");
     for (const item of all) {
-      rows.append(item.kind === "task"
+      const row = item.kind === "task"
         ? taskRow(item.record, allTasks.filter((t) => t.parentId === item.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
-        : recurringRow(item.record, today));
+        : recurringRow(item.record, today);
+      if (previous && !previous.has(item.id)) row.classList.add("just-added");
+      rows.append(row);
     }
+    previous = new Set(all.map(item => item.id));
     if (!all.length) {
-      const empty = el("li", "todo-empty", "Nothing here.");
+      const empty = el("li", "todo-empty", "All clear. Add a task above when you’re ready.");
       empty.dataset.dndPlaceholder = "";
       rows.append(empty);
     }
     makeSortable(rows, {
       group: "tasks",
       onReorder: async (movedId, beforeId, afterId) => {
-        await place(all, movedId, beforeId, afterId);
+        if (!filter.value.trim()) await place(all, movedId, beforeId, afterId);
         await refresh();
       },
     });
@@ -332,6 +454,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     });
     foot.append(edit);
     content.append(foot);
+    applyFilter();
   }
 
   if (typeof window !== "undefined") {
@@ -347,6 +470,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     refresh,
     destroy() {
       disposed = true;
+      clearTimeout(timer);
       closeSheet();
       detail?.close();
       if (typeof window === "undefined") return;

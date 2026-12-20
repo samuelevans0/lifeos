@@ -63,10 +63,25 @@ function buildRow(habit, model, refresh, menus) {
     checkbox.setAttribute("aria-label", habit.name);
     // Disabled while it saves, so a double tap cannot tick and untick.
     checkbox.addEventListener("change", async () => {
+        const focused = checkbox.matches(":focus-visible");
       checkbox.disabled = true;
       row.classList.toggle("habit-row-done", checkbox.checked);
-      await model.toggle(habit.id, model.today());
-      await refresh(checkbox.checked ? habit.id : null);
+        try {
+          await model.toggle(habit.id, model.today());
+          await refresh(checkbox.checked ? habit.id : null);
+          if (focused && document.activeElement === document.body) {
+            document.querySelector(`.habit-row[data-id="${CSS.escape(habit.id)}"] .habit-checkbox`)?.focus({ preventScroll: true });
+          }
+        } catch {
+          checkbox.checked = habit.done;
+          checkbox.disabled = false;
+          row.classList.toggle("habit-row-done", habit.done);
+          const error = document.createElement("span");
+          error.setAttribute("role", "alert");
+          error.textContent = "Couldn’t save. Try again.";
+          row.querySelector('[role="alert"]')?.remove();
+          row.append(error);
+        }
     });
     control.append(checkbox);
 
@@ -494,6 +509,8 @@ export async function mountHabits(el, model) {
   const head = document.createElement("div");
   head.className = "habits-head";
   const ring = progressRing();
+  ring.el.setAttribute("role", "status");
+  ring.el.setAttribute("aria-atomic", "true");
   const words = document.createElement("div");
   const left = document.createElement("p");
   left.className = "habits-left";
