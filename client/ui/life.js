@@ -1,3 +1,4 @@
+import { progressRing } from "./progress-ring.js";
 import { key, life, owner, selectAccount, visible } from "../core/account.js";
 
 function node(tag, style, text = "") {
@@ -110,9 +111,67 @@ export function sharingSettings(section) {
   return box;
 }
 
+function friendProgress() {
+  const dialog = node("dialog", "friend-progress");
+  const close = node("button", "settings-action", "Close");
+  close.type = "button";
+  close.onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  };
+  const header = node("div", "habits-head");
+  const ring = progressRing("friend-ring-fill");
+  const words = node("div", "friend-heading");
+  const title = node("h2", "habits-left");
+  const caption = node("p", "habits-caption");
+  words.append(title, caption);
+  header.append(ring.el, words, close);
+  const list = node("ul", "habits-list");
+  dialog.append(header, list);
+  function render({id, name, summary}, today) {
+    dialog.dataset.friend = id;
+    dialog.setAttribute("aria-label", name + "’s habits");
+    title.textContent = name;
+    ring.el.hidden = !summary;
+    list.replaceChildren();
+    if (!summary) {
+      caption.textContent = "Waiting for progress";
+      return;
+    }
+    ring.set(summary.done, summary.total);
+    caption.textContent = (summary.day === today ? "" : summary.day + " · ") + summary.streak + " day streak";
+    for (const habit of summary.habits) {
+      const tile = node("li", "habit-row");
+      tile.classList.toggle("habit-row-done", habit.done);
+      const check = node("input", "check");
+      check.type = "checkbox";
+      check.disabled = true;
+      check.checked = habit.done;
+      check.setAttribute("aria-label", habit.name);
+      const info = node("div", "habit-info");
+      info.append(node("span", "habit-name", habit.name),
+        node("span", "habit-streak", habit.streak + " day streak"));
+      tile.append(check, info);
+      if (habit.frozen) tile.append(node("span", "habit-badge", "Frozen"));
+      list.append(tile);
+    }
+  }
+  return {dialog, render};
+}
+
 export function progressSharing(container) {
   let snapshot, sent, running = false, pending = false;
-  const expanded = new Set();
+  const rows = node("div", "friend-rows");
+  const {dialog, render} = friendProgress();
+  container.append(rows, dialog);
+  dialog.onclose = () => {
+    for (const row of rows.children) {
+      if (row.dataset.friend === dialog.dataset.friend) row.focus({preventScroll:true});
+    }
+  };
   async function refresh() {
     if (!snapshot || !container.isConnected || document.querySelector("[data-offline]")) return;
     if (running) { pending = true; return; }
@@ -124,21 +183,31 @@ export function progressSharing(container) {
         await life("friends",{action:"progress",summary});
         sent = JSON.stringify(summary);
       }
-      container.replaceChildren();
-      for (const {id,name,summary} of friends) {
-        const details = node("details","life-friend");
-        details.open = expanded.has(id);
-        details.ontoggle = () => details.open ? expanded.add(id) : expanded.delete(id);
-        details.append(node("summary","",name + (summary ? " · "+summary.done+"/"+summary.total+" · "+summary.streak+" day streak":"")));
-        if (!summary) details.append(node("p","","Waiting for progress"));
-        else {
-          if (summary.day !== snapshot.day) details.append(node("p","",summary.day));
-          for (const h of summary.habits) details.append(node("p","settings-row",h.name+" · "+(h.done?"Done":h.frozen?"Frozen":"Open")+" · "+h.streak+" days"));
-        }
-        container.append(details);
+      const previous = new Map([...rows.children].map(row => [row.dataset.friend, row]));
+      for (const friend of friends) {
+        const {id, name, summary} = friend;
+        const row = previous.get(id) || node("button", "life-friend");
+        previous.delete(id);
+        row.type = "button";
+        row.dataset.friend = id;
+        row.setAttribute("aria-haspopup", "dialog");
+        row.textContent = name + ": " + (summary
+          ? summary.done + "/" + summary.total + " done - " + summary.streak + " day streak"
+          : "Waiting for progress");
+        row.onclick = () => {
+          render(friend, snapshot.day);
+          dialog.showModal();
+        };
+        if (!row.isConnected) rows.append(row);
+        if (dialog.open && dialog.dataset.friend === id) render(friend, snapshot.day);
       }
+      if (previous.has(dialog.dataset.friend)) dialog.close();
+      for (const row of previous.values()) row.remove();
       container.hidden = !friends.length;
-    } catch { container.hidden = true; }
+    } catch {
+      dialog.close();
+      container.hidden = true;
+    }
     finally { running=false; if (pending) { pending=false; void refresh(); } }
   }
   const timer = setInterval(()=>{

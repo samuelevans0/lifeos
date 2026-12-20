@@ -3751,5 +3751,20 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 
 .life-friend, .life-picker { padding-block: .75rem; border-top: 1px solid var(--line); }
 .life-picker > * { margin-block: .4rem; }
-.life-friend summary, .life-picker summary { color: var(--ink); cursor: pointer; }
-.life-friend p { overflow-wrap: anywhere; }
+.life-friend, .life-picker summary { color: var(--ink); cursor: pointer; }
+button.life-friend {
+  display: block; width: 100%; text-align: left; font: inherit; overflow-wrap: anywhere;
+  background: none; border: 0; border-top: 1px solid var(--line); min-height: 2.75rem;
+}
+.life-friend:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.friend-progress {
+  margin: auto; width: min(36rem, 94vw); max-height: 85dvh; overflow-y: auto;
+  overscroll-behavior: contain; padding: 1rem; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+}
+.friend-progress::backdrop { background: rgb(0 0 0 / 65%); }
+.friend-progress .habits-head { gap: .75rem; }
+.friend-heading { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.friend-progress .habits-list:not(:empty) { margin-top: 1rem; }
+.friend-progress .habit-row, .friend-progress .check { cursor: default; pointer-events: none; opacity: 1; }
+.friend-progress .habits-ring[hidden] { display: none; }
