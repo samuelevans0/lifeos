@@ -42,6 +42,19 @@ const wireRow = (id, updatedAt, overrides = {}) => ({
 });
 
 describe("sync: push", () => {
+  it("keeps edits made to the same key during an upload", async () => {
+    const store = await freshStore();
+    await store.put("task", "a", { title: "first" });
+    const sync = createSync({ store, fetchImpl: async () => {
+      await store.put("task", "a", { title: "second" });
+      return ok({ applied: 1, rejected: [] });
+    } });
+    await sync.push();
+    const pending = await store.outbox();
+    expect(pending).toHaveLength(1);
+    expect(JSON.parse(pending[0].body).title).toBe("second");
+  });
+
   it("sends the outbox and clears what was applied", async () => {
     const store = await freshStore();
     await store.put("task", "t1", { title: "a" });

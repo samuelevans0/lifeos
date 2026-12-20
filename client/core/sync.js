@@ -53,7 +53,7 @@ export function createSync({
 
       // Clear rejected rows as well as applied ones: a rejection means the
       // server already holds a newer version, so a retry can never win.
-      await store.clearOutbox(batch.map((r) => r.id));
+      await store.clearOutbox(batch.map((r) => r.id), batch);
     }
   }
 

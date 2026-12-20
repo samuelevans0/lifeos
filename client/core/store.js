@@ -99,8 +99,23 @@ export function createStore({ db, deviceId, now = () => Date.now(), onQueue = ()
 
     outbox: () => idb.all(db, "outbox"),
 
-    async clearOutbox(ids) {
-      for (const id of ids) await idb.del(db, "outbox", id);
+    async clearOutbox(ids, sent) {
+      // An edit can replace this key while the POST is in flight. Compare and
+      // delete inside one transaction so an acknowledgement cannot erase it.
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("outbox", "readwrite");
+        const box = tx.objectStore("outbox");
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        ids.forEach((id, index) => {
+          if (!sent) return box.delete(id);
+          const read = box.get(id);
+          read.onsuccess = () => {
+            const row = read.result;
+            if (row && Object.keys(sent[index]).every(k => row[k] === sent[index][k])) box.delete(id);
+          };
+        });
+      });
     },
 
     async meta(k) {

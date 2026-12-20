@@ -165,6 +165,7 @@ function habitsCard() {
       getStore()
         .then((store) => mountHabits(el, createHabitsModel(store)))
         .then((card) => {
+          if (!el.isConnected) return;
           habitDayChanged = card.dayChanged;
           cardRefreshers.set("habits", card.refresh);
         })
@@ -607,8 +608,9 @@ function mountShell(offline = false) {
   return renderShell({
     root,
     name: NAME,
-    cards: CARDS.filter(card => visible(card.id)),
-    dock: DOCK.filter(tile => visible(tile.id)),
+    cards: CARDS,
+    dock: DOCK,
+    isVisible: visible,
     onNavigate,
     onIntent,
     offline,
@@ -661,7 +663,7 @@ function wireSync(store, shell) {
   // Every local add/edit/delete now nudges the same cycle onWake() below
   // already uses on focus -- same concurrency guard (a mutation mid-cycle
   // just waits for the next tick, same as before), same status feedback.
-  pushSoon = () => sync.runOnce();
+  pushSoon = () => sync.wake();
 
   function onWake() {
     sync.wake();
@@ -781,6 +783,18 @@ function enterShell(offline) {
   if (!settingsWired) {
     settingsWired = true;
     window.addEventListener("hashchange", syncOverlaysWithHash);
+    window.addEventListener("life-features-changed", () => {
+      if (!shellHandle) return;
+      for (const card of CARDS) {
+        if (visible(card.id)) continue;
+        cardRefreshers.delete(card.id);
+        if (card.id === "todo") {
+          todoHandle?.destroy();
+          todoHandle = null;
+        } else if (card.id === "habits") habitDayChanged = null;
+      }
+      shellHandle.updateFeatures();
+    });
 
     // Two prompts, not one, and registered here for the same reason the
     // hashchange listener is: once for the page's lifetime, because
