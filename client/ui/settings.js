@@ -259,16 +259,12 @@ function buildDebriefSection(fetchImpl, store, initial) {
   const tzInput = buildTimezoneInput(initial.timezone);
   tzField.append(tzInput);
 
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "settings-submit";
-  submit.textContent = "Save schedule";
-
   const status = statusLine("settings-error");
 
-  form.append(enabledRow, timeField, tzField, submit, status);
+  form.append(enabledRow, timeField, tzField, status);
 
-  form.addEventListener("submit", async (event) => {
+  form.onsubmit = event => event.preventDefault();
+  form.addEventListener("change", async (event) => {
     event.preventDefault();
     status.className = "settings-error";
     status.textContent = "";
@@ -283,7 +279,7 @@ function buildDebriefSection(fetchImpl, store, initial) {
       return;
     }
 
-    submit.disabled = true;
+    enabledInput.disabled = timeInput.disabled = tzInput.disabled = true;
     try {
       // The server row first -- it's the one that fires. Only once that
       // succeeds does the local echo get written, so a rejected (400) time
@@ -297,7 +293,7 @@ function buildDebriefSection(fetchImpl, store, initial) {
       status.className = "settings-error";
       status.textContent = err.message || "Could not save the schedule.";
     } finally {
-      submit.disabled = false;
+      enabledInput.disabled = timeInput.disabled = tzInput.disabled = false;
     }
   });
 
@@ -820,13 +816,9 @@ function buildExercisesSection(store, kind) {
       const trackText = document.createElement("span");
       trackText.textContent = isGym ? "Weight" : "Difficulty";
       track.append(trackInput, trackText);
-      const save = document.createElement("button");
-      save.type = "button";
-      save.className = "settings-action";
-      save.textContent = "Save";
-      save.addEventListener("click", async () => {
+      for (const control of [edit, setCount, trackInput]) control.addEventListener("change", async () => {
         try {
-          save.disabled = true;
+          edit.disabled = setCount.disabled = trackInput.disabled = true;
           await model.rename(exercise.id, edit.value);
           await model.configure(exercise.id, {
             setCount: setCount.value,
@@ -834,12 +826,12 @@ function buildExercisesSection(store, kind) {
           });
           status.className = "settings-success";
           status.textContent = "Saved.";
-          await refresh();
+
         } catch (error) {
           status.className = "settings-error";
           status.textContent = error instanceof GymValidationError ? error.message : "Couldn’t save that exercise.";
         } finally {
-          save.disabled = false;
+          edit.disabled = setCount.disabled = trackInput.disabled = false;
         }
       });
       const up = document.createElement("button");
@@ -866,7 +858,7 @@ function buildExercisesSection(store, kind) {
         await model.remove(exercise.id);
         await refresh();
       });
-      row.append(edit, setCount, track, save, up, down, archive);
+      row.append(edit, setCount, track, up, down, archive);
       list.append(row);
     });
   }
@@ -1437,7 +1429,20 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     // Temporary addresses are part of Mail now, so their settings are part
     // of Mail's settings -- there is no second app to have its own scope.
     if (scope === "mail") body.append(buildMailSection(fetchImpl), buildTempmailSection(fetchImpl));
-    if (scope === "finances") body.append(buildWalletSection(fetchImpl, store));
+    if (scope === "finances") {
+      const display = section("Display");
+      for (const [key, title] of [["chart", "History chart"], ["day", "24-hour profit and loss"], ["all", "All-time profit and loss"]]) {
+        const label = document.createElement("label");
+        label.className = "settings-toggle-row";
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.checked = localStorage.getItem("finance." + key) !== "off";
+        toggle.onchange = () => localStorage.setItem("finance." + key, toggle.checked ? "on" : "off");
+        label.append(toggle, title);
+        display.append(label);
+      }
+      body.append(display, buildWalletSection(fetchImpl, store));
+    }
     if (scope === "wishlist") {
       const display = section("Display");
       const label = document.createElement("label");

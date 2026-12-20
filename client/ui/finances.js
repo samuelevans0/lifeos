@@ -6,7 +6,7 @@ import { appLink } from "./app-link.js";
 // switch masks every figure on this device.
 
 import {
-  createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
+  investmentProfit, createFinanceModel, FinanceValidationError, KINDS, METALS, TXN_KINDS, EVERY,
   priceSymbol, coinTicker, displayName, valueHolding, totals, isLiquid, isPriced, gainOf, CURRENCIES, currencyOf,
 } from "../core/finance-model.js";
 import { createWalletModel } from "../core/wallet-model.js";
@@ -151,7 +151,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
   let editingId = null;
   let removeArmed = false;
   let holdings = [];
-  let snapshots = [];
+  let snapshots = [], initial = [];
   let txns = [];
   let bills = [];
   let purchases = { unlinked: [], unfinished: [] };
@@ -588,7 +588,8 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       fillSelect(holding, choices.map((h) => [h.id, label(h)]));
       holdingField.firstChild.textContent = k === "transfer" ? "From" : liquidKind ? "Account" : "Holding";
       toField.hidden = k !== "transfer";
-      paidField.hidden = k !== "buy";
+      paidField.hidden = !["buy", "sell"].includes(k);
+      paidField.firstChild.textContent = k === "sell" ? "Sale proceeds" : "Total paid";
       fillSelect(to, holdings.filter((h) => isLiquid(h) && h.id !== holding.value).map((h) => [h.id, label(h)]));
       const h = choices.find((c) => c.id === holding.value);
       amountField.firstChild.textContent = liquidKind ? (h && currencyOf(h) !== "USD" ? `Amount (${currencyOf(h)})` : "Amount")
@@ -616,7 +617,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       if (start) { holding.value = start.id; layout(); }
       if (txn?.to) to.value = txn.to;
       amount.value = txn?.amount ?? "";
-      paid.value = txn?.cost ?? "";
+      paid.value = txn?.cost ?? txn?.proceeds ?? "";
       date.value = txn?.date ?? model.today();
       note.value = txn?.note ?? "";
       node.hidden = false;
@@ -632,7 +633,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
       event.preventDefault();
       shell.save.disabled = true;
       shell.error.textContent = "";
-      const fieldsIn = { kind: kind(), holding: holding.value, to: to.value, amount: amount.value, cost: paid.value, date: date.value, note: note.value };
+      const fieldsIn = { kind: kind(), holding: holding.value, to: to.value, amount: amount.value, cost: paid.value, proceeds: paid.value, date: date.value, note: note.value };
       try {
         if (editing) await model.updateTransaction(editing, fieldsIn);
         else await model.addTransaction(fieldsIn);
@@ -770,10 +771,18 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     netValue.textContent = money(t.net);
     liquidValue.textContent = money(t.liquid);
     assetsValue.textContent = money(t.assets);
-    const showGain = t.paid > 0;
-    assetsGain.textContent = showGain ? `${gainText(t.gain, (t.gain / t.paid) * 100)} gain` : "";
-    assetsGain.classList.toggle("finance-up", showGain && t.gain > 0);
-    assetsGain.classList.toggle("finance-down", showGain && t.gain < 0);
+    history.hidden = localStorage.getItem("finance.chart") === "off";
+    assetsGain.replaceChildren();
+    if (!hidden && initial.some(isPriced)) {
+      for (const [key, label, since] of [["day", "24h", Date.now() - DAY], ["all", "All time", 0]]) {
+        if (localStorage.getItem("finance." + key) === "off") continue;
+        const gain = investmentProfit(initial, txns, prices, since);
+        const line = el("span", gain == null ? "" : gain >= 0 ? "finance-up" : "finance-down",
+          label + " " + (gain == null ? "—" : gainText(gain, null)));
+        line.style.display = "block";
+        assetsGain.append(line);
+      }
+    }
     hideButton.textContent = hidden ? "Show" : "Hide";
     hideButton.setAttribute("aria-pressed", String(hidden));
     hideButton.setAttribute("aria-label", hidden ? "Show balances" : "Hide balances");
@@ -1235,6 +1244,7 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
 
   async function reload() {
     await wallet.settle();
+    initial = await model.rawHoldings();
     [holdings, snapshots, txns, bills, kindOrder, purchases] = await Promise.all([
       model.holdings(), model.snapshots(), model.transactions(), model.recurring(), model.kindOrder(), wallet.waiting(),
     ]);

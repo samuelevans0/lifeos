@@ -288,6 +288,7 @@ export function normaliseTransaction(fields, byId, existing = {}) {
     note: cleanText(merged.note, 80, "Notes can be up to 80 characters."),
     addedAt: Number.isFinite(existing.addedAt) ? existing.addedAt : Date.now(),
   };
+  if (merged.kind === "sell") body.proceeds = cleanAmount(merged.proceeds, "the sale proceeds", { optional: true });
   if (merged.kind === "buy") body.cost = cleanAmount(merged.cost, "the total paid", { optional: true });
   if (merged.kind === "transfer") {
     const to = byId.get(merged.to);
@@ -525,6 +526,7 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
   }
 
   return {
+    rawHoldings,
     holdings: async () => withCdValues(applyTransactions(...await Promise.all([rawHoldings(), transactions()]))),
     settle,
     transactions,
@@ -701,4 +703,35 @@ export function createFinanceModel(store, { now = () => Date.now() } = {}) {
       return true;
     },
   };
+}
+
+// Mark opening positions to market and subtract purchases, adding sales back.
+// Cash transfers never enter investment performance.
+export function investmentProfit(initial, txns, prices, since = 0) {
+  let profit = 0;
+  const assets = initial.filter(isPriced);
+  if (!assets.length) return null;
+  for (const h of assets) {
+    const own = txns.filter(t => t.holding === h.id);
+    const time = t => localDate(new Date(t.addedAt)) === t.date ? t.addedAt : new Date(t.date + "T00:00:00").getTime();
+    const [current] = applyTransactions([h], own);
+    const [opening] = applyTransactions([h], own.filter(t => time(t) < since));
+    const end = current.quantity ? valueHolding(current, prices).value : 0;
+    if (end == null) return null;
+    let start = h.quantity ? h.cost : 0;
+    if (since && h.addedAt < since) {
+      const quote = prices[priceSymbol(h)];
+      if (opening.quantity && (!Number.isFinite(quote?.dayPrice) || Number.isFinite(h.manualPrice))) return null;
+      start = opening.quantity ? valueHolding(opening, { [priceSymbol(h)]: { price: quote.dayPrice } }).value : 0;
+    }
+    if (!Number.isFinite(start)) return null;
+    profit += end - start;
+    for (const t of own) {
+      if (time(t) < since) continue;
+      const flow = t.kind === "sell" ? t.proceeds : Number.isFinite(t.cost) ? -t.cost : null;
+      if (!Number.isFinite(flow)) return null;
+      profit += flow;
+    }
+  }
+  return cents(profit);
 }

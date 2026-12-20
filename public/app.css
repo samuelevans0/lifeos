@@ -1778,7 +1778,7 @@ body.dnd-active {
   .settings-overlay { padding: 0; }
   .settings-panel {
     width: 100%; max-width: none;
-    height: 100dvh; max-height: 100dvh;
+    height: var(--screen-height, 100dvh); max-height: var(--screen-height, 100dvh);
     border-radius: 0; border: none;
   }
 
@@ -3631,7 +3631,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 }
 .settings-panel, .gym-panel, .wishlist-panel, .finance-panel, .tm-panel, .ml-panel {
   width: 100%; max-width: none;
-  height: 100dvh; max-height: 100dvh;
+  height: var(--screen-height, 100dvh); max-height: var(--screen-height, 100dvh);
   border: 0; border-radius: 0;
   background: radial-gradient(34rem 22rem at 10% -14%, rgba(124, 92, 255, 0.13), transparent 70%), var(--bg);
 }

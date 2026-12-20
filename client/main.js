@@ -881,6 +881,18 @@ if (typeof document !== "undefined") {
   // Before boot(), not after: the listener has to exist for the first pinch,
   // and boot() awaits a network round-trip before it resolves.
   lockZoom(document);
+  // iOS sometimes retains the landscape scroll offset after portrait reflow.
+  let rotationTimer;
+  window.addEventListener("orientationchange", () => {
+    clearTimeout(rotationTimer);
+    rotationTimer = setTimeout(() => {
+      if (window.visualViewport?.scale !== 1 || document.activeElement?.matches("input, textarea, [contenteditable]")) return;
+      const top = Math.min(scrollY, Math.max(0, document.documentElement.scrollHeight - innerHeight));
+      window.scrollTo(0, top);
+      document.documentElement.style.setProperty("--screen-height", innerHeight + "px");
+    }, 350);
+  });
+  window.addEventListener("resize", () => document.documentElement.style.removeProperty("--screen-height"));
   boot();
 }
 

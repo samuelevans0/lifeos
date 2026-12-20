@@ -78,7 +78,7 @@ async function fetchChart(symbol, fetchImpl) {
   let res;
   try {
     res = await fetchImpl(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=5m`,
       { headers: YAHOO_HEADERS },
     );
   } catch {
@@ -86,8 +86,8 @@ async function fetchChart(symbol, fetchImpl) {
   }
   if (res.status === 404) return { error: "not found" };
   if (!res.ok) return { error: "unavailable" };
-  let meta;
-  try { meta = (await res.json())?.chart?.result?.[0]?.meta; }
+  let meta, chart;
+  try { chart = (await res.json())?.chart?.result?.[0]; meta = chart?.meta; }
   catch { return { error: "unavailable" }; }
   if (!meta || !Number.isFinite(meta.regularMarketPrice)) return { error: "not found" };
   // USDEUR=X quotes euros per dollar to more places than EURUSD=X quotes
@@ -103,7 +103,11 @@ async function fetchChart(symbol, fetchImpl) {
     };
   }
   if (meta.currency && meta.currency !== "USD") return { error: "not USD" };
+  const cutoff = Date.now() - 86400000;
+  const closes = chart.indicators?.quote?.[0]?.close;
+  const i = chart.timestamp?.findLastIndex((t, i) => (t + 300) * 1000 <= cutoff && Number.isFinite(closes?.[i]));
   return {
+    ...(i >= 0 ? { dayPrice: closes[i] } : {}),
     price: meta.regularMarketPrice,
     name: meta.shortName || meta.longName || symbol,
     asOf: Number.isFinite(meta.regularMarketTime) ? meta.regularMarketTime * 1000 : Date.now(),
