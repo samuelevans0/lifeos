@@ -3765,6 +3765,6 @@ button.life-friend {
 .friend-progress::backdrop { background: rgb(0 0 0 / 65%); }
 .friend-progress .habits-head { gap: .75rem; }
 .friend-heading { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.friend-progress .habits-list:not(:empty) { margin-top: 1rem; }
+.friend-progress .habits-list:not(:empty) { margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(9.25rem, 100%), 1fr)); }
 .friend-progress .habit-row, .friend-progress .check { cursor: default; pointer-events: none; opacity: 1; }
 .friend-progress .habits-ring[hidden] { display: none; }
