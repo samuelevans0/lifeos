@@ -114,7 +114,7 @@ export function progressSharing(container) {
   let snapshot, sent, running = false, pending = false;
   const expanded = new Set();
   async function refresh() {
-    if (!snapshot || !container.isConnected || document.querySelector(".offline-banner")) return;
+    if (!snapshot || !container.isConnected || document.querySelector("[data-offline]")) return;
     if (running) { pending = true; return; }
     running = true;
     try {

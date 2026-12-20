@@ -61,6 +61,7 @@ export function renderShell({
   if (offline) {
     const notice = document.createElement("p");
     notice.className = "offline-banner";
+    notice.dataset.offline = "true";
     notice.textContent = "Offline · showing cached data";
     header.append(notice);
   } else if (syncStatus !== null) {
