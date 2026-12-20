@@ -3800,3 +3800,89 @@ button.life-friend {
 [data-pull=ready]::before, [data-pull=loading]::before { border-color: var(--accent); border-top-color: transparent; }
 [data-pull=loading]::before { animation: mail-refresh-spin .75s linear infinite; }
 @keyframes mail-refresh-spin { to { transform: rotate(calc(var(--pull-turn,0deg) + 360deg)); } }
+
+/* LifeOS / warm graphite. Keep all geometry independent of motion. */
+:root {
+  --bg:#121314; --panel:#1b1c1e; --field:#111214; --ink:#edebe6; --dim:#b9b6ae;
+  --line:rgba(237,235,230,.14); --glass:rgba(237,235,230,.045);
+  --glass-strong:rgba(27,28,30,.96); --accent:#ffd23f; --scrim:rgba(8,9,10,.78);
+  --earned:linear-gradient(120deg,#ffe27a,#f58a3a);
+  --r-xs:5px; --r-sm:9px; --r-md:14px; --r-lg:20px;
+  --glide:cubic-bezier(.22,.8,.24,1);
+}
+body { background:var(--bg); }
+.grid,.auth {
+  background:radial-gradient(ellipse 55% 24rem at 15% -12%,#ffd23f12,transparent),var(--bg);
+}
+.auth-panel,.card,.settings-section,.finance-group,.friend-progress,.freeze-range {
+  background-color:var(--panel); border-color:var(--line);
+  box-shadow:0 10px 32px #0002,inset 0 1px #fff04d05;
+}
+.auth-panel { border-top:3px solid var(--accent); padding:clamp(1.25rem,5vw,2rem); }
+.auth-heading,.greeting-name { font-weight:720; letter-spacing:-.05em; line-height:1.1; }
+.greeting-name { font-size:clamp(2rem,6vw,3.15rem); }
+.auth-heading::after,.greeting-name::after { content:""; display:inline-block; width:.17em; height:.17em; margin-left:.08em; border-radius:50%; background:#e5483f; }
+.greeting-date,.auth-label,.finance-section-title,.gym-set-head,.settings-subheading {
+  font-size:.75rem; font-weight:600; letter-spacing:.085em; text-transform:uppercase;
+}
+.greeting-date { display:flex; align-items:center; gap:.6rem; margin-bottom:.45rem; }
+.greeting-date::before { content:""; width:1.7rem; height:2px; background:var(--accent); }
+.card > h2 { font-size:1.1rem; letter-spacing:-.025em; }
+.card > h2::before { content:""; display:inline-block; width:.52rem; height:.52rem; border-radius:2px; margin-right:.6rem; background:var(--accent); }
+.card + .card > h2::before { background:#f58a3a; }
+.todo-count { font-size:.8rem; padding:.15rem .5rem; background:var(--glass); border-radius:2rem; }
+.dock { background:var(--glass-strong); border:1px solid var(--line); box-shadow:0 10px 32px #0004; }
+.tile.tile-active { background:#ffd23f19; color:var(--accent); box-shadow:inset 0 0 0 1px #ffd23f30; }
+.tile-active .tile-label { font-weight:700; }
+:is(.auth-submit,.tasks-add-submit,.settings-submit):not(:disabled) {
+  background:var(--accent); color:#171715; font-weight:680; border-color:transparent;
+}
+.settings-panel,.finance-panel,.gym-panel,.wishlist-panel,.ml-panel,.tm-panel {
+  background:linear-gradient(165deg,#ffd23f07,transparent 18rem),var(--bg);
+}
+.settings-title,.gym-title,.wishlist-title,.finance-title,.ml-title,.tm-title {
+  letter-spacing:-.04em; font-weight:700;
+}
+.settings-body { overflow-anchor:none; }
+.settings-section[open] { border-color:#ffd23f50; }
+.settings-section[open] > summary,.habits-ring-text { color:var(--accent); }
+.settings-section > summary,.finance-group-head { font-weight:600; }
+.habit-row { background:#ffffff05; border-color:var(--line); }
+.habit-row-done { background:linear-gradient(125deg,#ffd23f24,#f58a3a0d); border-color:#ffd23f54; }
+.habit-row-done .habit-streak { color:#ffe27a; }
+.habits-ring-bar { stroke:var(--accent); }
+.habits-ring-track { stroke:#ffffff14; }
+.check:checked { background:var(--earned); }
+input,select,textarea { accent-color:var(--accent); }
+:is(input,textarea,select):focus-visible { border-color:var(--accent); box-shadow:0 0 0 3px #ffd23f21; }
+:is(button,a,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.offline-banner { min-height:1.35em; }
+@media (hover: hover) {
+  .tile:not(.tile-active):hover,.todo-row:hover,.finance-row:hover,.gym-set-row:hover,.ml-row:hover,.wishlist-item:hover { background-color:#edebe60a; }
+  .habit-row:hover,.settings-section:hover,.card:focus-within { border-color:#edebe64d; }
+  :is(.auth-submit,.tasks-add-submit,.settings-submit):enabled:hover { background:#ffe27a; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes life-arrive { from { opacity:0; translate:0 12px; } to { opacity:1; translate:0 0; } }
+  @keyframes life-ink { from { transform:scaleX(0); } }
+  @keyframes life-pop { 0% { scale:.82; } 55% { scale:1.12; } 100% { scale:1; } }
+  .auth-panel,.greeting,.grid > .card,.settings-panel,.gym-panel,.wishlist-panel,.finance-panel,.tm-panel,.ml-panel,
+  .friend-progress[open],.freeze-range[open] { animation:life-arrive .36s var(--glide) backwards; }
+  .grid > .card { animation-delay:45ms; }
+  .grid > .card + .card { animation-delay:95ms; }
+  .greeting-date::before { transform-origin:left; animation:life-ink .48s var(--glide) .12s backwards; }
+  .settings-section[open] > :not(summary) { animation:life-arrive .22s var(--glide); }
+  .tile,.settings-section,.habit-row,.card,.todo-row,.finance-row,.wishlist-item,.gym-set-row,.ml-row,
+  .auth-submit,.settings-submit,.tasks-add-submit,.auth-input,.tasks-add-input {
+    transition:background-color .2s,border-color .2s,color .2s,box-shadow .2s,scale .2s var(--glide);
+  }
+  .tile-active .tile-mark,.habit-completed .check { animation:life-pop .32s var(--glide); }
+  .habits-ring-bar { transition:stroke-dashoffset .65s var(--glide); }
+  :is(.auth-submit,.settings-submit,.tasks-add-submit,.tile):enabled:active { scale:.96; }
+  @media (hover: hover) {
+    :is(.auth-submit,.settings-submit,.tasks-add-submit):enabled:hover:not(:active) { scale:1.025; }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important; }
+}
