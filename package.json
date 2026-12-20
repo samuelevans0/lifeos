@@ -12,6 +12,7 @@
     "build:app": "esbuild client/main.js --bundle --format=iife --minify --outfile=public/app.js",
     "build:sw": "esbuild client/sw.js --bundle --format=iife --minify --outfile=public/sw.js",
     "build": "npm run build:worker && npm run build:app && npm run build:sw",
+    "deploy:vault": "cd vault-host && wrangler deploy",
     "deploy:pages": "npm run build && wrangler pages deploy public --project-name lifeos --branch main --commit-dirty=true",
     "vapid": "node scripts/generate-vapid.mjs",
     "verify:mobile": "node scripts/verify-mobile.mjs",

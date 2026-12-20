@@ -34,11 +34,28 @@ function check(label, onChange) {
   box.type = "checkbox";
   box.className = "todo-check check";
   box.setAttribute("aria-label", label);
-  box.addEventListener("change", () => {
+  box.addEventListener("change", async () => {
+    const original = !box.checked;
     box.disabled = true;
-    onChange();
+    box.dataset.saving = "true";
+    try {
+      await onChange();
+    } catch {
+      box.checked = original;
+      box.disabled = false;
+      box.setCustomValidity("Couldn’t save. Try again.");
+      box.reportValidity();
+      box.setCustomValidity("");
+    } finally {
+      delete box.dataset.saving;
+    }
   });
   return box;
+}
+
+// Start the write immediately, but let the strike finish before removing the row.
+function animateSave(save) {
+  return Promise.all([save, new Promise(resolve => setTimeout(resolve, 210))]);
 }
 
 export async function mountTodo(root, { store, tasksModel }) {
@@ -183,7 +200,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     const item = el("li", "todo-row");
     item.dataset.id = task.id;
     item.append(check(`Done: ${task.title}`, async () => {
-      await tasksModel.complete(task.id, currentToday());
+      await animateSave(tasksModel.complete(task.id, currentToday()));
       await refresh();
     }));
     item.append(titleOf(task.title, `Open ${task.title}`, () => openTask(task), task.notes || ""));
@@ -239,7 +256,7 @@ export async function mountTodo(root, { store, tasksModel }) {
     const item = el("li", "todo-row");
     item.dataset.id = reminder.id;
     item.append(check(`Done: ${reminder.title}`, async () => {
-      await remindersModel.complete(reminder.id, today);
+      await animateSave(remindersModel.complete(reminder.id, today));
       await refresh();
     }));
     item.append(titleOf(reminder.title, `Edit ${reminder.title}`, () => openReminderSheet(reminder), reminder.notes || ""));
@@ -293,6 +310,7 @@ export async function mountTodo(root, { store, tasksModel }) {
   const count = el("span", "todo-count");
   root.closest(".card")?.querySelector("h2")?.append(count);
 
+  let previousIds;
   async function refresh() {
     const today = currentToday();
     const [todos, allTasks, reminders] = await Promise.all([
@@ -306,10 +324,13 @@ export async function mountTodo(root, { store, tasksModel }) {
     content.textContent = "";
     const rows = el("ul", "todo-rows");
     for (const item of all) {
-      rows.append(item.kind === "task"
+      const row = item.kind === "task"
         ? taskRow(item.record, allTasks.filter((t) => t.parentId === item.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
-        : recurringRow(item.record, today));
+        : recurringRow(item.record, today);
+      if (previousIds && !previousIds.has(item.id)) row.classList.add("just-added");
+      rows.append(row);
     }
+    previousIds = new Set(all.map(item => item.id));
     if (!all.length) {
       const empty = el("li", "todo-empty", "Nothing here.");
       empty.dataset.dndPlaceholder = "";

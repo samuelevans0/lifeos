@@ -253,3 +253,9 @@ Laptop habit cutoff, mandatory: retain only the habit cutoff in the shared widge
 
 ### Automatic Pages deploy
 Samuel authorized pushes to build-v1 to deploy the existing Pages site. Required: a fresh install resolves both test packages, failed tests block deploy, and a successful push passes schema checks and serves the live site. Fork pushes must not deploy production. Rollback uses the preceding Cloudflare Pages production deployment.
+
+Samuel, 2026-12-20, approved design modes. Mandatory: check fresh Minimalist, per-account Aesthetic, reload and switch back without losing edits. Compare Winter d763288 entrances, checks, dock, ring and settings timing with phone motion reduction on and off. Keep existing mail/drag motion. Ribbon belongs to Aesthetic. Test narrow touch and desktop, failed save and retry, preview and live launch. No search, undo, sync or feature changes. Rollback via Pages.
+
+Release configuration: lifeos-mail in the local Wrangler template is not a deployed bucket. Verified via Cloudflare: no such bucket, preview has no R2 binding, production MAIL_STORE is samuelos-mail and is listed in the nightly backup. Recheck if the production binding changes. Maintainer releases use ship. The separate vault command is only for self-hosters.
+
+Design modes evidence: compared all motion declarations and keyframes to d763288. Chromium mobile touch emulation and desktop checked both motion settings, both designs, account isolation, switching with a draft, reload, add/complete and recovery after injected local preference and IndexedDB failures. Physical iOS untested. Existing mail and drag rules retained. Tests, source scan, schema checks, preview and production launch passed. Lesson: distinguish the local self-host template from the real Pages bindings when verifying backup coverage.

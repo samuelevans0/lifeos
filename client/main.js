@@ -868,6 +868,8 @@ export function settleWithin(promise, ms, fallback) {
 }
 
 async function boot() {
+  document.documentElement.dataset.design =
+    localStorage.getItem(prefKey("design")) === "aesthetic" ? "aesthetic" : "minimalist";
   const session = checkSession(fetch);
   if (!owner || localStorage.getItem("life.locked") || localStorage.getItem("life.account")) {
     if (await session !== "authenticated") return mountLoginScreen();

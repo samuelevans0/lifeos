@@ -1467,10 +1467,31 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     return cleanup;
   }
   const appearance = section("Home");
+  const design = document.createElement("label");
+  design.className = "settings-toggle-row";
+  const mode = document.createElement("select");
+  mode.className = "settings-select";
+  mode.append(new Option("Minimalist", "minimalist"), new Option("Aesthetic", "aesthetic"));
+  mode.value = document.documentElement.dataset.design || "minimalist";
+  mode.onchange = () => {
+    try {
+      localStorage.setItem(prefKey("design"), mode.value);
+    } catch {
+      mode.value = document.documentElement.dataset.design;
+      mode.setCustomValidity("Couldn’t save. Try again.");
+      mode.reportValidity();
+      mode.setCustomValidity("");
+      return;
+    }
+    document.documentElement.dataset.design = mode.value;
+  };
+  design.append("Design", mode);
+  appearance.append(design);
   const greeting = document.createElement("label");
   greeting.className = "settings-toggle-row";
   const show = document.createElement("input");
   show.type = "checkbox";
+  show.className = "settings-checkbox check";
   show.checked = localStorage.getItem(prefKey("home.greeting")) !== "off";
   show.onchange = () => {
     localStorage.setItem(prefKey("home.greeting"), show.checked ? "on" : "off");

@@ -30,7 +30,7 @@ export function accountSettings(section) {
   for (const [id,title] of [["habits","Habits"],["todo","To-do"],["gym","Workouts"],["finances","Finances"],["wishlist","Wishlist"],["mail","Mail"]]) {
     if (!owner && id === "mail") continue;
     const label = node("label","settings-toggle-row");
-    const toggle = node("input","settings-checkbox");
+    const toggle = node("input","settings-checkbox check");
     toggle.type = "checkbox";
     toggle.checked = visible(id);
     toggle.onchange = () => {

@@ -34,6 +34,12 @@ deploy your own.
 - No runtime framework: plain ES modules bundled with esbuild, tested with
   Vitest in the Workers pool
 
+## Maintainer releases
+
+Run `ship` from the repository root for the existing deployment. It checks
+the preview before production and rolls back a failed launch. The setup
+below is for a new account only.
+
 ## Deploy your own
 
 You need a Cloudflare account and Node 22 or newer.
@@ -56,7 +62,7 @@ You need a Cloudflare account and Node 22 or newer.
 3. Deploy the vault worker that gives each friend their own Durable Object:
 
    ```sh
-   cd vault-host && npx wrangler deploy && cd ..
+   npm run deploy:vault
    ```
 
 4. Create the Pages project and deploy:

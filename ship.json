@@ -7,6 +7,7 @@
     "https://os.374585.xyz/"
   ],
   "index": false,
+  "backup_exempt": ["lifeos-mail"],
   "pages_project": "samuelos",
   "checks": "launch-checks.mjs",
   "auth_gated": [

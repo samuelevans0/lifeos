@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-20 Design modes
+
+Settings → Home → Design. Minimalist by default, Aesthetic from Winter’s d763288. Saved per account in this browser. Both retain motion with Reduce Motion. Preview d85fe552 and production 7d55de16 passed, rollback 4f29271c. See docs/QUALITY.md for checks.
+
 ## 2026-12-20 Freeze habits popup
 
 Production 6caedcb3, rollback 6e2015da. Button launches a modal calendar instead of the inline picker. Signed-in mobile browser with fixture data passed touch, Escape, backdrop, Cancel, reopening, same-day and cross-month autosave. Preview and live launch checks passed.
