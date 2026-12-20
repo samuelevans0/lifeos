@@ -1,5 +1,10 @@
 # Build log
 
+## 2026-12-20 Range, pull and asset coverage
+
+Production 6e2015da, rollback d59c6f4a. Preview 426085ec and production launch checks passed. Browser touch checks: calendar crossing month end, same day, cancellation, partial and full pulls, failed inbox and recovery. Calculation and browser fixtures verified independent partial coverage. The client discarded dayPrice and one missing input suppressed the entire portfolio. Live sample quotes carried prior prices for stock and crypto but not metal spot. Five stock costs missing on Samuel’s account. Count only supported holdings, show coverage and mark missing costs. Device feel not checked on physical iOS.
+
+
 ## 2026-12-20 Freeze scoring and range selection
 
 Live d59c6f4a, rollback f13cd1bc: single frozen banner, personal credit, overall credit for a full sweep only. Mobile and desktop covered empty, partial, all, undo and resume. Follow-up 9300219 is the single calendar for automatic range freezes. Two taps on the same day select a one-day range.
