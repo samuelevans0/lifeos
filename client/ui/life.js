@@ -131,7 +131,9 @@ function friendProgress() {
       return;
     }
     ring.set(summary.done, summary.total);
-    caption.textContent = (summary.day === today ? "" : summary.day + " · ") + summary.streak + " day streak";
+    const frozen = summary.habits.length > 0 && summary.habits.every(h => h.frozen);
+    const label = summary.day !== today ? summary.day : frozen ? "Habits Frozen Today" : "";
+    caption.textContent = (label ? label + " · " : "") + summary.streak + " Day Streak";
     for (const habit of summary.habits) {
       const tile = node("li", "habit-row");
       tile.classList.toggle("habit-row-done", habit.done);
@@ -144,7 +146,7 @@ function friendProgress() {
       info.append(node("span", "habit-name", habit.name),
         node("span", "habit-streak", habit.streak + " day streak"));
       tile.append(check, info);
-      if (habit.frozen) tile.append(node("span", "habit-badge", "Frozen"));
+      if (!frozen && habit.frozen) tile.append(node("span", "habit-badge", "Frozen"));
       list.append(tile);
     }
   }

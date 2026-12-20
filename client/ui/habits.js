@@ -110,13 +110,6 @@ function buildRow(habit, model, refresh, menus) {
     name.textContent = habit.name; // textContent only -- never innerHTML.
     nameRow.append(name);
 
-    if (habit.frozen) {
-      const badge = document.createElement("span");
-      badge.className = "habit-badge";
-      badge.textContent = freezeLabel(habit, model.today());
-      nameRow.append(badge);
-    }
-
     const streak = document.createElement("span");
     streak.className = "habit-streak";
     streak.textContent = streakText(habit.streak) || "0 day streak";
@@ -478,25 +471,6 @@ function buildAddForm(model, refresh) {
   return wrap;
 }
 
-const MONTHS_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-// "Frozen until 24 Aug", never bare "Frozen". The whole reason indefinite
-// freezes were removed is that a freeze you cannot see the end of is one you
-// forget is on -- a badge without the date would not have fixed anything.
-function freezeLabel(habit, today) {
-  const until = habit.frozenUntil;
-  if (!until) return "Frozen";
-  const when = until === today
-    ? "today"
-    : `${Number(until.slice(8, 10))} ${MONTHS_SHORT[Number(until.slice(5, 7)) - 1]}`;
-  const head = until === today ? "Frozen for today" : `Frozen until ${when}`;
-  return habit.freezeReason ? `${head}: ${habit.freezeReason}` : head;
-}
-
-// A frozen habit is not asked for today, so it only counts once it is done.
 // A streak that hasn't started says nothing: "0 day streak" only discourages.
 export function streakText(days) {
   return days > 0 ? `${days} day streak` : "";
@@ -507,7 +481,7 @@ function streakLevel(days) {
 }
 
 export function dayProgress(habits) {
-  const asked = habits.filter((h) => h.done || !h.frozen);
+  const asked = habits.every(h => h.frozen) ? habits : habits.filter(h => h.done || !h.frozen);
   return { done: asked.filter((h) => h.done).length, total: asked.length };
 }
 
@@ -549,10 +523,11 @@ export async function mountHabits(el, model) {
     shownDay = today;
     const day = dayProgress(state.habits);
     share({ day: today, done: day.done, total: day.total, streak: state.overall, habits: state.habits.map(({name,done,streak,frozen}) => ({name,done,streak,frozen})) });
+    const frozen = state.habits.length > 0 && state.habits.every(h => h.frozen);
     head.hidden = day.total === 0;
     ring.set(day.done, day.total);
-    left.textContent = day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
-    caption.textContent = streakText(state.overall) || "0 day streak";
+    left.textContent = frozen ? "Habits Frozen Today" : day.done === day.total ? "All done today" : `${day.total - day.done} left today`;
+    caption.textContent = frozen ? `${state.overall} Day Streak` : streakText(state.overall) || "0 day streak";
     caption.dataset.level = streakLevel(state.overall);
     menus.close?.();
     list.textContent = "";

@@ -117,15 +117,13 @@ function wasLiveOn(habit, date, today) {
 // silently turn every paused day into a miss.
 function overallClassifier({ habits, byKey, pauses, today }) {
   return (date) => {
-    const required = habits.filter(
-      (h) => wasLiveOn(h, date, today) && (!isPaused(pauses, h.id, date) || isComplete(h, byKey.get(`${h.id}|${date}`))),
-    );
-    // Nothing was required of you that day, so it is neutral rather than
-    // earned. That is what a pause is for -- and, since archival is decided
-    // per day, it is also what every day after you archive your last habit
-    // is: the run stops growing, but nothing destroys it.
-    if (required.length === 0) return "skip";
-    return required.every((h) => isComplete(h, byKey.get(`${h.id}|${date}`))) ? "count" : "break";
+    const live = habits.filter(h => wasLiveOn(h, date, today));
+    if (!live.length) return "skip";
+    const required = live.filter(h => !isPaused(pauses, h.id, date));
+    const complete = h => isComplete(h, byKey.get(`${h.id}|${date}`));
+    // On a whole-day freeze only a clean sweep earns the day.
+    if (!required.length) return live.every(complete) ? "count" : "skip";
+    return required.every(complete) ? "count" : "break";
   };
 }
 

@@ -26,3 +26,18 @@ it("excludes contributions and withdrawals and includes realized proceeds",()=>{
   delete txns[3].proceeds;
   expect(investmentProfit(assets,txns,prices)).toBeNull();
 });
+
+it("bridges a partial freeze, awards a full freeze and reverses credit on undo", () => {
+  const habits = ["a","b"].map(id => ({id,kind:"check",createdOn:"2026-12-17"}));
+  const entries = ["2026-12-17","2026-12-20"].flatMap(date =>
+    habits.map(h => ({habitId:h.id,date,value:1})));
+  const pauses = [{habitId:"ALL",from:"2026-12-18",to:"2026-12-19"}];
+  const score = () => computeStreaks({habits,entries,pauses,today:"2026-12-20"});
+  expect(score().overall).toBe(2);
+  entries.push({habitId:"a",date:"2026-12-18",value:1});
+  expect(score()).toMatchObject({overall:2,perHabit:{a:3,b:2}});
+  entries.push({habitId:"b",date:"2026-12-18",value:1});
+  expect(score()).toMatchObject({overall:3,perHabit:{a:3,b:3}});
+  entries.pop();
+  expect(score().overall).toBe(2);
+});

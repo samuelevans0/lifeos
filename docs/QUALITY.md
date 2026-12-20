@@ -1,5 +1,7 @@
 # Quality map
 
+Mandatory Samuel freeze correction: verify header and no repeated freeze labels, personal credit on partial days, overall credit only on full completion, undo and normal-day recovery. Existing sharing scope.
+
 Both mandatory follow-ups passed. See docs/PROGRESS.md, LifeOS sign-in and friend progress. Keep wrong-password and unknown-account handling separate and use unique ring gradient IDs.
 
 Mandatory Samuel login follow-up: username and password together, unknown user name prompt, owner request and automatic approval transition. Verify wrong password cannot create accounts, pending reload, denial and recovery, and cross-account isolation on preview.
