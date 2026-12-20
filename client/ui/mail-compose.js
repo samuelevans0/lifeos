@@ -198,7 +198,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
       return;
     }
     if (selectedConnectedId() && uploaded.length) {
-      error.textContent = "Remove the uploaded files or choose a SamuelOS address. Connected-account attachments are not available yet.";
+      error.textContent = "Remove the uploaded files or choose a LifeOS address. Connected-account attachments are not available yet.";
       return;
     }
     send.disabled = true;

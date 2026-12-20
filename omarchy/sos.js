@@ -110,10 +110,10 @@ async function login() {
   process.stdin.destroy();
   let password = "";
   try { password = JSON.parse(input).password || ""; } catch {}
-  if (!password) return out({ ok: false, error: "Enter your SamuelOS password" });
+  if (!password) return out({ ok: false, error: "Enter your LifeOS password" });
 
   const kdf = await (await fetch(new URL("/api/kdf", ORIGIN))).json();
-  if (!kdf.kdfSalt) return out({ ok: false, error: "SamuelOS isn't set up" });
+  if (!kdf.kdfSalt) return out({ ok: false, error: "LifeOS isn't set up" });
   const authToken = await deriveAuthToken(password, kdf.kdfSalt, kdf.kdfIterations);
   const session = readSession();
   const deviceId = session.deviceId || crypto.randomUUID();

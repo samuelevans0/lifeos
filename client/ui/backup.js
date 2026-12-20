@@ -114,14 +114,14 @@ export function parseBackup(text) {
   }
 
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    fail("This doesn't look like a SamuelOS backup file.");
+    fail("This doesn't look like a LifeOS backup file.");
   }
-  if (data.format !== FORMAT) fail("This doesn't look like a SamuelOS backup file.");
+  if (data.format !== FORMAT) fail("This doesn't look like a LifeOS backup file.");
   if (!Number.isInteger(data.version) || data.version < 1) {
     fail("This backup file is corrupted or incomplete and can't be read.");
   }
   if (data.version > VERSION) {
-    fail("This backup was made by a newer version of SamuelOS than this device understands.");
+    fail("This backup was made by a newer version of LifeOS than this device understands.");
   }
   if (!Array.isArray(data.records)) fail("This backup file is corrupted or incomplete and can't be read.");
 

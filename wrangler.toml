@@ -1,6 +1,14 @@
-name = "samuelos"
+name = "lifeos"
 main = "src/index.js"
 compatibility_date = "2026-06-01"
+
+# Optional deployment settings. Leave unset for the owner account "samuel";
+# set both to make a fresh deployment yours (edit wrangler.toml for local
+# dev, or add them under Settings > Variables and Secrets in the Pages
+# dashboard for production).
+# [vars]
+# OWNER_ACCOUNT = "you"
+# OWNER_NAME = "Your Name"
 
 [assets]
 directory = "./public"
@@ -8,9 +16,9 @@ binding = "ASSETS"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "samuelos-db"
+database_name = "lifeos-db"
 database_id = "local"
 
 [[r2_buckets]]
 binding = "MAIL_STORE"
-bucket_name = "samuelos-mail"
+bucket_name = "lifeos-mail"

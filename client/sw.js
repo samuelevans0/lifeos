@@ -42,7 +42,7 @@ const SHELL_ASSETS = [
 // Shown when a push arrives with no usable {title, body} -- an absent or
 // malformed payload must still tell the owner *something* happened rather
 // than silently doing nothing.
-const FALLBACK_TITLE = "SamuelOS";
+const FALLBACK_TITLE = "LifeOS";
 const FALLBACK_BODY = "You have an update.";
 const DAILY_DEBRIEF_TAG = "daily-debrief";
 

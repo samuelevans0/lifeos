@@ -30,7 +30,9 @@ async function member(request, env, id, path) {
 export async function life(request, env, path) {
   const db = env.DB;
   const post = request.method === "POST";
-  const id = request.headers.get("x-life-account") ?? "samuel";
+  const owner = env.OWNER_ACCOUNT || "samuel";
+  const ownerName = env.OWNER_NAME || "Samuel";
+  const id = request.headers.get("x-life-account") ?? owner;
   requireThat(valid(id));
   if (path === "/api/life/request" && post) {
     const { account, name, claim } = await readJson(request, 512);
@@ -48,9 +50,18 @@ export async function life(request, env, path) {
       .bind(account, await sha256Url(claim)).first();
     return output(row ? (row.approved ? "approved" : "pending") : "closed");
   }
+  if (id === owner) {
+    const existing = await db.prepare("SELECT id FROM life_accounts WHERE id=?").bind(owner).first();
+    if (!existing) {
+      // A fresh database seeds "samuel"; replace that default once when the
+      // deployment configures its own owner account.
+      if (owner !== "samuel") await db.prepare("DELETE FROM life_accounts WHERE id='samuel' AND created=0").run();
+      await db.prepare("INSERT OR IGNORE INTO life_accounts(id,name,approved,created) VALUES (?,?,1,0)").bind(owner, ownerName).run();
+    }
+  }
   const user = await db.prepare("SELECT * FROM life_accounts WHERE id=? AND approved=1").bind(id).first();
   requireThat(user,401);
-  if (id !== "samuel") {
+  if (id !== owner) {
     if (path === "/api/setup") {
       const claim = request.headers.get("x-life-claim");
       requireThat(user.claim && claim && await sha256Url(claim) === user.claim,403);
@@ -65,7 +76,7 @@ export async function life(request, env, path) {
   } else await requireSession(request,env);
   const input = post ? await readJson(request,32768) : {};
   if (path === "/api/life/requests") {
-    requireThat(id === "samuel",403);
+    requireThat(id === owner,403);
     if (post) {
       requireThat(valid(input.account) && typeof input.approve === "boolean" && Number.isInteger(input.created));
       await db.prepare((input.approve ? "UPDATE life_accounts SET approved=1" : "DELETE FROM life_accounts") + " WHERE id=? AND created=? AND approved=0")

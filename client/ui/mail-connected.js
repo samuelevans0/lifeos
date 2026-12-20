@@ -356,7 +356,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
         fetchJson(fetchImpl, "/api/mail/addresses").catch(() => ({ addresses: [] })),
       ]);
       const nativeEmail = addressesResult.addresses?.length === 1
-        ? addressesResult.addresses[0].email || "SamuelOS mail" : "SamuelOS mail";
+        ? addressesResult.addresses[0].email || "LifeOS mail" : "LifeOS mail";
       const sources = await Promise.allSettled([
         fetchJson(fetchImpl, "/api/mail/threads?folder_id=inbox"),
         ...accountsResult.accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox`)),

@@ -1,4 +1,4 @@
-import { account, accountFetch, life, selectAccount } from "../core/account.js";
+import { account, accountFetch, life, ownerAccount, ownerName, selectAccount } from "../core/account.js";
 import { setupVault, login } from "../core/auth.js";
 
 function element(tag, className, text = "") {
@@ -63,7 +63,9 @@ export function mountLogin(el, { onAuthenticated }) {
   back.onclick = reset;
 
   async function unlock(id, setup, kdf) {
-    const db = id === "samuel" ? "samuelos" : "life." + id + ".samuelos";
+    const db = id === ownerAccount
+      ? (ownerAccount === "samuel" ? "samuelos" : "life." + id)
+      : "life." + id + ".samuelos";
     if (setup) await setupVault(password.value, accountFetch(id), db);
     else await login(password.value, accountFetch(id), db, kdf);
     sessionStorage.removeItem("life.waiting");
@@ -78,7 +80,7 @@ export function mountLogin(el, { onAuthenticated }) {
     sessionStorage.setItem("life.waiting", id);
     form.hidden = true;
     back.hidden = false;
-    const message = "Waiting for Samuel’s approval. This page will update automatically.";
+    const message = `Waiting for ${ownerName}’s approval. This page will update automatically.`;
     status.textContent = message;
     async function check() {
       if (!waiting || !wrap.isConnected) return;
@@ -142,7 +144,7 @@ export function mountLogin(el, { onAuthenticated }) {
         return;
       }
       const response = await accountFetch(id)("/api/kdf");
-      if (response.status === 401 && id !== "samuel") {
+      if (response.status === 401 && id !== ownerAccount) {
         if (claim) return waitForApproval(id, claim);
         if (password.value.length < 12) throw new Error("short");
         name = formField(form, "name", "Your name", "name");
@@ -155,7 +157,7 @@ export function mountLogin(el, { onAuthenticated }) {
       }
       if (!response.ok) throw new Error("offline");
       const kdf = await response.json();
-      if (!kdf.setup && id !== "samuel" && !claim) throw new Error("original");
+      if (!kdf.setup && id !== ownerAccount && !claim) throw new Error("original");
       if (!kdf.setup && password.value.length < 12) throw new Error("short");
       await unlock(id, !kdf.setup, kdf);
     } catch (e) {

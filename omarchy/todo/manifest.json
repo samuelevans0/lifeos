@@ -4,7 +4,7 @@
   "name": "To-do",
   "version": "1.0.0",
   "author": "samuelevans",
-  "description": "SamuelOS to-dos and this week's reminders.",
+  "description": "LifeOS to-dos and this week's reminders.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
   },
   "barWidget": {
     "displayName": "To-do",
-    "description": "SamuelOS to-dos and this week's reminders.",
+    "description": "LifeOS to-dos and this week's reminders.",
     "category": "Productivity",
     "allowMultiple": false,
     "defaultSection": "right"

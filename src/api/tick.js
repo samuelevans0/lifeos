@@ -450,7 +450,7 @@ export async function handleTick(request, env, ctx) {
       return new Response(null, { status: 204 });
     }
 
-    debrief = await composeDebrief(env.DB, { now, timezone: state.timezone });
+    debrief = await composeDebrief(env.DB, { now, timezone: state.timezone, ownerName: env.OWNER_NAME });
   } catch (err) {
     // Rule 2 ("record every outcome, never a silent swallow") applies just
     // as much to the READ/COMPOSE step as to the send step -- a D1 hiccup

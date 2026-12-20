@@ -62,7 +62,7 @@ function namedList(label, titles, max = MAX_REMINDERS) {
 // removed from Settings in the final whole-branch review rather than wired all
 // the way through here too (see client/ui/settings.js's file-level comment).
 // The parameter stays as the seam a later pass would use.
-export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" }) {
+export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00", ownerName = "Samuel" }) {
   const today = todayCivil(now, timezone, dayBoundary);
 
   const reminders = await loadByType(db, "reminder");
@@ -89,5 +89,5 @@ export async function composeDebrief(db, { now, timezone, dayBoundary = "00:00" 
   // piece still agree while the final badge reflects both apps.
   const badge = due.length;
 
-  return { title: "GM, Samuel", body: lines.join("\n").slice(0, MAX_BODY), badge };
+  return { title: "GM, " + ownerName, body: lines.join("\n").slice(0, MAX_BODY), badge };
 }

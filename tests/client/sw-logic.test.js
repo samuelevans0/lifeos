@@ -81,7 +81,7 @@ describe("handlePush", () => {
     await handlePush(fakeEvent(undefined), { showNotification });
 
     expect(showNotification).toHaveBeenCalledTimes(1);
-    expect(showNotification).toHaveBeenCalledWith("SamuelOS", { body: "You have an update." });
+    expect(showNotification).toHaveBeenCalledWith("LifeOS", { body: "You have an update." });
   });
 
   it("falls back when the payload is not valid JSON", async () => {
@@ -90,7 +90,7 @@ describe("handlePush", () => {
     await handlePush(fakeEvent("not valid json at all {{{"), { showNotification });
 
     expect(showNotification).toHaveBeenCalledTimes(1);
-    expect(showNotification).toHaveBeenCalledWith("SamuelOS", { body: "You have an update." });
+    expect(showNotification).toHaveBeenCalledWith("LifeOS", { body: "You have an update." });
   });
 
   it("never throws out of handlePush", async () => {

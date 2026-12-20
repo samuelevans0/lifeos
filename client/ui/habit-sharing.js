@@ -1,5 +1,7 @@
+import { ownerName } from "../core/account.js";
+
 const host = "/api/habit-share";
-const guest = "https://os.374585.xyz/habit-share/guest";
+const guest = location.origin + "/habit-share/guest";
 const hostFlag = "habits.multiplayer";
 const guestKey = "habits.multiplayer.key";
 const pendingKey = "habits.multiplayer.pending";
@@ -87,7 +89,7 @@ export function sharingSettings(isHost, section) {
     } else {
       const key = localStorage.getItem(guestKey);
       if (key) {
-        controls.append(element("p", "Sharing with Samuel"));
+        controls.append(element("p", "Sharing with " + ownerName));
         button("Turn off", async () => {
           await call(guest, "POST", { action: "leave", key });
           localStorage.removeItem(guestKey);
@@ -144,7 +146,7 @@ export function progressSharing(node, isHost) {
       } else {
         const data = await call(guest, "POST", { action: "exchange", key, summary: last === value ? null : JSON.parse(value) });
         if (data.saved) last = value;
-        rows = [{ name: "Samuel", connected: true, ...data }];
+        rows = [{ name: ownerName, connected: true, ...data }];
       }
       const lines = rows.filter((row) => row.connected).map(({ name, summary }) => {
         if (!summary) return element("div", name + " · Waiting for progress");

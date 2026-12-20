@@ -273,10 +273,22 @@ async function route(request, env, ctx) {
   const out = new Response(asset.body, asset);
   out.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
   if (!(out.headers.get("content-type") || "").includes("text/html")) return out;
+  // The owner account and its display name are deployment settings, not
+  // compile-time constants: the client reads them from these meta tags on
+  // load so one codebase can be self-hosted under any owner.
+  const owner = /^[a-z][a-z0-9_-]{2,29}$/.test(env.OWNER_ACCOUNT || "") ? env.OWNER_ACCOUNT : "samuel";
+  const ownerName = cleanOwnerName(env.OWNER_NAME) || "Samuel";
   return new HTMLRewriter()
     .on("link", new VersionedAsset("href"))
     .on("script", new VersionedAsset("src"))
+    .on('meta[name="life-owner"]', { element(el) { el.setAttribute("content", owner); } })
+    .on('meta[name="life-owner-name"]', { element(el) { el.setAttribute("content", ownerName); } })
     .transform(out);
+}
+
+function cleanOwnerName(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
 }
 
 export default {

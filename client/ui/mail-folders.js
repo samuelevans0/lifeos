@@ -53,7 +53,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   searchInput.type = "search";
   searchInput.className = "ml-input";
   searchInput.placeholder = "Search mail";
-  searchInput.setAttribute("aria-label", "Search SamuelOS mail");
+  searchInput.setAttribute("aria-label", "Search LifeOS mail");
   searchForm.append(searchInput);
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -97,7 +97,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.classList.add("ml-account-row");
       const provider = document.createElement("span");
       provider.className = "ml-account-provider";
-      provider.textContent = account.provider === "samuelos" ? "SamuelOS" : account.provider === "gmail" ? "Gmail" : "Outlook";
+      provider.textContent = account.provider === "samuelos" ? "LifeOS" : account.provider === "gmail" ? "Gmail" : "Outlook";
       const email = document.createElement("span");
       email.className = "ml-account-email";
       email.textContent = account.email;

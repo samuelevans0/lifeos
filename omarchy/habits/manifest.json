@@ -4,7 +4,7 @@
   "name": "Habits",
   "version": "1.0.0",
   "author": "samuelevans",
-  "description": "Tick today's SamuelOS habits.",
+  "description": "Tick today's LifeOS habits.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
   },
   "barWidget": {
     "displayName": "Habits",
-    "description": "Tick today's SamuelOS habits.",
+    "description": "Tick today's LifeOS habits.",
     "category": "Productivity",
     "allowMultiple": false,
     "defaultSection": "right"

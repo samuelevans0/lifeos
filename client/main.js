@@ -1,4 +1,4 @@
-import { account, bindAccount, owner, visible, life, key as prefKey } from "./core/account.js";
+import { account, bindAccount, owner, ownerName, visible, life, key as prefKey } from "./core/account.js";
 import { trainingFeatures, updateTrainingVisibility } from "./core/training-features.js";
 // App entry: boot, unlock, route (per the plan's directory map). Task 12
 // built the chrome; Task 13 put the login gate in front of it. This task
@@ -24,7 +24,7 @@ import { prefetchMail } from "./ui/mail-folders.js";
 import { mountMail } from "./ui/mail.js";
 import { lockZoom } from "./core/zoom-lock.js";
 
-let NAME = owner ? "Samuel" : account;
+let NAME = owner ? ownerName : account;
 
 const SYNC_LABELS = {
   syncing: "Syncing…",
