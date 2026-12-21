@@ -774,13 +774,15 @@ export function mountFinances(root, { store, fetchImpl = fetch }) {
     assetsValue.textContent = money(t.assets);
     history.hidden = localStorage.getItem(prefKey("finance.chart")) === "off";
     assetsGain.replaceChildren();
-    if (!hidden && initial.some(isPriced)) {
+    if (initial.some(isPriced)) {
       for (const [key, label, since] of [["day", "24h", Date.now() - DAY], ["all", "All time", 0]]) {
         if (localStorage.getItem(prefKey("finance." + key)) === "off") continue;
-        const { gain, included, total } = investmentSummary(initial, txns, prices, since);
-        const coverage = included < total ? " · " + included + "/" + total + " assets" : "";
-        const line = el("span", gain == null ? "" : gain >= 0 ? "finance-up" : "finance-down",
-          label + " " + (gain == null ? (refreshing ? "Loading…" : since ? "No price history" : "Missing cost or price") : gainText(gain, null) + coverage));
+        const { gain } = investmentSummary(initial, txns, prices, since);
+        const text = hidden
+          ? label + " " + MASK
+          : label + " " + (gain == null ? (refreshing ? "Loading…" : since ? "No price history" : "Missing cost or price") : gainText(gain, null));
+        const tone = hidden || gain == null ? "" : gain >= 0 ? "finance-up" : "finance-down";
+        const line = el("span", tone, text);
         line.style.display = "block";
         assetsGain.append(line);
       }
