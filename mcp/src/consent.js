@@ -36,13 +36,18 @@ export async function checkRegistration({ clientMetadata, request }, db) {
   }
 }
 
-export const CONSENT_HEADERS = {
-  "content-type": "text/html; charset=utf-8",
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-  "x-frame-options": "DENY",
-  "referrer-policy": "no-referrer",
-  "cache-control": "no-store",
-};
+// Browsers apply form-action to the redirect after the form too, so the
+// assistant's own callback has to be listed or the sign-in never finishes.
+export function consentHeaders(redirectUri) {
+  const target = redirectUri === GROK_BOT_SCHEME ? "cursor:" : new URL(redirectUri).origin;
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${target}; base-uri 'none'; frame-ancestors 'none'`,
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+}
 
 export function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, (char) => ({

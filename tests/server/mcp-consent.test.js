@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CONSENT_HEADERS, authorizePage, checkRegistration, redirectAllowed, redirectHost } from "../../mcp/src/consent.js";
+import { authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost } from "../../mcp/src/consent.js";
 
 describe("MCP connector consent", () => {
   it("accepts only Claude, ChatGPT, Grok Bot and loopback redirects", () => {
@@ -38,7 +38,14 @@ describe("MCP connector consent", () => {
   });
 
   it("cannot be framed", () => {
-    expect(CONSENT_HEADERS["x-frame-options"]).toBe("DENY");
-    expect(CONSENT_HEADERS["content-security-policy"]).toContain("frame-ancestors 'none'");
+    const headers = consentHeaders("https://claude.ai/api/mcp/auth_callback");
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  });
+
+  it("lets the browser return to the app that asked, and nowhere else", () => {
+    const formAction = (uri) => consentHeaders(uri)["content-security-policy"].match(/form-action ([^;]+)/)[1];
+    expect(formAction("https://chatgpt.com/connector/oauth/abc")).toBe("'self' https://chatgpt.com");
+    expect(formAction("cursor://anysphere.cursor-mcp/oauth/callback")).toBe("'self' cursor:");
   });
 });

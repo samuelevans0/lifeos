@@ -3,7 +3,7 @@ import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { clearAttempts, countAttempt } from "../../src/lib/attempts.js";
-import { CODE_LIMIT, CONSENT_HEADERS, authorizePage, checkRegistration, redirectAllowed, redirectHost } from "./consent.js";
+import { CODE_LIMIT, authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost } from "./consent.js";
 import { EXTRA_SCOPES, EXTRA_TOOL_NAMES, registerSamuelOsTools } from "./tools.js";
 import { listMailThreads, readMailThread, searchMailThreads } from "./mail.js";
 import {
@@ -337,7 +337,7 @@ const defaultHandler = {
     const shown = { clientName: client?.clientName || "", redirectHost: redirectHost(oauthRequest.redirectUri) };
     const page = (csrf, message, status = 200) => new Response(authorizePage(`${url.pathname}${url.search}`, csrf, shown, message), {
       status,
-      headers: { ...CONSENT_HEADERS, "set-cookie": csrfCookie(csrf) },
+      headers: { ...consentHeaders(oauthRequest.redirectUri), "set-cookie": csrfCookie(csrf) },
     });
 
     if (request.method === "GET") return page(crypto.randomUUID());
