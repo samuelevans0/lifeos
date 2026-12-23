@@ -4169,3 +4169,7 @@ Approved: preserve Home, check every app against a public-release standard, keep
 2026-12-19: Settings > Manage habits > Habit day starts at shipped in 3ee1ab50 (rollback f4eade42). Synced local time defaults to midnight. Existing entries and task dates stay put. Suite, preview and production launch passed. Headless browser tested failed save, retry, late tick and rollover. Widget built; laptop offline, install pending.
 
 2026-12-19: Laptop widgets updated to 0d493f5. Both share a cache that now keeps the habit day start and pulls once from the beginning to recover previously skipped settings. Verified installed bundles and isolated rollover and offline writes. No desktop restart.
+
+## 2026-12-23 Gemini registration fixed
+
+Real Gemini setup failed with "The Google redirect URL was rejected by the server". Cause: Gemini registers six callbacks (three relay hosts, `/r/` and `/a/`) and one refused address refuses the whole request. `trimRegistration` keeps only the production `/r/` one. Known open risk on Google's side: some setups end at "Cannot Complete Request" with no token call.

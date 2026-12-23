@@ -3,7 +3,7 @@ import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { clearAttempts, countAttempt } from "../../src/lib/attempts.js";
-import { CODE_LIMIT, authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost } from "./consent.js";
+import { CODE_LIMIT, authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost, trimRegistration } from "./consent.js";
 import { EXTRA_SCOPES, EXTRA_TOOL_NAMES, registerSamuelOsTools } from "./tools.js";
 import { listMailThreads, readMailThread, searchMailThreads } from "./mail.js";
 import {
@@ -405,7 +405,7 @@ const makeProvider = (db) => new OAuthProvider({
 // Private connector: nothing it serves belongs in a search index.
 export default {
   async fetch(request, env, ctx) {
-    const response = await makeProvider(env.DB).fetch(request, env, ctx);
+    const response = await makeProvider(env.DB).fetch(await trimRegistration(request), env, ctx);
     if (response.status === 101) return response;
     const out = new Response(response.body, response);
     out.headers.set("x-robots-tag", "noindex, nofollow");

@@ -1,8 +1,18 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost } from "../../mcp/src/consent.js";
+import { authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost, trimRegistration } from "../../mcp/src/consent.js";
 
 describe("MCP connector consent", () => {
+  it("keeps only Gemini's real callback out of the six it registers", async () => {
+    const six = ["", "-test", "-sandbox"].flatMap((host) => ["r", "a"].map((path) => `https://oauth-redirect${host}.googleusercontent.com/${path}/user_bound_custom-mcp-123-hub`));
+    const trim = async (body) => (await trimRegistration(new Request("https://mcp.test/oauth/register", { method: "POST", body }))).text();
+    const uris = async (list) => JSON.parse(await trim(JSON.stringify({ client_name: "Google", redirect_uris: list }))).redirect_uris;
+    expect(await uris(six)).toEqual([six[0]]);
+    expect(await uris([...six, "https://evil.example/cb"])).toEqual([six[0], "https://evil.example/cb"]);
+    expect(await uris(six.slice(1))).toEqual(six.slice(1));
+    expect(await trim("not json")).toBe("not json");
+  });
+
   it("accepts only Claude, ChatGPT, Gemini, Grok Bot and loopback redirects", () => {
     expect(redirectAllowed("https://claude.ai/api/mcp/auth_callback")).toBe(true);
     expect(redirectAllowed("https://chatgpt.com/connector_platform_oauth_redirect")).toBe(true);

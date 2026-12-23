@@ -11,6 +11,30 @@ const GROK_BOT_SCHEME = "cursor://anysphere.cursor-mcp/oauth/callback";
 // gives a person's own Gemini connector is accepted.
 const isGemini = (url) => url.origin === "https://oauth-redirect.googleusercontent.com" && url.pathname.startsWith("/r/user_bound_custom-mcp-");
 
+// Gemini registers six callbacks: its real one, and the same path on Google's
+// undocumented test hosts and under /a/. Only the real one is kept, because
+// one refused address refuses the whole registration.
+export function dropGeminiTwins(uris) {
+  const kept = uris.filter((uri) => URL.canParse(uri) && isGemini(new URL(uri)));
+  const twins = new Set(kept.flatMap((uri) => ["", "-test", "-sandbox"].flatMap((host) => ["r", "a"].map((path) =>
+    uri.replace("https://oauth-redirect.googleusercontent.com/r/", `https://oauth-redirect${host}.googleusercontent.com/${path}/`)))));
+  return uris.filter((uri) => kept.includes(uri) || !twins.has(uri));
+}
+
+export async function trimRegistration(request) {
+  if (request.method !== "POST" || new URL(request.url).pathname !== "/oauth/register") return request;
+  if (Number(request.headers.get("content-length")) > 65536) return request;
+  const text = await request.text();
+  let body = text;
+  try {
+    const data = JSON.parse(text);
+    if (Array.isArray(data?.redirect_uris)) body = JSON.stringify({ ...data, redirect_uris: dropGeminiTwins(data.redirect_uris) });
+  } catch { /* the provider answers malformed requests */ }
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  return new Request(request.url, { method: "POST", headers, body });
+}
+
 export function redirectAllowed(uri) {
   if (uri === GROK_BOT_SCHEME) return true;
   let url;
