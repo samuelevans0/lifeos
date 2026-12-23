@@ -7,11 +7,15 @@ export const ALLOWED_REDIRECT_HOSTS = ["claude.ai", "chatgpt.com", "grok.com", "
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 const GROK_BOT_SCHEME = "cursor://anysphere.cursor-mcp/oauth/callback";
 
+// Google sends every linked service through this one host, so only the path it
+// gives a person's own Gemini connector is accepted.
+const isGemini = (url) => url.origin === "https://oauth-redirect.googleusercontent.com" && url.pathname.startsWith("/r/user_bound_custom-mcp-");
+
 export function redirectAllowed(uri) {
   if (uri === GROK_BOT_SCHEME) return true;
   let url;
   try { url = new URL(uri); } catch { return false; }
-  if (url.protocol === "https:") return ALLOWED_REDIRECT_HOSTS.includes(url.hostname);
+  if (url.protocol === "https:") return ALLOWED_REDIRECT_HOSTS.includes(url.hostname) || isGemini(url);
   return url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname);
 }
 
@@ -29,7 +33,7 @@ export const REGISTER_LIMIT = { name: "mcp-register ", limit: 5, totalLimit: 10,
 export async function checkRegistration({ clientMetadata, request }, db) {
   const uris = Array.isArray(clientMetadata?.redirect_uris) ? clientMetadata.redirect_uris : [];
   if (!uris.length || !uris.every(redirectAllowed)) {
-    return { code: "invalid_redirect_uri", description: "This connector only accepts Claude, ChatGPT, and Grok Bot.", status: 403 };
+    return { code: "invalid_redirect_uri", description: "This connector only accepts Claude, ChatGPT, Gemini, and Grok Bot.", status: 403 };
   }
   if (await countAttempt(db, request, REGISTER_LIMIT)) {
     return { code: "temporarily_unavailable", description: "Too many registrations. Try again in an hour.", status: 429 };
@@ -39,7 +43,10 @@ export async function checkRegistration({ clientMetadata, request }, db) {
 // Browsers apply form-action to the redirect after the form too, so the
 // assistant's own callback has to be listed or the sign-in never finishes.
 export function consentHeaders(redirectUri) {
-  const target = redirectUri === GROK_BOT_SCHEME ? "cursor:" : new URL(redirectUri).origin;
+  // Gemini's callback forwards to a google.com page, and form-action covers every hop.
+  const target = redirectUri === GROK_BOT_SCHEME ? "cursor:"
+    : isGemini(new URL(redirectUri)) ? "https://oauth-redirect.googleusercontent.com https://*.google.com"
+    : new URL(redirectUri).origin;
   return {
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${target}; base-uri 'none'; frame-ancestors 'none'`,

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { authorizePage, checkRegistration, consentHeaders, redirectAllowed, redirectHost } from "../../mcp/src/consent.js";
 
 describe("MCP connector consent", () => {
-  it("accepts only Claude, ChatGPT, Grok Bot and loopback redirects", () => {
+  it("accepts only Claude, ChatGPT, Gemini, Grok Bot and loopback redirects", () => {
     expect(redirectAllowed("https://claude.ai/api/mcp/auth_callback")).toBe(true);
     expect(redirectAllowed("https://chatgpt.com/connector_platform_oauth_redirect")).toBe(true);
     expect(redirectAllowed("https://www.cursor.com/agents/mcp/oauth/callback")).toBe(true);
@@ -11,6 +11,9 @@ describe("MCP connector consent", () => {
     expect(redirectAllowed("cursor://anysphere.cursor-mcp/oauth/callback")).toBe(true);
     expect(redirectAllowed("http://127.0.0.1:8790/callback")).toBe(true);
     expect(redirectAllowed("http://localhost:33418/callback")).toBe(true);
+    expect(redirectAllowed("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-123-samuelos")).toBe(true);
+    expect(redirectAllowed("https://oauth-redirect.googleusercontent.com/r/someone-elses-project")).toBe(false);
+    expect(redirectAllowed("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-/../other")).toBe(false);
     expect(redirectAllowed("https://evil.example/callback")).toBe(false);
     expect(redirectAllowed("cursor://evil.example/callback")).toBe(false);
     expect(redirectAllowed("https://claude.ai.evil.example/cb")).toBe(false);
@@ -46,6 +49,7 @@ describe("MCP connector consent", () => {
   it("lets the browser return to the app that asked, and nowhere else", () => {
     const formAction = (uri) => consentHeaders(uri)["content-security-policy"].match(/form-action ([^;]+)/)[1];
     expect(formAction("https://chatgpt.com/connector/oauth/abc")).toBe("'self' https://chatgpt.com");
+    expect(formAction("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-123-samuelos")).toBe("'self' https://oauth-redirect.googleusercontent.com https://*.google.com");
     expect(formAction("cursor://anysphere.cursor-mcp/oauth/callback")).toBe("'self' cursor:");
   });
 });

@@ -331,7 +331,7 @@ const defaultHandler = {
 
     // Covers clients that arrive by metadata document as well as registered ones.
     if (!redirectAllowed(oauthRequest.redirectUri)) {
-      return new Response("This connector only accepts Claude, ChatGPT, and Grok Bot.", { status: 403, headers: { "x-frame-options": "DENY" } });
+      return new Response("This connector only accepts Claude, ChatGPT, Gemini, and Grok Bot.", { status: 403, headers: { "x-frame-options": "DENY" } });
     }
     const client = await env.OAUTH_PROVIDER.lookupClient(oauthRequest.clientId).catch(() => null);
     const shown = { clientName: client?.clientName || "", redirectHost: redirectHost(oauthRequest.redirectUri) };

@@ -1,6 +1,6 @@
 # SamuelOS MCP
 
-Remote, OAuth-protected SamuelOS access for Claude, ChatGPT, and Grok Bot. The existing
+Remote, OAuth-protected SamuelOS access for Claude, ChatGPT, Gemini, and Grok Bot. The existing
 `samuelos-mail-mcp` Worker name and `/mcp` URL remain unchanged, so existing
 Mail connections can reconnect to request the expanded scopes.
 
@@ -60,7 +60,7 @@ explicitly approved it.
    Do not put either in git or a local `.dev.vars` file.
 6. Add the deployed `https://samuelos-mail-mcp.samuellevans.workers.dev/mcp`
    URL as a custom remote connector in Claude, a custom MCP app in ChatGPT,
-   or a custom connector in Grok Bot, then complete the authorization form.
+   a custom app in Gemini, or a custom connector in Grok Bot, then complete the authorization form.
 
 The access code is used only to establish OAuth. MCP clients receive rotating,
 revocable OAuth tokens stored in `OAUTH_KV`; they do not receive the access
