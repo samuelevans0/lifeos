@@ -62,6 +62,9 @@ explicitly approved it.
    URL as a custom remote connector in Claude, a custom MCP app in ChatGPT,
    a custom app in Gemini, or a custom connector in Grok Bot, then complete the authorization form.
 
+In Gemini, add it on a computer at gemini.google.com (Settings, Connected Apps, Custom apps). Only
+the callback path Google gives a personal custom app is accepted, not the whole redirect host.
+
 The access code is used only to establish OAuth. MCP clients receive rotating,
 revocable OAuth tokens stored in `OAUTH_KV`; they do not receive the access
 code, Mail delivery secrets, or the SamuelOS password. Reconnect an existing
