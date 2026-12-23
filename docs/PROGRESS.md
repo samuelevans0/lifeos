@@ -307,6 +307,10 @@ Most of this code landed in auto-sync commits: redesign e96881c, Apple Pay 117a6
 
 The SamuelOS MCP OAuth allow-list now accepts Grok Bot redirects (`grok.com`, `www.cursor.com`, and `cursor://anysphere.cursor-mcp/oauth/callback`) as well as Claude and ChatGPT. Connector Worker `3124f8fe-4ca2-4171-82a8-3b914ae039df` passed `ship`. Rollback is the previous Worker version.
 
+## 2026-12-23 Gemini can connect
+
+The connector accepts Gemini's own callback path on `oauth-redirect.googleusercontent.com` and lets the sign-in continue to google.com. The code landed in auto-sync commit f860b41. Not checked: a real Gemini sign-in.
+
 ## 2026-12-23 Connector sign-in could not return to the assistant
 
 Chromium applies CSP `form-action` to the redirect after the consent form, so `'self'` alone blocked the return to ChatGPT. `consentHeaders(redirectUri)` now lists the asking app's callback origin.
