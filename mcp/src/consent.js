@@ -3,10 +3,12 @@ import { countAttempt } from "../../src/lib/attempts.js";
 
 // Only the AI apps Samuel uses may receive an authorization code; loopback
 // covers local tools on his own machine (Claude Code, the verify script).
-export const ALLOWED_REDIRECT_HOSTS = ["claude.ai", "chatgpt.com"];
+export const ALLOWED_REDIRECT_HOSTS = ["claude.ai", "chatgpt.com", "grok.com", "www.grok.com", "cursor.com", "www.cursor.com"];
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+const GROK_BOT_SCHEME = "cursor://anysphere.cursor-mcp/oauth/callback";
 
 export function redirectAllowed(uri) {
+  if (uri === GROK_BOT_SCHEME) return true;
   let url;
   try { url = new URL(uri); } catch { return false; }
   if (url.protocol === "https:") return ALLOWED_REDIRECT_HOSTS.includes(url.hostname);
@@ -27,7 +29,7 @@ export const REGISTER_LIMIT = { name: "mcp-register ", limit: 5, totalLimit: 10,
 export async function checkRegistration({ clientMetadata, request }, db) {
   const uris = Array.isArray(clientMetadata?.redirect_uris) ? clientMetadata.redirect_uris : [];
   if (!uris.length || !uris.every(redirectAllowed)) {
-    return { code: "invalid_redirect_uri", description: "This connector only accepts Claude and ChatGPT.", status: 403 };
+    return { code: "invalid_redirect_uri", description: "This connector only accepts Claude, ChatGPT, and Grok Bot.", status: 403 };
   }
   if (await countAttempt(db, request, REGISTER_LIMIT)) {
     return { code: "temporarily_unavailable", description: "Too many registrations. Try again in an hour.", status: 429 };
