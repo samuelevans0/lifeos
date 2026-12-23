@@ -303,6 +303,10 @@ Most of this code landed in auto-sync commits: redesign e96881c, Apple Pay 117a6
   health 200. A real signed-in Gmail interaction was not run in the assistant
   browser.
 
+## 2026-12-23 Grok Bot connector redirects
+
+The SamuelOS MCP OAuth allow-list now accepts Grok Bot redirects (`grok.com`, `www.cursor.com`, and `cursor://anysphere.cursor-mcp/oauth/callback`) as well as Claude and ChatGPT. Connector Worker `3124f8fe-4ca2-4171-82a8-3b914ae039df` passed `ship`. Rollback is the previous Worker version.
+
 ## Mail MCP connector
 
 - A separate Cloudflare Worker in `mcp/` exposes SamuelOS Mail to remote MCP
