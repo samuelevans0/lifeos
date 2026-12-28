@@ -138,7 +138,9 @@ export async function handleSearchMail(request, env, url) {
 export async function handleGetMailSettings(request, env) {
   const settings = await getMailSettings(env.DB);
   const label = farmLabel(env);
-  return json(label ? { ...settings, farmLabel: label } : settings, 200, { "Cache-Control": "private, no-store" });
+  if (label) settings.farmLabel = label;
+  else if (env.FARM_MAIL_LABEL?.trim()) settings.farmPending = env.FARM_MAIL_LABEL.trim();
+  return json(settings, 200, { "Cache-Control": "private, no-store" });
 }
 
 export async function handleSetMailSettings(request, env) {

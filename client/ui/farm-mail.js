@@ -19,11 +19,12 @@ function button(text, action) {
   return el;
 }
 
-export function farmSwitch(label, status) {
+export function farmSwitch(label, status, pending) {
   const row = node("label", "settings-toggle-row");
   const input = node("input", "settings-checkbox check");
   input.type = "checkbox";
-  input.checked = farmVisible();
+  input.disabled = pending;
+  input.checked = !pending && farmVisible();
   input.addEventListener("change", () => {
     try {
       localStorage.setItem(preference, input.checked ? "on" : "off");
@@ -33,7 +34,7 @@ export function farmSwitch(label, status) {
       status.textContent = "Couldn’t save this setting on this device.";
     }
   });
-  row.append(input, node("span", "", "Show " + label + " inbox on this device"));
+  row.append(input, node("span", "", pending ? label + " inbox (setup pending)" : "Show " + label + " inbox on this device"));
   return row;
 }
 

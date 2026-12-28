@@ -1281,7 +1281,9 @@ function buildMailSection(fetchImpl) {
 
   getMailSettings(fetchImpl)
     .then((body) => {
-      if (owner && body.farmLabel) wrap.insertBefore(farmSwitch(body.farmLabel, status), aiSendRow);
+      if (owner && (body.farmLabel || body.farmPending)) {
+        wrap.insertBefore(farmSwitch(body.farmLabel || body.farmPending, status, !!body.farmPending), aiSendRow);
+      }
       toggleInput.checked = !!body.pushEnabled;
       aiSendInput.checked = !!body.aiSendEnabled;
     })
