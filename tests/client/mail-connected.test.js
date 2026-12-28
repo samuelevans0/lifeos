@@ -96,8 +96,8 @@ it("paints a saved unified inbox before account discovery or Gmail responds", ()
   const handle = mountAllInboxes(root, {
     fetchImpl: pending, onOpenNative: () => {}, onOpenConnected: () => {},
   });
-  expect(root.children[4].childElementCount).toBe(1);
-  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Already here");
+  expect(root.children[5].childElementCount).toBe(1);
+  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Already here");
   handle.destroy();
   sidebar.destroy();
 
@@ -168,9 +168,9 @@ it("combines native and Gmail conversations with the same avatar and checkbox ro
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(2));
-  expect(root.children[4].children[0].children).toHaveLength(3);
-  expect(root.children[4].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
+  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(2));
+  expect(root.children[5].children[0].children).toHaveLength(3);
+  expect(root.children[5].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
   root.children[1].children[0].checked = true;
   root.children[1].children[0].change();
   root.children[1].children[1].children[2].click();
@@ -190,9 +190,9 @@ it("keeps the native inbox visible when connected account listing fails", async 
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(1));
-  expect(root.children[2].textContent).toContain("could not be loaded");
-  expect(root.children[3].hidden).toBe(false);
+  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
+  expect(root.children[3].textContent).toContain("could not be loaded");
+  expect(root.children[4].hidden).toBe(false);
   handle.destroy();
 });
 
@@ -212,9 +212,9 @@ it("keeps saved conversations visible while a background account refresh fails",
     : Response.json(path === "/api/mail/addresses" ? { addresses: [] } : { threads: [] });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[2].textContent).toContain("could not be loaded"));
-  expect(root.children[4].childElementCount).toBe(1);
-  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Saved conversation");
+  await vi.waitFor(() => expect(root.children[3].textContent).toContain("could not be loaded"));
+  expect(root.children[5].childElementCount).toBe(1);
+  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Saved conversation");
   handle.destroy();
 });
 
@@ -259,4 +259,31 @@ it("retries a failed connected-account conversation without leaving Mail", async
   await vi.waitFor(() => expect(root.children[1].textContent).toBe("Gmail conversation"));
   expect(root.children[3].hidden).toBe(true);
   unmount();
+});
+
+it("switches All inboxes to Sent across accounts and ignores a late Inbox response", async () => {
+  vi.stubGlobal("document", { createElement: node, createElementNS: node });
+  const root = node();
+  let finish;
+  const fetchImpl = vi.fn(async path => {
+    if (path === "/api/mail/accounts") return Response.json({ accounts: [{ id: "g1" }, { id: "o1" }] });
+    if (path === "/api/mail/addresses") return Response.json({ addresses: [] });
+    if (path.endsWith("folder_id=inbox")) return new Promise(resolve => { finish = resolve; });
+    return Response.json({ threads: [{ id: path, sender: "Sam", subject: path, lastMessageAt: 100 }] });
+  });
+  const handle = mountAllInboxes(root, { fetchImpl });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  const tabs = root.children.find(el => el.className === "ml-connected-tabs");
+  expect(tabs?.children[1].textContent).toBe("Sent");
+  tabs.children[1].click();
+  const subjects = () => root.children[5].children.map(row => row.children[2].children[1].textContent);
+  await vi.waitFor(() => expect(subjects()).toEqual([
+    "/api/mail/threads?folder_id=sent", "/api/mail/accounts/g1/inbox?folder=sent", "/api/mail/accounts/o1/inbox?folder=sent",
+  ]));
+  finish(Response.json({ threads: [] }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(subjects()).toHaveLength(3);
+  tabs.children[0].click();
+  expect(subjects()).toEqual([]);
+  handle.destroy();
 });

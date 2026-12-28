@@ -3,13 +3,18 @@
 // parsing lives in src/mail/ingest.js, route shaping in src/api/mail.js and
 // src/api/mail-compose.js, the same split src/db/tempmail.js documents.
 
+// Older conversations that started in Sent can already contain inbound replies.
+const inboxCondition = `(t.folder_id = 'inbox' OR (t.folder_id = 'sent' AND EXISTS (
+  SELECT 1 FROM mail_messages r WHERE r.thread_id = t.id AND r.direction = 'in'
+)))`;
+
 function rowToFolder(r) {
   return { id: r.id, name: r.name, isSystem: !!r.is_system, sortOrder: r.sort_order, unreadCount: r.unread_total ?? 0 };
 }
 
 export async function listFolders(db) {
   const { results } = await db.prepare(
-    `SELECT f.*, COALESCE((SELECT SUM(unread_count) FROM mail_threads WHERE folder_id = f.id), 0) AS unread_total
+    `SELECT f.*, COALESCE((SELECT SUM(unread_count) FROM mail_threads t WHERE CASE WHEN f.id = 'inbox' THEN ${inboxCondition} ELSE t.folder_id = f.id END), 0) AS unread_total
      FROM mail_folders f ORDER BY f.sort_order ASC`
   ).all();
   return results.map(rowToFolder);
@@ -20,7 +25,7 @@ export async function listFolders(db) {
 // exposes to the Mail sidebar, kept as a small direct query for push paths.
 export async function unreadInboxCount(db) {
   const row = await db.prepare(
-    "SELECT COALESCE(SUM(unread_count), 0) AS unread_total FROM mail_threads WHERE folder_id = 'inbox'"
+    `SELECT COALESCE(SUM(unread_count), 0) AS unread_total FROM mail_threads t WHERE ${inboxCondition}`
   ).first();
   return Number(row?.unread_total) || 0;
 }
@@ -61,12 +66,10 @@ export async function getAddressById(db, id) {
   return row ? { id: row.id, localPart: row.local_part, label: row.label, active: !!row.active } : null;
 }
 
-// Primary match: walk References (falling back to In-Reply-To) looking for
-// an existing message whose message_id_hdr we've seen. No subject-similarity
-// fallback -- see the design doc §4.3 and this plan's Global Constraints.
+// Prefer the direct parent, then the nearest known ancestor. Never merge by subject.
 export async function resolveThread(db, { messageIdHdr, inReplyToHdr, referencesHdr, subject, now, direction = "in" }) {
   const refs = (referencesHdr || "").match(/<[^>]+>/g) || [];
-  const candidates = refs.length ? refs : (inReplyToHdr ? [inReplyToHdr.trim()] : []);
+  const candidates = new Set([inReplyToHdr?.trim(), ...refs.reverse()].filter(Boolean));
   for (const candidate of candidates) {
     const hit = await db.prepare("SELECT thread_id FROM mail_messages WHERE message_id_hdr = ? LIMIT 1")
       .bind(candidate).first();
@@ -225,7 +228,14 @@ function mapThreadRow(t) {
 export async function listThreads(db, { folderId, cursor, pageSize = 50 }) {
   const conds = [];
   const binds = [];
-  if (folderId) { conds.push("t.folder_id = ?"); binds.push(folderId); }
+  if (folderId === "sent") {
+    // Preserve the existing outbox (including scheduled and failed messages).
+    conds.push(`(t.folder_id = 'sent' OR (t.folder_id != 'trash' AND EXISTS (
+      SELECT 1 FROM mail_messages s WHERE s.thread_id = t.id AND s.direction = 'out'
+    )))`);
+  } else if (folderId === "inbox") {
+    conds.push(inboxCondition);
+  } else if (folderId) { conds.push("t.folder_id = ?"); binds.push(folderId); }
   if (cursor) {
     const i = cursor.indexOf(":");
     const ts = parseInt(cursor.slice(0, i), 10);

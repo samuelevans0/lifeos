@@ -239,13 +239,10 @@ function inboxShell(el, titleText, fetchImpl) {
     }
     run("trash");
   });
-  return { status, retry, list, add, clear, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
+  return { heading, status, retry, list, add, clear, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
 }
 
-export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
-  const native = account.provider === "samuelos";
-  const shell = inboxShell(el, account.email, fetchImpl);
-  const { status, retry, list } = shell;
+function folderTabs(el, status, select) {
   const tabs = document.createElement("div");
   tabs.className = "ml-connected-tabs";
   const inboxTab = document.createElement("button");
@@ -257,6 +254,20 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
     tabs.append(button);
   }
   el.insertBefore(tabs, status);
+  function activate(folder) {
+    inboxTab.setAttribute("aria-current", folder === "inbox" ? "page" : "false");
+    sentTab.setAttribute("aria-current", folder === "sent" ? "page" : "false");
+  }
+  for (const [button, folder] of [[inboxTab, "inbox"], [sentTab, "sent"]]) {
+    button.addEventListener("click", () => { activate(folder); select(folder); });
+  }
+  activate("inbox");
+}
+
+export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
+  const native = account.provider === "samuelos";
+  const shell = inboxShell(el, account.email, fetchImpl);
+  const { status, retry, list } = shell;
   const more = document.createElement("button");
   more.type = "button";
   more.className = "ml-btn ml-connected-more";
@@ -267,11 +278,6 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
   let folder = "inbox";
   let destroyed = false;
   let requestId = 0;
-
-  function paintTabs() {
-    inboxTab.setAttribute("aria-current", folder === "inbox" ? "page" : "false");
-    sentTab.setAttribute("aria-current", folder === "sent" ? "page" : "false");
-  }
 
   function showCached() {
     const cached = getCachedInbox(`${account.id}:${folder}`);
@@ -320,12 +326,14 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
       }
     } finally { if (currentRequest === requestId) more.disabled = false; }
   }
-  inboxTab.addEventListener("click", () => { folder = "inbox"; paintTabs(); load(true, showCached()); });
-  sentTab.addEventListener("click", () => { folder = "sent"; paintTabs(); load(true, showCached()); });
+  folderTabs(el, status, next => {
+    folder = next;
+    more.hidden = true;
+    load(true, showCached());
+  });
   more.addEventListener("click", () => load());
   retry.addEventListener("click", () => load(true));
   shell.setRefresh(() => load(true));
-  paintTabs();
   load(true, showCached());
   return { refresh: ({ background = false } = {}) => background && shell.hasSelection()
     ? Promise.resolve() : load(true, background), destroy: () => { destroyed = true; requestId++; } };
@@ -340,12 +348,20 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   const { status, retry } = shell;
   let destroyed = false;
   let requestId = 0;
-  const cached = getCachedInbox("all");
-  if (cached) {
-    for (const thread of cached) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+  let folder = "inbox";
+  function switchFolder(next) {
+    folder = next;
+    shell.heading.textContent = folder === "sent" ? "All sent mail" : "All inboxes";
+    shell.clear();
+    const cached = getCachedInbox(folder === "sent" ? "all:sent" : "all");
+    for (const thread of cached || []) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
     status.textContent = "";
+    refresh({ background: !!cached });
   }
+  folderTabs(el, status, switchFolder);
   async function refresh({ background = false } = {}) {
+    const key = folder === "sent" ? "all:sent" : "all";
+    const cached = getCachedInbox(key);
     const currentRequest = ++requestId;
     if (!background && !cached) status.textContent = "Loading mail…";
     status.classList.remove("ml-note-bad", "ml-empty-inbox");
@@ -355,11 +371,12 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
         fetchJson(fetchImpl, "/api/mail/accounts").catch(() => ({ accounts: [], failed: true })),
         fetchJson(fetchImpl, "/api/mail/addresses").catch(() => ({ addresses: [] })),
       ]);
+      if (destroyed || currentRequest !== requestId) return;
       const nativeEmail = addressesResult.addresses?.length === 1
         ? addressesResult.addresses[0].email || "LifeOS mail" : "LifeOS mail";
       const sources = await Promise.allSettled([
-        fetchJson(fetchImpl, "/api/mail/threads?folder_id=inbox"),
-        ...accountsResult.accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox`)),
+        fetchJson(fetchImpl, `/api/mail/threads?folder_id=${folder}`),
+        ...accountsResult.accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox${folder === "sent" ? "?folder=sent" : ""}`)),
       ]);
       if (destroyed || currentRequest !== requestId) return;
       const threads = [];
@@ -376,7 +393,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
         shell.clear();
         for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
       }
-      if (!failed && !partial) saveCachedInbox("all", threads);
+      if (!failed && !partial) saveCachedInbox(key, threads);
       status.textContent = failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
@@ -393,7 +410,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   }
   retry.addEventListener("click", refresh);
   shell.setRefresh(refresh);
-  refresh({ background: !!cached });
+  switchFolder("inbox");
   return { refresh: (options = {}) => options.background && shell.hasSelection()
     ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };
 }

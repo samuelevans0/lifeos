@@ -130,6 +130,10 @@ it("insertInboundMessage bumps thread counters and stays searchable; insertOutbo
   expect(thread.messageCount).toBe(2);
   expect(thread.unreadCount).toBe(1); // outbound never increments unread
   expect(thread.lastMessageAt).toBe(200);
+  await updateOutboundStatus(env.DB, "m2", { status: "sent", sentAt: 200 });
+  for (const folderId of ["inbox", "sent"]) {
+    expect((await listThreads(env.DB, { folderId })).threads.map(t => t.id)).toEqual([threadId]);
+  }
 
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_search").first();
   expect(n.n).toBe(2);

@@ -66,3 +66,21 @@ it("is reachable with no session cookie", async () => {
   const res = await postWebhook(body);
   expect(res.status).not.toBe(403); // would be 403 if the origin gate ran first
 });
+
+it("matches replies to the delivered Message-ID even with stale References and shows both sides", async () => {
+  const { resolveThread, insertInboundMessage, listThreads, getThread, unreadInboxCount } = await import("../../src/db/mail.js");
+  await env.DB.prepare("UPDATE mail_threads SET folder_id = 'sent'").run();
+  await postWebhook(JSON.stringify({ type: "email.sent", data: { email_id: "rs_1", message_id: "actual@provider.test" } }));
+  const headers = { messageIdHdr: "<reply@test>", inReplyToHdr: "<actual@provider.test>", referencesHdr: "<old@test>" };
+  const { threadId } = await resolveThread(env.DB, { ...headers, subject: "Re: s", now: 2 });
+  expect(threadId).toBe("t1");
+  await insertInboundMessage(env.DB, {
+    ...headers, id: "m2", threadId, addressId: null, fromAddr: "a@test.com", fromName: null, toAddrs: "me@test.com",
+    subject: "Re: s", textBody: "reply", htmlBody: null, snippet: "reply", r2RawKey: null, sizeBytes: 5, createdAt: 2,
+  });
+  for (const folderId of ["inbox", "sent"]) {
+    expect((await listThreads(env.DB, { folderId })).threads.map(t => t.id)).toEqual(["t1"]);
+  }
+  expect(await unreadInboxCount(env.DB)).toBe(1);
+  expect((await getThread(env.DB, threadId)).messages.map(m => m.direction)).toEqual(["out", "in"]);
+});
