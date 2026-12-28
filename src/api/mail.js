@@ -1,3 +1,4 @@
+import { farmLabel } from "./farm-mail.js";
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
   listFolders, createFolder, renameFolder, deleteFolder, listAddresses,
@@ -135,7 +136,9 @@ export async function handleSearchMail(request, env, url) {
 }
 
 export async function handleGetMailSettings(request, env) {
-  return json(await getMailSettings(env.DB));
+  const settings = await getMailSettings(env.DB);
+  const label = farmLabel(env);
+  return json(label ? { ...settings, farmLabel: label } : settings, 200, { "Cache-Control": "private, no-store" });
 }
 
 export async function handleSetMailSettings(request, env) {

@@ -1,3 +1,4 @@
+import { handleFarmMail } from "./api/farm-mail.js";
 import { life } from "./api/life.js";
 import { handleHostHabitShare, handleGuestHabitShare } from "./api/habit-sharing.js";
 import { BUILD_ID } from "./build-id.js";
@@ -208,6 +209,7 @@ async function route(request, env, ctx) {
   // Phase 5b. All session-gated by the block above -- deliberately absent
   // from OPEN_PATHS, and tests/server/mail-api.test.js enumerates each route
   // to pin that. Compose/send routes (Task 11) join this block later.
+  if (path === "/api/mail/farm") return handleFarmMail(request, env, url);
   if (path === "/api/mail/folders" && method === "GET") return handleListFolders(request, env);
   if (path === "/api/mail/addresses" && method === "GET") return handleListMailAddresses(request, env);
   if (path === "/api/mail/accounts" && method === "GET") return handleListConnectedAccounts(request, env);
