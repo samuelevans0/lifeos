@@ -150,11 +150,11 @@ export async function claimMailRetry(db, id, now, limit, cooldown) {
 
 export async function insertOutboundMessage(db, row, limit = SEND_DAILY_MAX, cooldown = SEND_COOLDOWN_SECONDS) {
   const inserted = await db.prepare(
-    `INSERT INTO mail_messages (id, thread_id, address_id, direction, from_addr, to_addrs, cc_addrs,
+    `INSERT INTO mail_messages (id, thread_id, address_id, direction, from_addr, to_addrs, cc_addrs, bcc_addrs,
        subject, text_body, message_id_hdr, in_reply_to_hdr, references_hdr, status, scheduled_at, read_at, created_at)
-     SELECT ?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${outboundBudget} RETURNING id`
+     SELECT ?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${outboundBudget} RETURNING id`
   ).bind(
-    row.id, row.threadId, row.addressId, row.fromAddr, row.toAddrs, row.ccAddrs,
+    row.id, row.threadId, row.addressId, row.fromAddr, row.toAddrs, row.ccAddrs, row.bccAddrs ?? null,
     row.subject, row.textBody, row.messageIdHdr, row.inReplyToHdr, row.referencesHdr,
     row.scheduledAt ? null : "sending", row.scheduledAt ?? null, row.createdAt, row.createdAt,
     ...budgetArgs(row.createdAt, limit, cooldown),

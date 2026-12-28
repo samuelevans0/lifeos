@@ -61,6 +61,7 @@ export async function dispatch(env, id) {
     res = await sendEmail(env, {
       from: row.from_addr, to: JSON.parse(row.to_addrs),
       cc: row.cc_addrs ? JSON.parse(row.cc_addrs) : undefined,
+      bcc: row.bcc_addrs ? JSON.parse(row.bcc_addrs) : undefined,
       subject: row.subject || "", text: row.text_body,
       ...(Object.keys(headers).length ? { headers } : {}),
       ...(resendAttachments ? { attachments: resendAttachments } : {}),
@@ -95,8 +96,9 @@ export async function handleCompose(request, env) {
   if (!from || !from.active) return json({ error: "pick a valid from address" }, 400);
   const to = toList(body.to);
   const cc = toList(body.cc);
-  if (!to.length || to.length + cc.length > RECIPIENTS_MAX) return json({ error: "between 1 and 20 recipients" }, 400);
-  for (const r of [...to, ...cc]) if (!isEmail(r)) return json({ error: `invalid recipient: ${r}` }, 400);
+  const bcc = toList(body.bcc);
+  if (!to.length || to.length + cc.length + bcc.length > RECIPIENTS_MAX) return json({ error: "between 1 and 20 recipients" }, 400);
+  for (const r of [...to, ...cc, ...bcc]) if (!isEmail(r)) return json({ error: `invalid recipient: ${r}` }, 400);
   const subject = typeof body.subject === "string" ? body.subject.slice(0, 200) : "";
   const text = typeof body.text === "string" ? body.text : "";
   if (!text.trim()) return json({ error: "message text is required" }, 400);
@@ -132,6 +134,7 @@ export async function handleCompose(request, env) {
   const inserted = await insertOutboundMessage(env.DB, {
     id, threadId, addressId: from.id, fromAddr: `${from.localPart}@${domain}`,
     toAddrs: JSON.stringify(to), ccAddrs: cc.length ? JSON.stringify(cc) : null,
+    bccAddrs: bcc.length ? JSON.stringify(bcc) : null,
     subject, textBody: text, messageIdHdr, inReplyToHdr, referencesHdr, createdAt: now, scheduledAt,
   }, SEND_DAILY_MAX, SEND_COOLDOWN_SECONDS);
   if (!inserted) {

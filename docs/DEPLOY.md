@@ -680,3 +680,5 @@ back automatically if production fails its check.
   (index for the send cooldown and daily cap) and
   `2026-12-11-session-devices.sql` (device name and last seen in Active
   sessions).
+- Applied 2026-12-28 to both: `2026-12-28-mail-bcc.sql` (Bcc on outbound
+  mail, stored so scheduled and retried sends still include it).

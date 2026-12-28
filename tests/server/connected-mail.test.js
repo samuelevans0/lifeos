@@ -188,3 +188,24 @@ it("moves only inbox copies of an Outlook conversation to the chosen folder", as
   }, "work");
   expect(moves).toEqual([["https://graph.microsoft.com/v1.0/me/messages/inbound/move", { destinationId: "work" }]]);
 });
+
+it("sends Bcc through Gmail, Outlook and Outlook replies", async () => {
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, init });
+    return Response.json({ id: "draft-id" });
+  };
+  const input = { to: ["friend@test.com"], cc: [], bcc: ["hidden@test.com"], subject: "Hi", text: "Hello" };
+  const hidden = [{ emailAddress: { address: "hidden@test.com" } }];
+
+  await sendProviderMail(gmail, "access", input, fakeFetch);
+  const raw = JSON.parse(calls[0].init.body).raw.replace(/-/g, "+").replace(/_/g, "/");
+  expect(atob(raw)).toContain("\r\nBcc: hidden@test.com\r\n");
+
+  await sendProviderMail(outlook, "access", input, fakeFetch);
+  expect(JSON.parse(calls[1].init.body).message.bccRecipients).toEqual(hidden);
+
+  await sendProviderMail(outlook, "access", { ...input, replyMessageId: "m1" }, fakeFetch);
+  const [patch] = calls.filter((c) => c.init.method === "PATCH");
+  expect(JSON.parse(patch.init.body).bccRecipients).toEqual(hidden);
+});

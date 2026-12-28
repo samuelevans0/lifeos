@@ -221,6 +221,7 @@ CREATE TABLE mail_messages (
   from_name        TEXT,
   to_addrs         TEXT,
   cc_addrs         TEXT,
+  bcc_addrs        TEXT,
   subject          TEXT,
   text_body        TEXT,
   html_body        TEXT,

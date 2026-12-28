@@ -81,3 +81,9 @@ it("verifyResendWebhook rejects a stale timestamp and missing headers", async ()
   const bareRequest = new Request("https://x.test/webhook");
   expect(await verifyResendWebhook(bareRequest, secret, body)).toBe(false);
 });
+
+it("sendEmail passes bcc to Resend separately from to and cc", async () => {
+  const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "rs_1" }), { status: 200 }));
+  await sendEmail(fakeEnv(), { from: "a@x.com", to: ["b@y.com"], bcc: ["d@y.com"], subject: "s", text: "t" }, fetchImpl);
+  expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ from: "a@x.com", to: ["b@y.com"], bcc: ["d@y.com"], subject: "s", text: "t" });
+});

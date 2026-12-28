@@ -205,7 +205,8 @@ export async function handleConnectedSend(request, env, accountId) {
   const body = await readJson(request);
   const to = Array.isArray(body.to) ? body.to.map((v) => String(v).trim().toLowerCase()).filter(Boolean) : [];
   const cc = Array.isArray(body.cc) ? body.cc.map((v) => String(v).trim().toLowerCase()).filter(Boolean) : [];
-  if (!to.length || to.length + cc.length > 20 || [...to, ...cc].some((v) => !isEmail(v))) {
+  const bcc = Array.isArray(body.bcc) ? body.bcc.map((v) => String(v).trim().toLowerCase()).filter(Boolean) : [];
+  if (!to.length || to.length + cc.length + bcc.length > 20 || [...to, ...cc, ...bcc].some((v) => !isEmail(v))) {
     throw new HttpError(400, "choose 1 to 20 valid recipients");
   }
   const text = typeof body.text === "string" ? body.text.slice(0, 50000) : "";
@@ -213,7 +214,7 @@ export async function handleConnectedSend(request, env, accountId) {
   if (body.attachments?.length) throw new HttpError(400, "connected-account attachments are not available yet");
   const { account, token } = await accountAndToken(env, accountId);
   await sendProviderMail(account, token, {
-    to, cc, text, subject: String(body.subject || "").slice(0, 200),
+    to, cc, bcc, text, subject: String(body.subject || "").slice(0, 200),
     replyThreadId: typeof body.replyThreadId === "string" ? body.replyThreadId : null,
     replyMessageId: typeof body.replyMessageId === "string" ? body.replyMessageId : null,
   });

@@ -260,3 +260,28 @@ describe("send limits", () => {
     expect(sendEmail).toHaveBeenCalledTimes(2);
   });
 });
+
+it("a scheduled send keeps its Bcc until it is dispatched, separate from To and Cc", async () => {
+  const scheduledAt = Math.floor(Date.now() / 1000) + 3600;
+  const res = await authed("/api/mail/compose", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], cc: ["c@y.test"], bcc: ["Hidden@y.test"], subject: "s", text: "t", scheduledAt }),
+  });
+  expect(res.status).toBe(200);
+  const { id } = await res.json();
+  sendEmail.mockResolvedValue({ id: "rs_bcc" });
+  const { dispatch } = await import("../../src/api/mail-compose.js");
+  expect(await dispatch(env, id)).toEqual({ ok: true });
+  expect(sendEmail.mock.calls[0][1]).toMatchObject({ to: ["x@y.test"], cc: ["c@y.test"], bcc: ["hidden@y.test"] });
+});
+
+it("Bcc addresses are validated and count toward the 20-recipient limit", async () => {
+  for (const bcc of [["not-an-email"], Array.from({ length: 20 }, (_, i) => `b${i}@y.test`)]) {
+    const res = await authed("/api/mail/compose", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fromAddressId: "a1", to: ["x@y.test"], bcc, subject: "s", text: "t" }),
+    });
+    expect(res.status).toBe(400);
+  }
+  expect(sendEmail).not.toHaveBeenCalled();
+});

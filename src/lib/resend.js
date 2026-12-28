@@ -16,7 +16,7 @@ export class ResendError extends Error {
   }
 }
 
-export async function sendEmail(env, { from, to, cc, subject, text, headers, attachments }, fetchImpl = fetch) {
+export async function sendEmail(env, { from, to, cc, bcc, subject, text, headers, attachments }, fetchImpl = fetch) {
   let res;
   try {
     res = await fetchImpl("https://api.resend.com/emails", {
@@ -28,6 +28,7 @@ export async function sendEmail(env, { from, to, cc, subject, text, headers, att
       body: JSON.stringify({
         from, to, subject, text,
         ...(cc && cc.length ? { cc } : {}),
+        ...(bcc && bcc.length ? { bcc } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
         ...(attachments && attachments.length ? { attachments } : {}),
       }),

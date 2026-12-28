@@ -334,12 +334,15 @@ function paddedBase64(bytes) {
 export async function sendProviderMail(account, token, input, fetchImpl = fetch) {
   const to = input.to;
   const cc = input.cc || [];
-  if (!Array.isArray(to) || !to.length || to.length + cc.length > 20) throw new Error("choose 1 to 20 recipients");
+  const bcc = input.bcc || [];
+  if (!Array.isArray(to) || !to.length || to.length + cc.length + bcc.length > 20) throw new Error("choose 1 to 20 recipients");
   if (account.provider === "gmail") {
     const headers = [
       `From: ${safeHeader(account.email)}`,
       `To: ${to.map(safeHeader).join(", ")}`,
       ...(cc.length ? [`Cc: ${cc.map(safeHeader).join(", ")}`] : []),
+      // Gmail reads Bcc from the raw message and strips it before delivery.
+      ...(bcc.length ? [`Bcc: ${bcc.map(safeHeader).join(", ")}`] : []),
       `Subject: ${encodedSubject(input.subject)}`,
       "MIME-Version: 1.0",
       'Content-Type: text/plain; charset="UTF-8"',
@@ -378,6 +381,7 @@ export async function sendProviderMail(account, token, input, fetchImpl = fetch)
         body: { contentType: "Text", content: input.text },
         toRecipients: to.map((address) => ({ emailAddress: { address } })),
         ccRecipients: cc.map((address) => ({ emailAddress: { address } })),
+        bccRecipients: bcc.map((address) => ({ emailAddress: { address } })),
       }),
     });
     return providerJson(`${draftUrl}/send`, token, fetchImpl, { method: "POST" });
@@ -389,6 +393,7 @@ export async function sendProviderMail(account, token, input, fetchImpl = fetch)
       body: { contentType: "Text", content: input.text },
       toRecipients: to.map((address) => ({ emailAddress: { address } })),
       ccRecipients: cc.map((address) => ({ emailAddress: { address } })),
+      bccRecipients: bcc.map((address) => ({ emailAddress: { address } })),
     } }),
   });
 }

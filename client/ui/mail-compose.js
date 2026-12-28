@@ -50,6 +50,12 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   ccInput.name = "cc";
   ccInput.inputMode = "email";
 
+  const bccInput = document.createElement("input");
+  bccInput.type = "text";
+  bccInput.className = "ml-input";
+  bccInput.name = "bcc";
+  bccInput.inputMode = "email";
+
   const subjectInput = document.createElement("input");
   subjectInput.type = "text";
   subjectInput.className = "ml-input";
@@ -152,6 +158,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
     labelFor(fromSelect, "ml-compose-from", "From"), fromSelect,
     labelFor(toInput, "ml-compose-to", "To"), toInput,
     labelFor(ccInput, "ml-compose-cc", "Cc"), ccInput,
+    labelFor(bccInput, "ml-compose-bcc", "Bcc"), bccInput,
     labelFor(subjectInput, "ml-compose-subject", "Subject"), subjectInput,
     labelFor(textArea, "ml-compose-message", "Message"), textArea,
     fileLabel, fileInput,
@@ -211,6 +218,7 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
         fromAddressId: fromSelect.value.startsWith("native:") ? fromSelect.value.slice(7) : null,
         to: toInput.value.split(",").map((s) => s.trim()).filter(Boolean),
         cc: ccInput.value.split(",").map((s) => s.trim()).filter(Boolean),
+        bcc: bccInput.value.split(",").map((s) => s.trim()).filter(Boolean),
         subject: subjectInput.value,
         text: textArea.value,
         attachments: uploaded.map((a) => ({ r2Key: a.r2Key, filename: a.filename, mime: a.mime, size: a.size })),
