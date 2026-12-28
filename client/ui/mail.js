@@ -1,3 +1,4 @@
+import { farmVisible, mountFarmInbox, mountFarmMessage, mountFarmCompose } from "./farm-mail.js";
 import { pullToRefresh } from "./pull-to-refresh.js";
 import { appLink } from "./app-link.js";
 // The Mail overlay shell: a folder sidebar, a thread list for whichever
@@ -186,6 +187,12 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.hidden = false;
     updateListVisibility();
     threadEl.textContent = "";
+    if (activeAccount?.provider === "farm") {
+      threadUnmount = mountFarmMessage(threadEl, {
+        fetchImpl, message: thread, onBack: closeThread, onReply: reply => openCompose({ reply }),
+      });
+      return;
+    }
     const current = mountConnectedThread(threadEl, {
       fetchImpl, accountId: thread.accountId, threadId: thread.id, recent, preview: thread,
       onBack: () => { if (threadUnmount === current) closeThread(); },
@@ -212,6 +219,13 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     listEl.hidden = true;
     composeEl.hidden = false;
     composeEl.textContent = "";
+    if (activeAccount?.provider === "farm") {
+      composeUnmount = mountFarmCompose(composeEl, {
+        fetchImpl, account: activeAccount, reply: prefill.reply,
+        onSent: () => { dirty = false; closeCompose(); }, onCancel: closeCompose,
+      });
+      return;
+    }
     composeUnmount = mountCompose(composeEl, {
       fetchImpl,
       prefill: { ...(activeAccount && activeAccount !== "all" && activeAccount.provider !== "samuelos"
@@ -243,6 +257,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   function selectAccount(account) {
     if (!canLeave()) return false;
+    if (account.provider === "farm" && !farmVisible()) return selectAccount("all");
     sidebarHandle?.setActiveAccount(account === "all" ? "all" : account.id);
     activeAccount = account;
     listTitle = account === "all" ? "All inboxes" : account.email;
@@ -252,6 +267,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     clearCompose();
     destroyList();
     listEl.textContent = "";
+    if (account.provider === "farm") {
+      listHandle = mountFarmInbox(listEl, { fetchImpl, account, onOpen: openConnectedThread });
+      setMobileScreen("list");
+      return;
+    }
     listHandle = account === "all"
       ? mountAllInboxes(listEl, {
         fetchImpl, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread,
@@ -380,6 +400,12 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   sidebarHandle = mountFolderSidebar(sidebarEl, {
     fetchImpl, onSelect: selectFolder, onSearch: openSearchResults, onSelectAccount: selectAccount,
+    onFarmHidden() {
+      if (activeAccount?.provider === "farm") {
+        clearCompose();
+        selectAccount("all");
+      }
+    },
     onSelectAddress: selectAddress, onCreateAddress: () => openAddressDialog(),
   });
 
@@ -393,6 +419,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     ]);
   });
   function refreshVisibleInbox() {
+    if (activeAccount?.provider === "farm") return;
     if (document.hidden || listEl.hidden || !listHandle || (!activeAccount && activeAccount !== "all")) return;
     listHandle.refresh({ background: true }).catch(() => {});
   }

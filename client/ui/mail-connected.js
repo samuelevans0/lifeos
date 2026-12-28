@@ -12,7 +12,7 @@ async function fetchJson(fetchImpl, path, init) {
   return body;
 }
 
-function rowForThread(thread) {
+export function rowForThread(thread) {
   const row = document.createElement("div");
   row.className = thread.unreadCount ? "ml-connected-row ml-connected-row-unread" : "ml-connected-row";
   const checkbox = document.createElement("input");

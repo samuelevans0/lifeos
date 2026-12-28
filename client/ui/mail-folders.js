@@ -1,3 +1,4 @@
+import { farmVisible, watchFarm } from "./farm-mail.js";
 // The Mail sidebar: accounts, temporary addresses, then folders -- each with
 // an unread badge. A search field pinned above the list. Same fetchJson/
 // row-click convention as client/ui/tempmail-inbox.js.
@@ -43,7 +44,7 @@ function addressSignature(addresses, nowSec = Math.floor(Date.now() / 1000)) {
     .join("|");
 }
 
-export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, onSelectAccount, onSelectAddress, onCreateAddress }) {
+export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, onSelectAccount, onSelectAddress, onCreateAddress, onFarmHidden }) {
   el.textContent = "";
   el.className = "ml-sidebar";
 
@@ -75,6 +76,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   let activeAccountId = "all";
   let activeAddressId = null;
   let accounts = [];
+  let farm = null;
 
   function paintAccounts() {
     accountsList.textContent = "";
@@ -106,6 +108,14 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.addEventListener("click", () => {
         onSelectAccount(account);
       });
+      accountsList.append(row);
+    }
+    if (farm) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = activeAccountId === farm.id ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
+      row.textContent = farm.email;
+      row.addEventListener("click", () => { if (farm && farmVisible()) onSelectAccount(farm); });
       accountsList.append(row);
     }
   }
@@ -253,6 +263,23 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   paintAddresses();
   onSelectAccount("all");
 
+  function updateFarm(visible) {
+    if (!visible) {
+      farm = null;
+      paintAccounts();
+      onFarmHidden?.();
+      return;
+    }
+    fetchJson(fetchImpl, "/api/mail/settings").then(({ farmLabel }) => {
+      if (farmLabel && farmVisible()) {
+        farm = { id: "farm", provider: "farm", email: farmLabel };
+        paintAccounts();
+      }
+    }).catch(() => { /* Offline. Only personal inboxes have a local copy. */ });
+  }
+  if (farmVisible()) updateFarm(true);
+  const stopWatching = watchFarm(updateFarm);
+
   async function refreshAddresses() {
     const { addresses: rows } = await fetchJson(fetchImpl, "/api/tempmail/addresses");
     addresses = rows || [];
@@ -296,6 +323,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     setActiveAddress(id) { highlight(null, null, id); },
     refresh,
     refreshAddresses,
-    destroy() {},
+    destroy: stopWatching,
   };
 }

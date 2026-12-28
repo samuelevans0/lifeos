@@ -1,3 +1,4 @@
+import { farmSwitch } from "./farm-mail.js";
 import { freezeRange } from "./freeze-range.js";
 import { key as prefKey, owner } from "../core/account.js";
 import { accountSettings, sharingSettings } from "./life.js";
@@ -1280,6 +1281,7 @@ function buildMailSection(fetchImpl) {
 
   getMailSettings(fetchImpl)
     .then((body) => {
+      if (owner && body.farmLabel) wrap.insertBefore(farmSwitch(body.farmLabel, status), aiSendRow);
       toggleInput.checked = !!body.pushEnabled;
       aiSendInput.checked = !!body.aiSendEnabled;
     })
