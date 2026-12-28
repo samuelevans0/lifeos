@@ -77,6 +77,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   let activeAddressId = null;
   let accounts = [];
   let farm = null;
+  let farmUnavailable = false;
 
   function paintAccounts() {
     accountsList.textContent = "";
@@ -117,6 +118,13 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.textContent = farm.email;
       row.addEventListener("click", () => { if (farm && farmVisible()) onSelectAccount(farm); });
       accountsList.append(row);
+    } else if (farmUnavailable) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "ml-folder-row";
+      retry.textContent = "Retry loading extra inbox";
+      retry.addEventListener("click", () => updateFarm(farmVisible()));
+      accountsList.append(retry);
     }
   }
 
@@ -264,18 +272,23 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   onSelectAccount("all");
 
   function updateFarm(visible) {
+    farmUnavailable = false;
     if (!visible) {
       farm = null;
       paintAccounts();
       onFarmHidden?.();
       return;
     }
+    paintAccounts();
     fetchJson(fetchImpl, "/api/mail/settings").then(({ farmLabel }) => {
       if (farmLabel && farmVisible()) {
         farm = { id: "farm", provider: "farm", email: farmLabel };
         paintAccounts();
       }
-    }).catch(() => { /* Offline. Only personal inboxes have a local copy. */ });
+    }).catch(() => {
+      farmUnavailable = farmVisible();
+      paintAccounts();
+    });
   }
   if (farmVisible()) updateFarm(true);
   const stopWatching = watchFarm(updateFarm);

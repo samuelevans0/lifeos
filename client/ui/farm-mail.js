@@ -42,8 +42,8 @@ export function watchFarm(callback) {
   function change(event) {
     if (event.key === preference || event.key === null) callback(farmVisible());
   }
-  window.addEventListener("storage", change);
-  return () => window.removeEventListener("storage", change);
+  globalThis.addEventListener?.("storage", change);
+  return () => globalThis.removeEventListener?.("storage", change);
 }
 
 async function request(fetchImpl, signal, query = "", payload) {
@@ -126,7 +126,8 @@ export function mountFarmMessage(el, { fetchImpl, message, onBack, onReply }) {
       list.replaceChildren(renderMessage({
         id: data.id, fromAddr: data.from, createdAt: timestamp(data.date), textBody: data.text,
       }, true));
-      actions.append(button("Reply", () => onReply(data)));
+      if (data.from) actions.append(button("Reply", () => onReply(data)));
+      else actions.append(node("span", "ml-note", "No reply address"));
     } catch {
       if (!signal.aborted) list.replaceChildren(node("p", "ml-note", "Couldn’t open message."), button("Try again", read));
     }
@@ -155,6 +156,9 @@ export function mountFarmCompose(el, { fetchImpl, account, reply, onSent, onCanc
   const to = field("To", "email", reply?.from);
   const subject = field("Subject", "text", reply?.subject);
   const body = field("Message", "textarea");
+  to.maxLength = 254;
+  subject.maxLength = 200;
+  body.maxLength = 20000;
   const status = node("p", "ml-note ml-note-bad");
   status.setAttribute("role", "alert");
   const actions = node("div", "ml-compose-actions");
@@ -169,7 +173,7 @@ export function mountFarmCompose(el, { fetchImpl, account, reply, onSent, onCanc
     event.preventDefault();
     if (send.disabled) return;
     if (!body.value.trim() || (!reply && !subject.value.trim())) {
-      status.textContent = "Enter a subject and message.";
+      status.textContent = reply ? "Enter a message." : "Enter a subject and message.";
       return;
     }
     key ||= crypto.randomUUID();
@@ -184,6 +188,7 @@ export function mountFarmCompose(el, { fetchImpl, account, reply, onSent, onCanc
     } catch (error) {
       if (controller.signal.aborted) return;
       status.textContent = error.message === "429" ? "Sending limit reached. Try again later."
+        : error.message === "400" ? "Check the recipient and subject."
         : "Couldn’t confirm delivery. Retry without editing to avoid a duplicate.";
       send.disabled = false;
       for (const input of [to, subject, body]) input.disabled = false;
