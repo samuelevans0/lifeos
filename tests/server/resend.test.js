@@ -87,3 +87,13 @@ it("sendEmail passes bcc to Resend separately from to and cc", async () => {
   await sendEmail(fakeEnv(), { from: "a@x.com", to: ["b@y.com"], bcc: ["d@y.com"], subject: "s", text: "t" }, fetchImpl);
   expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ from: "a@x.com", to: ["b@y.com"], bcc: ["d@y.com"], subject: "s", text: "t" });
 });
+
+it("normalizes provider message IDs and ignores malformed headers", async () => {
+  const { messageIdHeader, sentMessageId } = await import("../../src/lib/resend.js");
+  for (const id of ["a@b.test", "a.b-1@us.example.test", "x+y@c.test"]) {
+    expect(messageIdHeader(id)).toBe(`<${id}>`);
+    expect(messageIdHeader(`<${id}>`)).toBe(`<${id}>`);
+  }
+  for (const bad of ["<a@b.test", "a@b.test\r\nCc: x", "a@b.test>", "api-id", null]) expect(messageIdHeader(bad)).toBeNull();
+  expect(await sentMessageId(fakeEnv(), "id", async () => new Response("", { status: 403 }))).toBeNull();
+});

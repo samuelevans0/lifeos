@@ -8,7 +8,7 @@ const BASE = "https://os.test";
 
 vi.mock("../../src/lib/resend.js", async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, sendEmail: vi.fn() };
+  return { ...actual, sendEmail: vi.fn(), sentMessageId: vi.fn().mockResolvedValue(null) };
 });
 import { sendEmail } from "../../src/lib/resend.js";
 

@@ -70,6 +70,9 @@ it("carries Bcc from a saved draft through the preview, the real send and the th
   await env.DB.prepare("INSERT OR IGNORE INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)").run();
   const posts = [];
   vi.stubGlobal("fetch", async (url, init) => {
+    if (init.method === "GET" && url === "https://api.resend.com/emails/resend-1") {
+      return Response.json({ message_id: "<delivered@example.test>" });
+    }
     posts.push(JSON.parse(init.body));
     return Response.json({ id: "resend-1" });
   });
@@ -81,6 +84,8 @@ it("carries Bcc from a saved draft through the preview, the real send and the th
   expect(preview.bcc).toEqual(["hidden@example.com"]);
   expect((await confirmMailSend(mailEnv(), confirmationId, true)).sent).toBe(true);
   expect(posts).toHaveLength(1);
+  expect((await env.DB.prepare("SELECT message_id_hdr FROM mail_messages").first()).message_id_hdr)
+    .toBe("<delivered@example.test>");
   expect(posts[0].bcc).toEqual(["hidden@example.com"]);
   expect(posts[0].cc ?? []).toEqual([]);
   const { thread_id: threadId } = await env.DB.prepare("SELECT thread_id FROM mail_messages").first();

@@ -14,6 +14,7 @@ function preview(row) {
   return {
     id: row.id,
     native: row.native === true,
+    ...(row.provider === "outlook" ? { provider: "outlook" } : {}),
     accountId: typeof row.accountId === "string" ? row.accountId : null,
     accountEmail: typeof row.accountEmail === "string" ? row.accountEmail : null,
     sender: typeof row.sender === "string" ? row.sender : "",

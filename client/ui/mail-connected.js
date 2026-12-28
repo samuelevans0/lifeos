@@ -50,7 +50,15 @@ export function rowForThread(thread) {
   const detail = document.createElement("span");
   detail.className = "ml-connected-detail";
   detail.textContent = [thread.snippet, thread.accountEmail].filter(Boolean).join(" · ");
-  top.append(sender, time);
+  top.append(sender);
+  if (thread.messageCount > 1 && thread.provider !== "outlook") {
+    const count = document.createElement("span");
+    count.className = "ml-connected-time";
+    count.textContent = String(thread.messageCount);
+    count.setAttribute("aria-label", `${thread.messageCount} messages`);
+    top.append(count);
+  }
+  top.append(time);
   copy.append(top, subject, detail);
   row.append(checkbox, avatar, copy);
   return { row, checkbox, avatar, avatarLabel, copy };

@@ -38,7 +38,7 @@ export async function dispatch(env, id) {
   // pool doesn't reliably intercept a static top-level import with vi.mock
   // -- see [[vi.mock on a static import doesn't intercept in the Workers
   // test pool]]).
-  const { sendEmail, ResendError } = await import("../lib/resend.js");
+  const { sendEmail, sentMessageId, ResendError } = await import("../lib/resend.js");
   const row = await getMessageRow(env.DB, id);
   if (!row) return { ok: false, error: "message not found" };
   const headers = {};
@@ -74,6 +74,15 @@ export async function dispatch(env, id) {
   try {
     await updateOutboundStatus(env.DB, id, { status: "sent", resendId: res.id || null, sentAt: Math.floor(Date.now() / 1000) });
   } catch { /* left in 'sending' deliberately -- see the comment above */ }
+  // Do this after recording success. Missing read permissions or a timeout
+  // must never make an accepted send eligible for another attempt.
+  if (res.id) {
+    try {
+      const header = await sentMessageId(env, res.id);
+      if (header) await env.DB.prepare("UPDATE mail_messages SET message_id_hdr = ? WHERE id = ? AND resend_id = ?")
+        .bind(header, id, res.id).run();
+    } catch { /* A later signed delivery event can still supply the ID. */ }
+  }
   return { ok: true };
 }
 

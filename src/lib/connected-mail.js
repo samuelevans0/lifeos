@@ -123,7 +123,7 @@ export async function listProviderInbox(account, token, { cursor, folder = "inbo
   if (account.provider === "gmail") {
     const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/threads");
     url.searchParams.set("labelIds", folder === "inbox" ? "INBOX" : "SENT");
-    url.searchParams.set("q", `after:${Math.floor((Date.now() - BACKFILL_DAYS * 86400000) / 1000)}`);
+    if (folder === "inbox") url.searchParams.set("q", `after:${Math.floor((Date.now() - BACKFILL_DAYS * 86400000) / 1000)}`);
     url.searchParams.set("maxResults", "25");
     if (cursor) url.searchParams.set("pageToken", cursor);
     const page = await providerJson(url.toString(), token, fetchImpl);
@@ -165,7 +165,7 @@ export async function listProviderInbox(account, token, { cursor, folder = "inbo
     url = new URL(`https://graph.microsoft.com/v1.0/me/mailFolders/${folder === "inbox" ? "inbox" : "sentitems"}/messages`);
     url.searchParams.set("$select", "id,conversationId,subject,from,toRecipients,ccRecipients,isRead,receivedDateTime,sentDateTime,bodyPreview,hasAttachments");
     const dateField = folder === "inbox" ? "receivedDateTime" : "sentDateTime";
-    url.searchParams.set("$filter", `${dateField} ge ${dateFloor()}`);
+    if (folder === "inbox") url.searchParams.set("$filter", `${dateField} ge ${dateFloor()}`);
     url.searchParams.set("$orderby", `${dateField} desc`);
     url.searchParams.set("$top", "25");
   }

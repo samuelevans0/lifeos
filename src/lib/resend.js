@@ -44,6 +44,22 @@ export async function sendEmail(env, { from, to, cc, bcc, subject, text, headers
   return { id: data && data.id };
 }
 
+export function messageIdHeader(raw) {
+  if (typeof raw !== "string" || raw.length > 998) return null;
+  const id = raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw;
+  return /^[^<>\s@]+@[^<>\s@]+$/.test(id) ? `<${id}>` : null;
+}
+
+// The send response gives a Resend API ID, distinct from the SMTP Message-ID.
+export async function sentMessageId(env, id, fetchImpl = fetch) {
+  const response = await fetchImpl(`https://api.resend.com/emails/${encodeURIComponent(id)}`, {
+    method: "GET", headers: { authorization: `Bearer ${env.RESEND_API_KEY}` },
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) return null;
+  return messageIdHeader((await response.json()).message_id);
+}
+
 function timingSafeEqualStr(a, b) {
   const max = Math.max(a.length, b.length);
   let diff = a.length ^ b.length;

@@ -218,3 +218,18 @@ it("keeps Bcc when reading sent Gmail and Outlook mail", async () => {
   const o = await normalizeOutlookMessage({ bccRecipients: [{ emailAddress: { address: "hidden@test.com" } }] });
   expect(o.bcc).toBe("hidden@test.com");
 });
+
+it("allows paging past 30 days in both connected Sent folders", async () => {
+  for (const account of [gmail, outlook]) {
+    const requests = [];
+    await listProviderInbox(account, "token", { folder: "sent", fetchImpl: async url => {
+      requests.push(new URL(url));
+      return Response.json({ threads: [], value: [] });
+    } });
+    const [url] = requests;
+    if (account === gmail) expect(url.searchParams.get("labelIds")).toBe("SENT");
+    else expect(url.pathname).toContain("/sentitems/");
+    expect(url.searchParams.has("q")).toBe(false);
+    expect(url.searchParams.has("$filter")).toBe(false);
+  }
+});

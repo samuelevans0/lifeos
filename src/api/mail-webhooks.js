@@ -1,5 +1,5 @@
 import { json } from "../lib/http.js";
-import { verifyResendWebhook } from "../lib/resend.js";
+import { messageIdHeader, verifyResendWebhook } from "../lib/resend.js";
 import { updateOutboundStatus } from "../db/mail.js";
 
 const RANK = { sending: 0, sent: 1, delivered: 2, bounced: 3, complained: 3 };
@@ -24,9 +24,8 @@ export async function handleResendWebhook(request, env) {
   if (!row) return json({ ok: true });
   // Resend assigns the ID recipients actually quote. Even a same-status
   // email.sent event can be the first time we learn it.
-  const raw = event.data.message_id;
-  if (typeof raw === "string" && /^(?:<[^<>\s]+>|[^<>\s]+)$/.test(raw) && raw.length <= 998) {
-    const header = raw.startsWith("<") ? raw : `<${raw}>`;
+  const header = messageIdHeader(event.data.message_id);
+  if (header) {
     await env.DB.prepare("UPDATE mail_messages SET message_id_hdr = ? WHERE id = ? AND direction = 'out'")
       .bind(header, row.id).run();
   }
