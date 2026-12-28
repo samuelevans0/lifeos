@@ -22,6 +22,17 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// LifeOS mail stores recipients as a JSON array; Gmail and Outlook send one
+// comma-joined string. Show either as "a@x, b@y".
+function recipientText(value) {
+  if (!value) return "";
+  try {
+    const list = JSON.parse(value);
+    if (Array.isArray(list)) return list.join(", ");
+  } catch { /* already plain text */ }
+  return String(value);
+}
+
 export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}/body`, attachmentUrl = (att) => `/api/mail/attachments/${att.id}/download`, frameSignal) {
   const wrap = document.createElement("div");
   wrap.className = expanded ? "ml-message ml-message-open" : "ml-message";
@@ -42,7 +53,7 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
   from.textContent = m.direction === "out" ? "You" : (m.fromName || m.fromAddr || "Unknown sender");
   const address = document.createElement("span");
   address.className = "ml-message-address";
-  address.textContent = m.direction === "out" ? (m.to || m.toAddrs || "") : (m.fromAddr || "");
+  address.textContent = m.direction === "out" ? recipientText(m.to || m.toAddrs) : (m.fromAddr || "");
   identity.append(from, address);
   const time = document.createElement("span");
   time.className = "ml-message-time";
@@ -60,6 +71,15 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
   function mountContent() {
     if (contentMounted) return;
     contentMounted = true;
+
+    for (const [label, value] of [["Cc", m.cc || m.ccAddrs], ["Bcc", m.bcc || m.bccAddrs]]) {
+      const people = recipientText(value);
+      if (!people) continue;
+      const row = document.createElement("p");
+      row.className = "ml-message-recipients";
+      row.textContent = `${label}: ${people}`;
+      content.append(row);
+    }
 
     const bodyWrap = document.createElement("div");
     bodyWrap.className = "ml-message-body";

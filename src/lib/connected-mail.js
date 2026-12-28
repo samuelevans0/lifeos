@@ -53,7 +53,7 @@ export async function normalizeGmailMessage(message) {
   return {
     id: message.id, threadId: message.threadId, subject: gmailHeader(message, "Subject") || "(no subject)",
     fromName: from.name, fromAddr: from.address, to: gmailHeader(message, "To"),
-    cc: gmailHeader(message, "Cc"), messageId: gmailHeader(message, "Message-ID"),
+    cc: gmailHeader(message, "Cc"), bcc: gmailHeader(message, "Bcc"), messageId: gmailHeader(message, "Message-ID"),
     textBody: text, htmlBody: html, snippet: decodeMailText(message.snippet || text.slice(0, 140)),
     read: !(message.labelIds || []).includes("UNREAD"),
     direction: (message.labelIds || []).includes("SENT") ? "out" : "in",
@@ -71,6 +71,7 @@ export async function normalizeOutlookMessage(message, accountEmail = "") {
     subject: message.subject || "(no subject)", fromName: from.name || "", fromAddr: from.address || "",
     to: (message.toRecipients || []).map((r) => r.emailAddress?.address).filter(Boolean).join(", "),
     cc: (message.ccRecipients || []).map((r) => r.emailAddress?.address).filter(Boolean).join(", "),
+    bcc: (message.bccRecipients || []).map((r) => r.emailAddress?.address).filter(Boolean).join(", "),
     messageId: message.internetMessageId || "",
     textBody: isHtml ? (message.bodyPreview || "") : content,
     htmlBody: isHtml ? await sanitizeHtml(content) : "",
@@ -242,7 +243,7 @@ export async function getProviderThread(account, token, threadId, fetchImpl = fe
   }
   const url = new URL("https://graph.microsoft.com/v1.0/me/messages");
   url.searchParams.set("$filter", `conversationId eq '${threadId.replace(/'/g, "''")}'`);
-  url.searchParams.set("$select", "id,conversationId,subject,from,toRecipients,ccRecipients,isRead,receivedDateTime,sentDateTime,body,bodyPreview,internetMessageId,hasAttachments");
+  url.searchParams.set("$select", "id,conversationId,subject,from,toRecipients,ccRecipients,bccRecipients,isRead,receivedDateTime,sentDateTime,body,bodyPreview,internetMessageId,hasAttachments");
   url.searchParams.set("$top", "100");
   const result = await providerJson(url.toString(), token, fetchImpl);
   const messages = await Promise.all((result.value || []).map((message) => normalizeOutlookMessage(message, account.email)));

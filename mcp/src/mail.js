@@ -61,6 +61,7 @@ export async function readMailThread(db, { threadId, maxChars = 12_000 }) {
       },
       to: parseAddresses(message.toAddrs),
       cc: parseAddresses(message.ccAddrs),
+      bcc: parseAddresses(message.bccAddrs),
       subject: message.subject || "(no subject)",
       text: clip(message.textBody, capped),
       hasAttachments: message.hasAttachments,

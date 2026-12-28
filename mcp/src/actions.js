@@ -45,9 +45,9 @@ function forwardSubject(subject) {
   return /^fwd:/i.test(subject || "") ? subject : `Fwd: ${subject || "(no subject)"}`;
 }
 
-function assertRecipients(to, cc) {
-  if (!to.length || to.length + cc.length > RECIPIENTS_MAX) throw new Error("Choose between 1 and 20 recipients.");
-  for (const address of [...to, ...cc]) if (!isEmail(address)) throw new Error(`Invalid recipient: ${address}`);
+function assertRecipients(to, cc, bcc) {
+  if (!to.length || to.length + cc.length + bcc.length > RECIPIENTS_MAX) throw new Error("Choose between 1 and 20 recipients.");
+  for (const address of [...to, ...cc, ...bcc]) if (!isEmail(address)) throw new Error(`Invalid recipient: ${address}`);
 }
 
 function addressFor(id, domain) {
@@ -66,6 +66,7 @@ function draftSummary(draft) {
     from: draft.from,
     to: draft.to,
     cc: draft.cc,
+    bcc: draft.bcc || [],
     subject: draft.subject,
     text: draft.text,
     threadId: draft.threadId || null,
@@ -81,6 +82,7 @@ export async function buildMailDraft(env, input) {
 
   let to = asAddresses(input.to);
   let cc = asAddresses(input.cc);
+  const bcc = asAddresses(input.bcc);
   let subject = cleanSubject(input.subject);
   let threadId = input.threadId || null;
   let inReplyToThreadId = null;
@@ -99,7 +101,7 @@ export async function buildMailDraft(env, input) {
     if (input.replyAll) {
       const own = addressFor(from, domain).toLowerCase();
       cc = [...new Set([...cc, ...messageAddresses(lastInbound.toAddrs), ...messageAddresses(lastInbound.ccAddrs)]
-        .map((address) => String(address).toLowerCase()).filter((address) => address && address !== own && !to.includes(address)))];
+        .map((address) => String(address).toLowerCase()).filter((address) => address && address !== own && !to.includes(address) && !bcc.includes(address)))];
     }
     subject = subject || replySubject(source.thread.subject);
     inReplyToThreadId = threadId;
@@ -110,13 +112,13 @@ export async function buildMailDraft(env, input) {
     throw new Error("kind must be compose, reply, or forward.");
   }
 
-  assertRecipients(to, cc);
+  assertRecipients(to, cc, bcc);
   const text = cleanText(input.text);
   if (!text.trim()) throw new Error("Message text is required.");
 
   return {
     id: input.id || crypto.randomUUID(), kind, fromAddressId: from.id,
-    from: addressFor(from, domain), to, cc, subject, text,
+    from: addressFor(from, domain), to, cc, bcc, subject, text,
     threadId, inReplyToThreadId, updatedAt: nowSeconds(),
   };
 }
@@ -209,7 +211,7 @@ export async function confirmMailSend(env, confirmationId, approved) {
   const request = new Request("https://samuelos.internal/api/mail/compose", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      fromAddressId: draft.fromAddressId, to: draft.to, cc: draft.cc,
+      fromAddressId: draft.fromAddressId, to: draft.to, cc: draft.cc, bcc: draft.bcc || [],
       subject: draft.subject, text: draft.text, inReplyToThreadId: draft.inReplyToThreadId,
     }),
   });

@@ -74,3 +74,22 @@ it("loads an older HTML message only when opened", () => {
   head.click();
   expect(content.children[0].children[0].src).toBe("/api/mail/messages/html/body");
 });
+
+it("shows Cc and Bcc on an opened message, for LifeOS and connected mail alike", () => {
+  vi.stubGlobal("document", fakeDocument());
+  const stored = renderMessage({
+    id: "sent", direction: "out", createdAt: 100, textBody: "Hi", attachments: [],
+    toAddrs: '["to@example.test"]', ccAddrs: '["a@example.test","b@example.test"]', bccAddrs: '["hidden@example.test"]',
+  }, true);
+  expect(stored.children[0].children[1].children[1].textContent).toBe("to@example.test");
+  expect(stored.children[1].children.map((row) => row.textContent).slice(0, 2))
+    .toEqual(["Cc: a@example.test, b@example.test", "Bcc: hidden@example.test"]);
+
+  const connected = renderMessage({
+    id: "g", direction: "out", createdAt: 100, textBody: "Hi", attachments: [],
+    to: "Pat <to@example.test>", cc: "", bcc: "hidden@example.test",
+  }, true);
+  expect(connected.children[0].children[1].children[1].textContent).toBe("Pat <to@example.test>");
+  expect(connected.children[1].children).toHaveLength(2);
+  expect(connected.children[1].children[0].textContent).toBe("Bcc: hidden@example.test");
+});

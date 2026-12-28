@@ -209,3 +209,12 @@ it("sends Bcc through Gmail, Outlook and Outlook replies", async () => {
   const [patch] = calls.filter((c) => c.init.method === "PATCH");
   expect(JSON.parse(patch.init.body).bccRecipients).toEqual(hidden);
 });
+
+it("keeps Bcc when reading sent Gmail and Outlook mail", async () => {
+  const g = await normalizeGmailMessage({
+    id: "m", labelIds: ["SENT"], payload: { headers: [{ name: "Bcc", value: "hidden@test.com" }], mimeType: "text/plain" },
+  });
+  expect(g.bcc).toBe("hidden@test.com");
+  const o = await normalizeOutlookMessage({ bccRecipients: [{ emailAddress: { address: "hidden@test.com" } }] });
+  expect(o.bcc).toBe("hidden@test.com");
+});

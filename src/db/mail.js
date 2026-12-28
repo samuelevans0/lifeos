@@ -256,7 +256,7 @@ export async function getThread(db, id) {
     const attachments = await listAttachments(db, m.id);
     messages.push({
       id: m.id, direction: m.direction, fromAddr: m.from_addr, fromName: m.from_name,
-      toAddrs: m.to_addrs, ccAddrs: m.cc_addrs, subject: m.subject, textBody: m.text_body,
+      toAddrs: m.to_addrs, ccAddrs: m.cc_addrs, bccAddrs: m.bcc_addrs, subject: m.subject, textBody: m.text_body,
       hasHtml: !!m.html_body, hasBlockedImages: !!m.html_body?.includes("data-mail-src"),
       hasAttachments: !!m.has_attachments,
       status: m.status, error: m.error, readAt: m.read_at, createdAt: m.created_at, sentAt: m.sent_at,

@@ -1,6 +1,7 @@
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
-import { prepareMailSend, confirmMailSend } from "../../mcp/src/actions.js";
+import { prepareMailSend, confirmMailSend, saveMailDraft } from "../../mcp/src/actions.js";
+import { readMailThread } from "../../mcp/src/mail.js";
 
 class MemoryKv {
   values = new Map();
@@ -17,6 +18,8 @@ let state;
 beforeEach(async () => {
   state = new MemoryKv();
   await env.DB.prepare("DELETE FROM mail_settings").run();
+  await env.DB.prepare("DELETE FROM mail_messages").run();
+  await env.DB.prepare("DELETE FROM mail_threads").run();
   await env.DB.prepare("DELETE FROM mail_addresses").run();
   await env.DB.prepare("INSERT INTO mail_addresses (id, local_part, active, created_at) VALUES ('from-id', 'samuel', 1, 1)").run();
 });
@@ -56,4 +59,37 @@ it("an approved AI send is refused once the daily cap is reached, and nothing is
   await expect(confirmMailSend(mailEnv(), confirmationId, true)).rejects.toThrow("200 emails in the last 24 hours");
   const sent = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_messages WHERE id NOT LIKE 'cap-%'").first();
   expect(sent.n).toBe(0);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("carries Bcc from a saved draft through the preview, the real send and the thread", async () => {
+  await env.DB.prepare("INSERT INTO mail_settings (id, push_enabled, ai_send_enabled) VALUES (1, 1, 1)").run();
+  await env.DB.prepare("DELETE FROM mail_messages").run();
+  await env.DB.prepare("DELETE FROM mail_threads").run();
+  await env.DB.prepare("INSERT OR IGNORE INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES ('sent','Sent',1,1,1)").run();
+  const posts = [];
+  vi.stubGlobal("fetch", async (url, init) => {
+    posts.push(JSON.parse(init.body));
+    return Response.json({ id: "resend-1" });
+  });
+  const draft = await saveMailDraft(mailEnv(), {
+    kind: "compose", fromAddressId: "from-id", to: ["friend@example.com"], bcc: ["Hidden@example.com"], subject: "Hi", text: "Hello",
+  });
+  expect(draft.bcc).toEqual(["hidden@example.com"]);
+  const { confirmationId, preview } = await prepareMailSend(mailEnv(), { draftId: draft.id });
+  expect(preview.bcc).toEqual(["hidden@example.com"]);
+  expect((await confirmMailSend(mailEnv(), confirmationId, true)).sent).toBe(true);
+  expect(posts).toHaveLength(1);
+  expect(posts[0].bcc).toEqual(["hidden@example.com"]);
+  expect(posts[0].cc ?? []).toEqual([]);
+  const { thread_id: threadId } = await env.DB.prepare("SELECT thread_id FROM mail_messages").first();
+  expect((await readMailThread(env.DB, { threadId })).messages[0].bcc).toEqual(["hidden@example.com"]);
+});
+
+it("rejects a bad Bcc address and counts Bcc toward the 20-person limit", async () => {
+  const base = { kind: "compose", fromAddressId: "from-id", to: ["friend@example.com"], text: "Hello" };
+  await expect(saveMailDraft(mailEnv(), { ...base, bcc: ["nope"] })).rejects.toThrow("Invalid recipient: nope");
+  await expect(saveMailDraft(mailEnv(), { ...base, bcc: Array.from({ length: 20 }, (_, i) => `p${i}@example.com`) }))
+    .rejects.toThrow("between 1 and 20");
 });

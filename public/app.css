@@ -3164,7 +3164,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   text-align: right;
 }
 
+.ml-message-recipients { margin: 0; padding: 0.5rem 1.1rem 0; color: var(--dim); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .ml-message-body { padding: 0; }
+.ml-message-recipients + .ml-message-body { padding-top: 0.5rem; }
 
 .ml-message-iframe {
   display: block;
