@@ -645,7 +645,11 @@ refreshed every 45 seconds while visible. Connected accounts do **not** yet
 feed SamuelOS's Mail badge, search, or the MCP connector. Gmail's unread new
 mail does send phone push notifications through the existing Mail subscription.
 Connected accounts do not yet support outgoing attachments, scheduled send, or custom
-folders. The All inboxes view loads the first page of each source.
+folders. The All inboxes view loads the first page of each source. Reconnecting
+the same Gmail or Outlook account updates its existing entry even when the email
+address differs in letter case. If a provider rejects an account's sign-in, Mail
+and Settings show **Sign in again from Settings** and block sending from that
+account until it is reconnected; other accounts and LifeOS mail remain usable.
 
 For Gmail phone alerts, apply the additive
 `migrations/2026-09-25-mail-gmail-history.sql` to the live D1 database by UUID
