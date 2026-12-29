@@ -53,3 +53,22 @@ it("baselines existing Gmail without a backlog push, then notifies once for new 
   expect(sendPush).toHaveBeenCalledTimes(1);
   expect((await env.DB.prepare("SELECT last_history_id FROM mail_connected_accounts WHERE id = 'g1'").first()).last_history_id).toBe("103");
 });
+
+it("marks a Gmail account for sign-in again when Gmail rejects its access token", async () => {
+  const accessToken = await sealToken(env.MAIL_OAUTH_ENC_KEY, "gmail-access");
+  const refreshToken = await sealToken(env.MAIL_OAUTH_ENC_KEY, "gmail-refresh");
+  await env.DB.prepare(`INSERT INTO mail_connected_accounts
+    (id, provider, provider_user_id, email, refresh_token, access_token, access_expires_at,
+     status, last_history_id, created_at, updated_at)
+    VALUES ('g-revoked', 'gmail', 'revoked@example.test', 'revoked@example.test', ?, ?, 2000000000,
+     'connected', '100', 1, 1)`)
+    .bind(refreshToken, accessToken).run();
+  const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await pollConnectedGmail(env, 1000, async () => new Response(null, { status: 401 }));
+  } finally {
+    errorLog.mockRestore();
+  }
+  expect((await env.DB.prepare("SELECT status FROM mail_connected_accounts WHERE id = 'g-revoked'").first()).status)
+    .toBe("reauthorize");
+});

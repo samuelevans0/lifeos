@@ -15,6 +15,10 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   el.className = "ml-compose";
 
   let disposed = false;
+  const accountsById = new Map();
+  const accountOptions = new Map();
+  let shownAccountIssue = "";
+  const REAUTH_SEND = "Sign in again from Settings to send from this account.";
   const form = document.createElement("form");
   form.className = "ml-compose-form";
   const heading = document.createElement("h2");
@@ -123,8 +127,15 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   }
 
   function updateAccountMode() {
-    const connected = !!selectedConnectedId();
-    send.disabled = !fromSelect.value;
+    const connectedId = selectedConnectedId();
+    const connected = !!connectedId;
+    const account = connected ? accountsById.get(connectedId) : null;
+    const unavailable = connected && (!account || account.status !== "connected");
+    const issue = unavailable ? REAUTH_SEND : "";
+    if (issue) error.textContent = issue;
+    else if (shownAccountIssue && error.textContent === shownAccountIssue) error.textContent = "";
+    shownAccountIssue = issue;
+    send.disabled = !fromSelect.value || unavailable;
     fileInput.disabled = connected;
     fileInput.hidden = connected;
     fileLabel.hidden = connected;
@@ -166,32 +177,65 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
   );
   el.append(form);
 
-  fetchJson(fetchImpl, "/api/mail/addresses")
-    .then(({ addresses }) => {
-      for (const addr of addresses) {
+  Promise.allSettled([
+    fetchJson(fetchImpl, "/api/mail/addresses"),
+    fetchJson(fetchImpl, "/api/mail/accounts"),
+  ]).then(([addressesResult, accountsResult]) => {
+    let nativeCount = 0;
+    if (addressesResult.status === "fulfilled") {
+      for (const addr of addressesResult.value.addresses || []) {
         const option = document.createElement("option");
         option.value = `native:${addr.id}`;
         option.textContent = addr.label ? `${addr.label} <${addr.localPart}>` : addr.localPart;
         fromSelect.append(option);
+        nativeCount++;
       }
-      return fetchJson(fetchImpl, "/api/mail/accounts");
-    })
-    .then(({ accounts }) => {
-      for (const account of accounts) {
+    }
+    let connectedCount = 0;
+    if (accountsResult.status === "fulfilled") {
+      for (const account of accountsResult.value.accounts || []) {
+        accountsById.set(account.id, account);
         const option = document.createElement("option");
         option.value = `connected:${account.id}`;
-        option.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
+        const label = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
+        option.textContent = account.status === "connected" ? label : `${label} (sign in again)`;
         if (account.status !== "connected") option.disabled = true;
         fromSelect.append(option);
+        accountOptions.set(account.id, option);
+        connectedCount++;
       }
-      if (prefill.connectedAccountId) fromSelect.value = `connected:${prefill.connectedAccountId}`;
-      updateAccountMode();
-    })
-    .catch((err) => {
-      console.error("failed to load from addresses:", err);
+    }
+    if (prefill.connectedAccountId) {
+      const requested = String(prefill.connectedAccountId);
+      if (accountsById.has(requested)) {
+        fromSelect.value = `connected:${requested}`;
+      } else {
+        const missing = document.createElement("option");
+        missing.value = `connected:${requested}`;
+        missing.textContent = "Requested account is not connected";
+        missing.disabled = true;
+        fromSelect.append(missing);
+        fromSelect.value = missing.value;
+        error.textContent = accountsResult.status === "fulfilled"
+          ? "That sending account is no longer connected."
+          : "Couldn't load connected accounts. Close this message and try again.";
+      }
+    }
+    if (addressesResult.status === "rejected" && accountsResult.status === "rejected") {
       error.textContent = "Couldn't load sending addresses. Close this message and try again.";
-      updateAccountMode();
-    });
+    } else if (accountsResult.status === "rejected" && !prefill.connectedAccountId) {
+      error.textContent = nativeCount
+        ? "Connected accounts couldn't load. You can still send from LifeOS mail."
+        : "Couldn't load sending addresses. Close this message and try again.";
+    } else if (addressesResult.status === "rejected" && !prefill.connectedAccountId && !connectedCount) {
+      error.textContent = "Couldn't load LifeOS addresses and no connected account is available.";
+    }
+    updateAccountMode();
+  }).catch((err) => {
+    console.error("failed to load from addresses:", err);
+    error.textContent = "Couldn't load sending addresses. Close this message and try again.";
+    updateAccountMode();
+  });
 
   fromSelect.addEventListener("change", updateAccountMode);
 
@@ -237,10 +281,21 @@ export function mountCompose(el, { fetchImpl = fetch, prefill = {}, onSent, onCa
       if (!disposed) onSent();
     } catch (err) {
       error.textContent = err.message;
+      const connectedId = selectedConnectedId();
+      if (connectedId && /sign in to this mail account again/i.test(err.message)) {
+        const account = accountsById.get(connectedId);
+        if (account) account.status = "reauthorize";
+        const option = accountOptions.get(connectedId);
+        if (account && option) {
+          option.disabled = true;
+          option.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email} (sign in again)`;
+        }
+      }
     } finally {
       for (const field of editing) field.disabled = false;
       send.disabled = false;
       send.textContent = sendLabel;
+      updateAccountMode();
     }
   });
 

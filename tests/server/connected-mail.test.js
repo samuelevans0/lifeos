@@ -233,3 +233,34 @@ it("allows paging past 30 days in both connected Sent folders", async () => {
     expect(url.searchParams.has("$filter")).toBe(false);
   }
 });
+
+it("treats Outlook/Hotmail sent-folder messages as outgoing even when sent from another alias", async () => {
+  const hotmail = { id: "o-hotmail", provider: "outlook", email: "sam@outlook.com" };
+  let requested;
+  const list = await listProviderInbox(hotmail, "token", {
+    folder: "sent",
+    fetchImpl: async (url) => {
+      requested = new URL(url);
+      return Response.json({ value: [{
+        id: "m-sent", conversationId: "c-sent", subject: "Sent from Hotmail",
+        from: { emailAddress: { name: "Sam", address: "sam@hotmail.com" } },
+        toRecipients: [{ emailAddress: { address: "friend@test.com" } }],
+        sentDateTime: "2026-09-23T12:00:00Z",
+      }] });
+    },
+  });
+  expect(requested.pathname).toContain("/mailFolders/sentitems/messages");
+  expect(list.threads).toMatchObject([{
+    id: "c-sent", sender: "friend@test.com", accountEmail: "sam@outlook.com",
+  }]);
+  expect((await normalizeOutlookMessage({
+    from: { emailAddress: { address: "sam@hotmail.com" } },
+  }, hotmail.email, { sent: true })).direction).toBe("out");
+});
+
+it("turns provider network failures into a 502 instead of an internal error", async () => {
+  await expect(sendProviderMail(gmail, "access", {
+    to: ["friend@test.com"], cc: [], subject: "Hi", text: "Hello",
+  }, async () => { throw new TypeError("network down"); }))
+    .rejects.toMatchObject({ status: 502, message: "mail provider is temporarily unavailable" });
+});

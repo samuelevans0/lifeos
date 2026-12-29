@@ -2692,6 +2692,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-folder-row.ml-account-row { grid-template-columns: minmax(0, 1fr); gap: 0.05rem; }
 .ml-account-provider { color: var(--ink); font-size: var(--t-sm); }
 .ml-account-email { overflow: hidden; color: var(--dim); font-size: var(--t-sm); text-overflow: ellipsis; white-space: nowrap; }
+.ml-account-status { color: var(--bad); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.ml-account-row-reauthorize .ml-account-email { color: var(--bad); }
 .ml-account-row { min-width: 0; }
 .ml-account-row.ml-folder-row-active .ml-account-email { color: var(--ink); }
 .ml-connected-list { display: flex; flex-direction: column; min-height: 0; }

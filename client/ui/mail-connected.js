@@ -6,10 +6,20 @@ import { lineIcon } from "./line-icon.js";
 async function fetchJson(fetchImpl, path, init) {
   const response = await fetchImpl(path, init);
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(response.status >= 500
-    ? "Mail is temporarily unavailable."
-    : body.error || `Mail request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(response.status >= 500
+      ? "Mail is temporarily unavailable."
+      : body.error || `Mail request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
+}
+
+function failureReason(reason) {
+  if (reason?.status === 409) return "needs sign-in again";
+  const text = reason?.message || String(reason || "could not be loaded");
+  return text.toLowerCase().replace(/\.$/, "");
 }
 
 export function rowForThread(thread) {
@@ -329,7 +339,9 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
     } catch (err) {
       if (!destroyed && currentRequest === requestId) {
         status.classList.add("ml-note-bad");
-        status.textContent = `Couldn't load ${folder === "inbox" ? "Inbox" : "Sent"}. ${err.message}`;
+        status.textContent = err.status === 409
+          ? `Couldn't load ${folder === "inbox" ? "Inbox" : "Sent"}. Sign in again from Settings.`
+          : `Couldn't load ${folder === "inbox" ? "Inbox" : "Sent"}. ${err.message}`;
         retry.hidden = false;
       }
     } finally { if (currentRequest === requestId) more.disabled = false; }
@@ -369,41 +381,80 @@ export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenCon
   folderTabs(el, status, switchFolder);
   async function refresh({ background = false } = {}) {
     const key = folder === "sent" ? "all:sent" : "all";
-    const cached = getCachedInbox(key);
+    const cached = getCachedInbox(key) || [];
     const currentRequest = ++requestId;
-    if (!background && !cached) status.textContent = "Loading mail…";
+    if (!background && !cached.length) status.textContent = "Loading mail…";
     status.classList.remove("ml-note-bad", "ml-empty-inbox");
     retry.hidden = true;
     try {
       const [accountsResult, addressesResult] = await Promise.all([
-        fetchJson(fetchImpl, "/api/mail/accounts").catch(() => ({ accounts: [], failed: true })),
+        fetchJson(fetchImpl, "/api/mail/accounts")
+          .then((value) => ({ ...value, failed: false }))
+          .catch((error) => ({ accounts: [], failed: true, error })),
         fetchJson(fetchImpl, "/api/mail/addresses").catch(() => ({ addresses: [] })),
       ]);
       if (destroyed || currentRequest !== requestId) return;
       const nativeEmail = addressesResult.addresses?.length === 1
         ? addressesResult.addresses[0].email || "LifeOS mail" : "LifeOS mail";
+      const accounts = accountsResult.accounts || [];
       const sources = await Promise.allSettled([
         fetchJson(fetchImpl, `/api/mail/threads?folder_id=${folder}`),
-        ...accountsResult.accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox${folder === "sent" ? "?folder=sent" : ""}`)),
+        ...accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox${folder === "sent" ? "?folder=sent" : ""}`)),
       ]);
       if (destroyed || currentRequest !== requestId) return;
       const threads = [];
+      const incompleteKeys = new Set();
+      const failedDetails = [];
+      let failed = 0;
       if (sources[0].status === "fulfilled") {
-        for (const thread of sources[0].value.threads) threads.push({ ...thread, native: true, accountEmail: nativeEmail });
+        for (const thread of sources[0].value.threads || []) {
+          threads.push({ ...thread, native: true, accountEmail: nativeEmail });
+        }
+        if (sources[0].value.partial) incompleteKeys.add("native");
+      } else {
+        failed++;
+        incompleteKeys.add("native");
+        failedDetails.push(`LifeOS mail ${failureReason(sources[0].reason)}`);
       }
-      for (let i = 0; i < accountsResult.accounts.length; i++) {
-        if (sources[i + 1].status === "fulfilled") threads.push(...sources[i + 1].value.threads);
+      for (let i = 0; i < accounts.length; i++) {
+        const account = accounts[i];
+        const source = sources[i + 1];
+        if (source.status === "fulfilled") {
+          for (const thread of source.value.threads || []) {
+            threads.push({ ...thread, accountId: account.id, accountEmail: thread.accountEmail || account.email });
+          }
+          if (source.value.partial) incompleteKeys.add(account.id);
+        } else {
+          failed++;
+          incompleteKeys.add(account.id);
+          failedDetails.push(`${account.email} ${failureReason(source.reason)}`);
+        }
+      }
+      if (accountsResult.failed) {
+        failed++;
+        failedDetails.push("connected accounts");
+      }
+      const partial = sources.some((source) => source.status === "fulfilled" && source.value.partial);
+      if (failed || partial) {
+        const seen = new Set(threads.map((thread) =>
+          `${thread.native ? "native" : thread.accountId}:${thread.id}`));
+        for (const thread of cached) {
+          const keep = thread.native
+            ? incompleteKeys.has("native")
+            : (incompleteKeys.has(thread.accountId) || accountsResult.failed);
+          const threadKey = `${thread.native ? "native" : thread.accountId}:${thread.id}`;
+          if (keep && !seen.has(threadKey)) {
+            seen.add(threadKey);
+            threads.push(thread);
+          }
+        }
       }
       threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-      const failed = sources.filter((source) => source.status === "rejected").length + (accountsResult.failed ? 1 : 0);
-      const partial = sources.some((source) => source.status === "fulfilled" && source.value.partial);
-      if (!cached || (!failed && !partial)) {
-        shell.clear();
-        for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
-      }
+      shell.clear();
+      for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
       if (!failed && !partial) saveCachedInbox(key, threads);
       status.textContent = failed
-        ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded.`
+        ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded${failedDetails.length ? `: ${failedDetails.join("; ")}` : ""}.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
         : threads.length ? "" : "No email yet";
       status.classList.toggle("ml-empty-inbox", status.textContent === "No email yet");

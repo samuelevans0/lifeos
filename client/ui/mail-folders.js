@@ -105,7 +105,14 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       email.className = "ml-account-email";
       email.textContent = account.email;
       row.append(provider, email);
-      if (account.status === "reauthorize") row.title = "Sign in again from Settings";
+      if (account.status === "reauthorize") {
+        row.classList.add("ml-account-row-reauthorize");
+        row.title = "Sign in again from Settings";
+        const warning = document.createElement("span");
+        warning.className = "ml-account-status";
+        warning.textContent = "Sign in again from Settings";
+        row.append(warning);
+      }
       row.addEventListener("click", () => {
         onSelectAccount(account);
       });
@@ -300,22 +307,35 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     return addresses;
   }
 
-  async function refresh() {
-    const { folders: rows } = await fetchJson(fetchImpl, "/api/mail/folders");
-    folders = rows;
-    paint();
+  let nativeEmail = "LifeOS mail";
+  async function refreshAccounts() {
+    const [native, connected] = await Promise.allSettled([
+      fetchJson(fetchImpl, "/api/mail/addresses"),
+      fetchJson(fetchImpl, "/api/mail/accounts"),
+    ]);
+    if (native.status === "fulfilled") {
+      const nativeAddresses = native.value.addresses || [];
+      nativeEmail = nativeAddresses.length === 1 ? nativeAddresses[0].email : `${nativeAddresses.length} addresses`;
+    }
+    const connectedAccounts = connected.status === "fulfilled"
+      ? connected.value.accounts || []
+      : accounts.filter(account => account.provider !== "samuelos");
+    accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail }, ...connectedAccounts];
+    paintAccounts();
+    if (native.status === "rejected" && connected.status === "rejected") {
+      console.error("mail accounts failed to load:", native.reason, connected.reason);
+    }
   }
 
-  Promise.allSettled([
-    fetchJson(fetchImpl, "/api/mail/addresses"),
-    fetchJson(fetchImpl, "/api/mail/accounts"),
-  ]).then(([native, connected]) => {
-    const nativeAddresses = native.status === "fulfilled" ? native.value.addresses || [] : [];
-    const nativeEmail = nativeAddresses.length === 1 ? nativeAddresses[0].email : `${nativeAddresses.length} addresses`;
-    accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail },
-      ...(connected.status === "fulfilled" ? connected.value.accounts || [] : [])];
-    paintAccounts();
-  }).catch((err) => console.error("mail accounts failed to load:", err));
+  async function refresh() {
+    const [foldersResult] = await Promise.allSettled([
+      fetchJson(fetchImpl, "/api/mail/folders"),
+      refreshAccounts(),
+    ]);
+    if (foldersResult.status === "rejected") throw foldersResult.reason;
+    folders = foldersResult.value.folders;
+    paint();
+  }
 
   refresh().catch((err) => console.error("folder sidebar failed to load:", err));
   refreshAddresses().catch((err) => console.error("temporary addresses failed to load:", err));
