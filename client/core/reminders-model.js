@@ -229,7 +229,10 @@ export function createRemindersModel(store) {
         return "completed";
       }
 
-      await store.put("reminder", id, { ...body, due: next, completedAt: null });
+      // The next occurrence starts back on top of the To-do list, so its dragged
+      // place goes with the one just ticked (client/core/todo-groups.js).
+      const { todoOrder: _place, ...rest } = body;
+      await store.put("reminder", id, { ...rest, due: next, completedAt: null });
       return "rescheduled";
     },
 

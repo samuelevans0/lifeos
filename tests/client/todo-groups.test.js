@@ -21,13 +21,30 @@ describe("todoList", () => {
     expect(list.map((x) => x.kind)).toEqual(["reminder", "reminder", "task", "task"]);
   });
 
-  it("keeps recurring tasks on top, each part by todoOrder with unordered ones after", () => {
+  it("starts recurring tasks on top, then dragged rows of both kinds, then new to-dos", () => {
     const list = todoList(
-      [t("a", { todoOrder: 2 }), t("b")],
-      [r("rem", TODAY, { todoOrder: 1 }), r("rem2", TODAY), r("rem0", TODAY, { todoOrder: 0 })],
+      [t("a", { todoOrder: 0.5 }), t("new")],
+      [r("rem", TODAY, { todoOrder: 1 }), r("undragged", TODAY), r("rem0", TODAY, { todoOrder: 0 })],
       TODAY,
     );
-    expect(ids(list)).toEqual(["rem0", "rem", "rem2", "a", "b"]);
+    expect(ids(list)).toEqual(["undragged", "rem0", "a", "rem", "new"]);
+  });
+
+  it("lets any row be dragged to any place in the mixed list and stay there", () => {
+    const all = ["r1", "r2", "a", "b"];
+    for (const moved of all) {
+      for (let at = 0; at < all.length; at += 1) {
+        const todos = [t("a"), t("b")];
+        const reminders = [r("r1", "2026-11-20"), r("r2", TODAY)];
+        const wanted = all.filter((id) => id !== moved);
+        wanted.splice(at, 0, moved);
+        const items = todoList(todos, reminders, TODAY);
+        for (const { id, todoOrder } of placeTodo(items, moved, wanted[at - 1] ?? null, wanted[at + 1] ?? null)) {
+          [...todos, ...reminders].find((x) => x.id === id).todoOrder = todoOrder;
+        }
+        expect(ids(todoList(todos, reminders, TODAY))).toEqual(wanted);
+      }
+    }
   });
 
   it("drops ticked and undated recurring tasks", () => {
@@ -65,6 +82,11 @@ describe("placeTodo", () => {
       { id: "b", todoOrder: 1 },
       { id: "c", todoOrder: 0.5 },
     ]);
+  });
+
+  it("leaves recurring tasks above the drop on their default place", () => {
+    const items = [{ id: "rem", kind: "reminder", record: {} }, item("a", 0), item("b", 1)];
+    expect(placeTodo(items, "b", "rem", "a")).toEqual([{ id: "b", todoOrder: -1 }]);
   });
 
   it("renumbers when two neighbours have no room left between them", () => {

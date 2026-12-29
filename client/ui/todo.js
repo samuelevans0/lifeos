@@ -10,6 +10,7 @@
 //     with the to-dos (2026-11-27); all of them are under "Edit recurring
 //     tasks" (2026-11-26).
 // Both carry `todoOrder`, the position he dragged them to in the one list.
+// Recurring ones start on top until dragged (2026-12-29).
 //
 // Same split as the other cards: ordering lives in core/todo-groups.js, pure
 // and tested; this file only turns it into DOM.

@@ -8,16 +8,25 @@ export const WEEK_DAYS = 7;
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 
 // The To-do card's one list: recurring tasks (reminder records) due today or
-// overdue always on top (his call, 2026-12-15), then his to-dos. Each part
-// keeps the order he dragged it into; anything never dragged has no
-// `todoOrder` and sits after the ordered ones (recurring by due date). Ones
-// not yet due live only in "Edit recurring tasks".
+// overdue, and his to-dos. A recurring task starts on top, by due date, until
+// a drag gives it a `todoOrder`; from then on that places both kinds together,
+// so a to-do can sit above a recurring task (his call, 2026-12-29). To-dos
+// with no `todoOrder` sit last. Recurring tasks not yet due live only in
+// "Edit recurring tasks".
 export function todoList(todos, reminders, today) {
   const { overdue, today: dueToday } = sectionReminders(reminders, today);
-  return [
-    ...byTodoOrder([...overdue, ...dueToday].map((record) => ({ kind: "reminder", id: record.id, record }))),
-    ...byTodoOrder(todos.map((record) => ({ kind: "task", id: record.id, record }))),
+  const items = [
+    ...[...overdue, ...dueToday].map((record) => ({ kind: "reminder", id: record.id, record })),
+    ...todos.map((record) => ({ kind: "task", id: record.id, record })),
   ];
+  const rank = (item) => (isPlaced(item) ? 1 : item.kind === "reminder" ? 0 : 2);
+  // Sorting is stable, so ties keep the order built above.
+  return items.sort((a, b) => rank(a) - rank(b)
+    || (isPlaced(a) ? a.record.todoOrder - b.record.todoOrder : 0));
+}
+
+function isPlaced(item) {
+  return Number.isFinite(item.record.todoOrder);
 }
 
 // Every active recurring task by date, for the "Edit recurring tasks" sheet.
@@ -26,29 +35,23 @@ export function recurringList(reminders, today) {
   return [...overdue, ...dueToday, ...upcoming];
 }
 
-function byTodoOrder(items) {
-  const fallback = new Map(items.map((item, i) => [item.id, i]));
-  const order = (item) => (Number.isFinite(item.record.todoOrder) ? item.record.todoOrder : null);
-  return items.sort((a, b) => {
-    const oa = order(a);
-    const ob = order(b);
-    if (oa !== null && ob !== null) return oa - ob || fallback.get(a.id) - fallback.get(b.id);
-    if (oa !== null) return -1;
-    if (ob !== null) return 1;
-    return fallback.get(a.id) - fallback.get(b.id);
-  });
-}
-
 // Where a dragged row lands, as the `todoOrder` writes to make. Normally one:
 // the moved row, halfway between its new neighbours. The first drag, or one
 // that runs out of room between two values, first numbers the whole list in
-// its current order (the same healing tasks-model.js reorder does).
-export function placeTodo(items, movedId, beforeId, afterId) {
+// its current order (the same healing tasks-model.js reorder does). Recurring
+// tasks still on top by default, above the drop, need no number.
+export function placeTodo(all, movedId, beforeId, afterId) {
+  const rest = all.filter((item) => item.id !== movedId);
+  const dropAt = rest.findIndex((item) => item.id === beforeId) + 1;
+  let skip = 0;
+  while (skip < dropAt && rest[skip].kind === "reminder" && !isPlaced(rest[skip])) skip += 1;
+  const items = rest.slice(skip);
+
   const valueOf = (values, id) => (id === null || id === undefined ? null : values.get(id) ?? null);
-  const numbered = () => new Map(items.filter((i) => i.id !== movedId).map((item, index) => [item.id, index]));
+  const numbered = () => new Map(items.map((item, index) => [item.id, index]));
 
   const current = new Map(items.map((item) => [item.id, item.record.todoOrder]));
-  const allOrdered = items.every((item) => Number.isFinite(item.record.todoOrder));
+  const allOrdered = items.every(isPlaced);
   if (allOrdered) {
     try {
       return [{ id: movedId, todoOrder: orderBetween(valueOf(current, beforeId), valueOf(current, afterId)) }];

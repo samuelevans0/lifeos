@@ -164,6 +164,14 @@ describe("the model", () => {
     expect(got.due).toBe("2026-08-21");
   });
 
+  it("complete() on a repeating one puts the next occurrence back in its default place", async () => {
+    const { model } = await freshModel();
+    const id = await model.add({ ...base, todoOrder: 7, repeat: { kind: "days", n: 1, anchor: "date" } });
+    expect((await model.get(id)).todoOrder).toBe(7);
+    await model.complete(id, "2026-08-24");
+    expect((await model.get(id)).todoOrder).toBeUndefined();
+  });
+
   it("complete() on a repeating one reschedules instead of completing", async () => {
     const { model } = await freshModel();
     const id = await model.add({ ...base, repeat: { kind: "weeks", n: 2, anchor: "date" } });
