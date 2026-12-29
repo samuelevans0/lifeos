@@ -287,3 +287,87 @@ it("switches All inboxes to Sent across accounts and ignores a late Inbox respon
   expect(subjects()).toEqual([]);
   handle.destroy();
 });
+
+it("keeps cached mail for a failing Hotmail inbox while showing fresh Gmail results", async () => {
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
+  const stored = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
+  });
+  stored.set("samuelos-mail-inboxes-v1", JSON.stringify({ all: { savedAt: Date.now(), rows: [
+    { id: "old-g1", accountId: "g1", accountEmail: "one@gmail.com", sender: "Old", subject: "Old Gmail", lastMessageAt: 3000 },
+    { id: "cached-h1", accountId: "h1", accountEmail: "sam@hotmail.com", sender: "Hotmail", subject: "Cached Hotmail", lastMessageAt: 2000 },
+  ] } }));
+  const fetchImpl = vi.fn(async (path) => {
+    if (path === "/api/mail/accounts") return Response.json({ accounts: [
+      { id: "g1", provider: "gmail", email: "one@gmail.com", status: "connected" },
+      { id: "h1", provider: "outlook", email: "sam@hotmail.com", status: "reauthorize" },
+    ] });
+    if (path === "/api/mail/addresses") return Response.json({ addresses: [] });
+    if (path === "/api/mail/threads?folder_id=inbox") return Response.json({ threads: [] });
+    if (path === "/api/mail/accounts/g1/inbox") return Response.json({ threads: [
+      { id: "new-g1", accountId: "g1", accountEmail: "one@gmail.com", sender: "New", subject: "New Gmail", lastMessageAt: 4000 },
+    ] });
+    if (path === "/api/mail/accounts/h1/inbox") {
+      return Response.json({ error: "sign in to this mail account again" }, { status: 409 });
+    }
+    return Response.json({});
+  });
+  const root = node();
+  const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
+  const subjects = () => root.children[5].children.map(row => row.children[2].children[1].textContent);
+  await vi.waitFor(() => expect(subjects()).toEqual(["New Gmail", "Cached Hotmail"]));
+  expect(root.children[3].textContent).toContain("could not be loaded");
+  expect(root.children[3].textContent).toContain("sam@hotmail.com needs sign-in again");
+  expect(root.children[4].hidden).toBe(false);
+  handle.destroy();
+});
+
+it("tells the reader to sign in again when a single connected inbox is reauthorized", async () => {
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
+  const fetchImpl = async () => Response.json({ error: "sign in to this mail account again" }, { status: 409 });
+  const root = node();
+  const handle = mountConnectedInbox(root, {
+    fetchImpl, account: { id: "h1", provider: "outlook", email: "sam@hotmail.com" }, onOpenThread: () => {},
+  });
+  await vi.waitFor(() => expect(root.children[3].textContent)
+    .toBe("Couldn't load Inbox. Sign in again from Settings."));
+  expect(root.children[4].hidden).toBe(false);
+  handle.destroy();
+});
+
+it("shows a visible sign-in-again label for a connected account in the sidebar", async () => {
+  vi.stubGlobal("document", { createElement: node, createElementNS: (_ns, tag) => node(tag) });
+  const stored = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
+  });
+  const fetchImpl = async (path) => {
+    if (path === "/api/mail/addresses") return Response.json({ addresses: [{ email: "sam@samuelevans.me" }] });
+    if (path === "/api/mail/accounts") return Response.json({ accounts: [
+      { id: "g1", provider: "gmail", email: "one@gmail.com", status: "connected" },
+      { id: "h1", provider: "outlook", email: "sam@hotmail.com", status: "reauthorize" },
+    ] });
+    if (path === "/api/mail/folders") return Response.json({ folders: [] });
+    if (path === "/api/tempmail/addresses") return Response.json({ addresses: [] });
+    return Response.json({});
+  };
+  const root = node();
+  const sidebar = mountFolderSidebar(root, {
+    fetchImpl, onSelect: () => {}, onSearch: () => {}, onSelectAccount: () => {},
+  });
+  const accountsList = root.children[1];
+  await vi.waitFor(() => {
+    expect(accountsList.children.some((row) =>
+      row.children.some((cell) => cell.textContent === "sam@hotmail.com"))).toBe(true);
+  });
+  const hotmail = accountsList.children.find((row) =>
+    row.children.some((cell) => cell.textContent === "sam@hotmail.com"));
+  expect(hotmail.classList.contains("ml-account-row-reauthorize")).toBe(true);
+  expect(hotmail.children[2].textContent).toBe("Sign in again from Settings");
+  sidebar.destroy();
+});
