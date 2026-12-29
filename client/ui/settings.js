@@ -1230,8 +1230,10 @@ function buildMailSection(fetchImpl) {
       name.className = "settings-row-name";
       name.textContent = `${account.provider === "gmail" ? "Gmail" : "Outlook"} · ${account.email}`;
       const detail = document.createElement("span");
-      detail.className = "settings-hint";
-      detail.textContent = account.status === "reauthorize" ? "Sign in again to resume mail" : "Connected";
+      detail.className = account.status === "reauthorize" ? "settings-error" : "settings-hint";
+      detail.textContent = account.status === "reauthorize"
+        ? "Sign in again to resume mail"
+        : account.lastError || "Connected";
       info.append(name, detail);
       const remove = document.createElement("button");
       remove.type = "button";
@@ -1245,7 +1247,6 @@ function buildMailSection(fetchImpl) {
           const response = await fetchImpl(`/api/mail/accounts/${account.id}`, { method: "DELETE" });
           if (!response.ok) throw new Error("Could not disconnect this account.");
           if (owner) clearCachedInboxes();
-      localStorage.setItem("life.locked", "yes");
           await refreshAccounts();
         } catch (err) { accountStatus.textContent = err.message; remove.disabled = false; }
       });
@@ -1253,7 +1254,7 @@ function buildMailSection(fetchImpl) {
       accountList.append(row);
     }
     accountActions.textContent = "";
-    for (const [provider, label] of [["gmail", "Connect Gmail"], ["outlook", "Connect Outlook"]]) {
+    for (const [provider, label] of [["gmail", "Connect Gmail"], ["outlook", "Connect Outlook / Hotmail"]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "settings-button";
@@ -1267,7 +1268,6 @@ function buildMailSection(fetchImpl) {
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || "Could not start sign-in.");
           if (owner) clearCachedInboxes();
-      localStorage.setItem("life.locked", "yes");
           window.location.assign(body.url);
         } catch (err) { accountStatus.textContent = err.message; button.disabled = false; }
       });

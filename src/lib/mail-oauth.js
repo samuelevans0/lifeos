@@ -161,5 +161,7 @@ export async function fetchIdentity(provider, accessToken, fetchImpl = fetch) {
   const email = provider === "gmail" ? data.emailAddress : (data.mail || data.userPrincipalName);
   const id = provider === "gmail" ? data.emailAddress : data.id;
   if (!email || !id) throw new Error("mail provider did not return an account identity");
-  return { id: String(id), email: String(email).toLowerCase() };
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const normalizedId = provider === "gmail" ? normalizedEmail : String(id);
+  return { id: normalizedId, email: normalizedEmail };
 }

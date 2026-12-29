@@ -1,6 +1,8 @@
+import { HttpError } from "../lib/http.js";
 import { connectedAccessToken } from "./mail-accounts.js";
 import { notifyNewMail } from "./mail-push.js";
 import { gmailHistoryBaseline, gmailInboxChanges, gmailNotificationMessage } from "../lib/connected-mail.js";
+import { markConnectedAccountNeedsLogin } from "../db/mail-accounts.js";
 
 async function saveCursor(db, id, historyId, now) {
   await db.prepare("UPDATE mail_connected_accounts SET last_history_id = ?, last_synced_at = ? WHERE id = ?")
@@ -41,6 +43,10 @@ export async function pollConnectedGmail(env, now = Math.floor(Date.now() / 1000
       }
       await saveCursor(env.DB, account.id, changes.historyId, now);
     } catch (err) {
+      if (err instanceof HttpError && err.status === 409) {
+        try { await markConnectedAccountNeedsLogin(env.DB, account.id); }
+        catch { /* the poll failure below is still reported */ }
+      }
       console.error("Gmail notification poll failed", account.id, err?.message || String(err));
     }
   }

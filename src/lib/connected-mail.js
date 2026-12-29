@@ -62,10 +62,11 @@ export async function normalizeGmailMessage(message) {
   };
 }
 
-export async function normalizeOutlookMessage(message, accountEmail = "") {
+export async function normalizeOutlookMessage(message, accountEmail = "", { sent = false } = {}) {
   const from = message.from?.emailAddress || {};
   const isHtml = message.body?.contentType?.toLowerCase() === "html";
   const content = String(message.body?.content || "").slice(0, 256 * 1024);
+  const fromAccount = !!accountEmail && from.address?.toLowerCase() === accountEmail.toLowerCase();
   return {
     id: message.id, threadId: message.conversationId || message.id,
     subject: message.subject || "(no subject)", fromName: from.name || "", fromAddr: from.address || "",
@@ -77,7 +78,7 @@ export async function normalizeOutlookMessage(message, accountEmail = "") {
     htmlBody: isHtml ? await sanitizeHtml(content) : "",
     snippet: decodeMailText(message.bodyPreview || (isHtml ? "" : content.slice(0, 140))),
     read: !!message.isRead,
-    direction: accountEmail && from.address?.toLowerCase() === accountEmail.toLowerCase() ? "out" : "in",
+    direction: sent || fromAccount ? "out" : "in",
     createdAt: Math.floor(new Date(message.receivedDateTime || message.sentDateTime || Date.now()).getTime() / 1000),
     hasAttachments: !!message.hasAttachments, attachments: [],
   };
@@ -98,12 +99,16 @@ async function providerJson(url, token, fetchImpl = fetch, init = {}) {
     let response;
     try {
       response = await fetchImpl(url, request);
-    } catch (error) {
-      if (!isRead || attempt >= 2) throw error;
+    } catch {
+      if (!isRead || attempt >= 2) throw new HttpError(502, "mail provider is temporarily unavailable");
       await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
       continue;
     }
-    if (response.ok) return response.status === 204 || response.status === 202 ? {} : response.json();
+    if (response.ok) {
+      if (response.status === 204 || response.status === 202) return {};
+      try { return await response.json(); }
+      catch { throw new HttpError(502, "mail provider returned an invalid response"); }
+    }
     if (response.status === 401) throw new HttpError(409, "sign in to this mail account again");
     if (response.status === 404) throw new HttpError(404, "mail message not found at provider");
     if (isRead && attempt < 2 && (response.status === 429 || response.status >= 500)) {
@@ -172,7 +177,9 @@ export async function listProviderInbox(account, token, { cursor, folder = "inbo
   const page = await providerJson(url.toString(), token, fetchImpl);
   const groups = new Map();
   for (const row of page.value || []) {
-    const message = await normalizeOutlookMessage(row, account.email);
+    // Everything returned by the sent-items folder is outgoing, even when
+    // the Hotmail/Outlook account sent it from a different alias.
+    const message = await normalizeOutlookMessage(row, account.email, { sent: folder === "sent" });
     if (!groups.has(message.threadId)) groups.set(message.threadId, []);
     groups.get(message.threadId).push(message);
   }
