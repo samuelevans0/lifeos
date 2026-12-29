@@ -2,7 +2,7 @@
 
 ## 2026-12-29 To-dos can sit above recurring tasks
 
-Commit 22479c0 (auto-sync). Recurring tasks were always sorted above every to-do, so a to-do dragged above one snapped back. Now a due recurring task starts on top until a drag gives it a place, and both kinds share one order. Ticking a repeating one clears its place, so the next occurrence starts on top again. launch-checks.mjs drags a to-do above a recurring task on the preview.
+Commit 22479c0 (auto-sync). Recurring tasks were always sorted above every to-do, so a to-do dragged above one snapped back. Now a due recurring task starts on top until a drag gives it a place, and both kinds share one order. Ticking a repeating one clears its place, so the next occurrence starts on top again. launch-checks.mjs drags a to-do above a recurring task on the preview. Production 2c1431cf, rollback 6179ee16 (GitHub may already have deployed this change there; to undo the feature, revert 22479c0). Preview and live launch checks passed. The laptop widget keeps the old order until omarchy/install.sh is rerun.
 
 ## 2026-12-20 Design modes
 
