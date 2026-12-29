@@ -223,6 +223,45 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await pushed;
   } catch (e) { fail(`adding a task failed (${e.message.split('\n')[0]})`); return; }
 
+  // A due recurring task starts on top, and a to-do dragged above it stays there (2026-12-29).
+  const recurring = { id: crypto.randomUUID(), type: 'reminder', device_id: 'launch-check' };
+  const saveRecurring = async (row) => {
+    const res = await page.request.post(`${origin}/api/sync`, { headers: { origin, 'content-type': 'application/json' }, data: { rows: [{ ...recurring, updated_at: Date.now(), ...row }] } });
+    if (!res.ok()) throw new Error(`sync answered ${res.status()}`);
+  };
+  try {
+    const due = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+    await saveRecurring({ deleted: 0, body: JSON.stringify({ title: 'launch-check recurring', notes: '', due, at: null, repeat: { kind: 'days', n: 1, anchor: 'date' }, alerts: [], completedAt: null, createdAt: Date.now() }) });
+    const repeats = page.locator(`.todo-rows > [data-id="${recurring.id}"]`);
+    const todo = page.locator('.todo-rows > .todo-row', { hasText: title });
+    const above = async () => (await todo.boundingBox()).y < (await repeats.boundingBox()).y;
+    await page.reload({ waitUntil: 'load' });
+    await repeats.waitFor({ timeout: 20000 });
+    await todo.waitFor({ timeout: 20000 });
+    if (await above()) fail('a new recurring task did not start above the to-dos');
+    await todo.scrollIntoViewIfNeeded();
+    const grab = await todo.locator('.todo-title').boundingBox();
+    await page.mouse.move(grab.x + 20, grab.y + grab.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grab.x + 20, grab.y + grab.height / 2 - 8, { steps: 3 });
+    // The list scrolls while the pointer waits near its top edge.
+    for (let i = 0; i < 40 && !(await above()); i += 1) {
+      const top = await repeats.boundingBox();
+      await page.mouse.move(grab.x + 20, Math.max(top.y + 2, 20), { steps: 4 });
+      await page.waitForTimeout(100);
+    }
+    const saved = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.ok(), { timeout: 20000 });
+    await page.mouse.up();
+    await saved;
+    await page.waitForTimeout(500);
+    if (!(await above())) fail('a to-do dragged above a recurring task went back below it');
+    await page.reload({ waitUntil: 'load' });
+    await repeats.waitFor({ timeout: 20000 });
+    await todo.waitFor({ timeout: 20000 });
+    if (!(await above())) fail('a to-do dragged above a recurring task did not stay there after a reload');
+  } catch (e) { fail(`dragging a to-do above a recurring task failed (${e.message.split('\n')[0]})`); }
+  finally { await saveRecurring({ deleted: 1, body: '{}', updated_at: Date.now() + 1000 }).catch((e) => fail(`could not remove the check's recurring task (${e.message})`)); }
+
   const second = await context.browser().newContext({ viewport: { width: 390, height: 844 } });
   try {
     const p2 = await second.newPage();

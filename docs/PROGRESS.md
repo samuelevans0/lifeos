@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-29 To-dos can sit above recurring tasks
+
+Commit 22479c0 (auto-sync). Recurring tasks were always sorted above every to-do, so a to-do dragged above one snapped back. Now a due recurring task starts on top until a drag gives it a place, and both kinds share one order. Ticking a repeating one clears its place, so the next occurrence starts on top again. launch-checks.mjs drags a to-do above a recurring task on the preview.
+
 ## 2026-12-20 Design modes
 
 Settings → Home → Design. Minimalist by default, Aesthetic from Winter’s d763288. Saved per account in this browser. Both retain motion with Reduce Motion. Preview d85fe552 and production 7d55de16 passed, rollback 4f29271c. See docs/QUALITY.md for checks.
