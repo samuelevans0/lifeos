@@ -371,3 +371,13 @@ it("shows a visible sign-in-again label for a connected account in the sidebar",
   expect(hotmail.children[2].textContent).toBe("Sign in again from Settings");
   sidebar.destroy();
 });
+
+it("keeps inbox snippets out of the open conversation while waiting for mail", () => {
+  vi.stubGlobal("document", { createElement: node, createElementNS: () => node() });
+  for (const mount of [mountConnectedThread, mountThreadView]) {
+    const root = node();
+    const close = mount(root, { threadId: "t", accountId: "g", fetchImpl: () => new Promise(() => {}), preview: { snippet: "Brief preview" } });
+    expect(root.children.map(child => child.textContent)).not.toContain("Brief preview");
+    close();
+  }
+});

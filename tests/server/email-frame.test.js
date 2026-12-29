@@ -60,3 +60,10 @@ it("restores saved masked addresses as text and prevents another proxy rewrite",
   expect(response.headers.get("cache-control")).toContain("no-transform");
   expect(await response.text()).toContain("hello@example.org");
 });
+
+it("keeps Outlook replies with a quoted layout or signature on the padded dark reader", () => {
+  for (const quote of ['<div id="divRplyFwdMsg">', '<hr><b>From:</b> Sender<br><b>Sent:</b> Today']) {
+    const html = frameEmailHtml('<div style="background-color:rgb(255, 255, 255)">Thanks</div><table><tr><td>Signature</td></tr></table>' + quote + '<table bgcolor="#eee"></table>');
+    expect(html).toContain("padding: 1.1rem");
+  }
+});

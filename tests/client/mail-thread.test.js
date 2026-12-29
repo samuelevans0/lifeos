@@ -93,3 +93,11 @@ it("shows Cc and Bcc on an opened message, for LifeOS and connected mail alike",
   expect(connected.children[1].children).toHaveLength(2);
   expect(connected.children[1].children[0].textContent).toBe("Bcc: hidden@example.test");
 });
+
+it("does not flash the text alternative while formatted mail loads", () => {
+  vi.stubGlobal("document", fakeDocument());
+  const wrap = renderMessage({ id: "a", hasHtml: true, textBody: "Alternative", createdAt: 1 }, true);
+  const body = wrap.children[1].children[0];
+  expect(body.children.some(child => child.textContent === "Alternative")).toBe(false);
+  expect(body.children[0].className).toContain("ml-message-pending");
+});

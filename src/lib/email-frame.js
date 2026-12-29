@@ -1,7 +1,10 @@
 // Plain mail follows the SamuelOS dark palette inside the opaque iframe. Mail
 // its sender laid out keeps its own colours on white, as in Apple Mail.
 const DESIGNED = /<table\b|\bbgcolor\s*=|\bbackground(?:-color|-image)?\s*:(?!\s*(?:#fff(?:fff)?\b|white\b|transparent\b|none\b|inherit\b|initial\b|unset\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))/i;
-export const isDesigned = (html) => DESIGNED.test(html);
+// Outlook and Gmail replies often contain layout tables from an earlier
+// message or a signature. Those should not turn the reply into a newsletter.
+const REPLY = /\b(?:id|class)\s*=\s*["']?(?:x_)*(?:divRplyFwdMsg|gmail_quote|gmail_signature|Signature)\b|\bFrom:[\s\S]{0,900}?\bSent:/i;
+export const isDesigned = (html) => DESIGNED.test(html) && !REPLY.test(html);
 
 const DESIGNED_STYLE = `<style data-samuelos-email-base="designed">
 html { height: auto !important; min-height: 0 !important; margin: 0; background: #fff; color: #000; }

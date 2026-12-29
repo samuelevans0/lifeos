@@ -540,7 +540,7 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
     error.textContent = "";
     const saved = recent?.get(key);
     subject.textContent = preview?.subject || saved?.thread.subject || "";
-    list.textContent = preview?.snippet || "Loading conversation…";
+    list.textContent = "Loading conversation…";
     if (saved) paintMessages(saved.messages);
     reply.disabled = true;
     try {

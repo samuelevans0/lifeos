@@ -90,28 +90,43 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
       iframe.title = "Message contents";
       iframe.sandbox = EMAIL_FRAME_SANDBOX;
       iframe.src = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
-      let reveal = () => {};
-      if (m.textBody) {
-        const fallback = document.createElement("pre");
-        fallback.className = "ml-message-plain";
-        fallback.textContent = m.textBody;
-        bodyWrap.append(fallback);
-        iframe.hidden = true;
-        reveal = () => {
-          fallback.remove();
-          iframe.hidden = false;
-        };
-        iframe.addEventListener("load", reveal, { once: true });
-      }
+      // Keep the frame measurable while it lays out. Only reveal it after
+      // images load, or after a short grace period for slow remote servers.
+      iframe.className += " ml-message-pending";
       bodyWrap.append(iframe);
       if (typeof window !== "undefined") {
+        let timer;
+        let measured = false;
+        let loaded = false;
+        const reveal = () => {
+          clearTimeout(timer);
+          iframe.classList.remove("ml-message-pending");
+        };
+        const failed = () => {
+          clearTimeout(timer);
+          const fallback = document.createElement("pre");
+          fallback.className = "ml-message-plain";
+          fallback.textContent = m.textBody || "Couldn’t load this message.";
+          bodyWrap.replaceChildren(fallback);
+        };
+        frameSignal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+        const once = { once: true, signal: frameSignal };
+        iframe.addEventListener("error", failed, once);
+        iframe.addEventListener("load", () => {
+          // A failed HTTP response also fires load, but has no sizing script.
+          loaded = true;
+          if (measured) reveal();
+          else timer = setTimeout(failed, 1000);
+        }, once);
         window.addEventListener("message", (event) => {
-          if (event.source !== iframe.contentWindow || event.data?.type !== "samuelos:mail-body-height") return;
-          // The message is laid out; slow images can finish in view.
-          reveal();
+          if (!iframe.contentWindow || event.source !== iframe.contentWindow || event.data?.type !== "samuelos:mail-body-height") return;
           const height = event.data.height;
           if (!Number.isFinite(height) || height < 1 || height > 1000000) return;
           iframe.style.height = `${Math.ceil(height)}px`;
+          if (measured) return;
+          measured = true;
+          if (loaded) reveal();
+          else timer = setTimeout(reveal, 1500);
         }, frameSignal ? { signal: frameSignal } : undefined);
       }
     } else {
@@ -239,7 +254,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, previ
     reply.disabled = true;
     const saved = recent?.get(threadId);
     subjectEl.textContent = preview?.subject || saved?.thread.subject || "";
-    list.textContent = preview?.snippet || "Loading conversation…";
+    list.textContent = "Loading conversation…";
     if (saved) {
       list.textContent = "";
       saved.messages.forEach((m, i) => list.append(renderMessage(m, i === saved.messages.length - 1, undefined, undefined, frameEvents.signal)));
