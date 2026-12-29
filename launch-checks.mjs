@@ -230,6 +230,8 @@ export default async ({ page, context, url, view, fail, warn }) => {
     if (!res.ok()) throw new Error(`sync answered ${res.status()}`);
   };
   try {
+    // The Apple Pay cleanup above is stamped 1 s ahead, and sync only pulls rows newer than the last it saw.
+    await page.waitForTimeout(1500);
     const due = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
     await saveRecurring({ deleted: 0, body: JSON.stringify({ title: 'launch-check recurring', notes: '', due, at: null, repeat: { kind: 'days', n: 1, anchor: 'date' }, alerts: [], completedAt: null, createdAt: Date.now() }) });
     const repeats = page.locator(`.todo-rows > [data-id="${recurring.id}"]`);
