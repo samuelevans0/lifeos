@@ -55,9 +55,11 @@ explicitly approved it.
 3. Run `npm run deploy`.
 4. Set that same production-only code without putting it in a file:
    `npx wrangler secret put MCP_ACCESS_CODE`
-5. For actual sending, add the existing Mail delivery secrets to this Worker
-   in the Cloudflare dashboard: `RESEND_API_KEY` and `PERSONAL_MAIL_DOMAIN`.
-   Do not put either in git or a local `.dev.vars` file.
+5. Set `PERSONAL_MAIL_DOMAIN` to the same domain as SamuelOS. Set
+   `SAMUELOS_ORIGIN` to the HTTPS app origin. Both workers must use the same
+   D1 database with the mail approvals migration applied. Only SamuelOS needs
+   the Resend key. It verifies the exact one-use request and checks permission
+   again before delivery.
 6. Add the deployed `https://samuelos-mail-mcp.samuellevans.workers.dev/mcp`
    URL as a custom remote connector in Claude, a custom MCP app in ChatGPT,
    a custom app in Gemini, or a custom connector in Grok Bot, then complete the authorization form.

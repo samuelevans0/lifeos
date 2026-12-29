@@ -33,7 +33,7 @@ export async function setMailPushEnabled(db, enabled) {
 
 export async function getMailSettings(db) {
   const row = await db.prepare("SELECT push_enabled, ai_send_enabled FROM mail_settings WHERE id = 1").first();
-  return { pushEnabled: row ? !!row.push_enabled : true, aiSendEnabled: row ? !!row.ai_send_enabled : false };
+  return { pushEnabled: row ? !!row.push_enabled : true, aiSendEnabled: row ? row.ai_send_enabled === 1 : false };
 }
 
 export async function isAiMailSendEnabled(db) {
@@ -41,11 +41,12 @@ export async function isAiMailSendEnabled(db) {
 }
 
 export async function setMailSettings(db, { pushEnabled, aiSendEnabled }) {
-  const current = await getMailSettings(db);
-  const nextPush = typeof pushEnabled === "boolean" ? pushEnabled : current.pushEnabled;
-  const nextAi = typeof aiSendEnabled === "boolean" ? aiSendEnabled : current.aiSendEnabled;
-  await db.prepare(
-    "INSERT INTO mail_settings (id, push_enabled, ai_send_enabled) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET push_enabled = excluded.push_enabled, ai_send_enabled = excluded.ai_send_enabled"
-  ).bind(nextPush ? 1 : 0, nextAi ? 1 : 0).run();
-  return { pushEnabled: nextPush, aiSendEnabled: nextAi };
+  // A concurrent notification change must never restore an old send permission.
+  const push = typeof pushEnabled === "boolean" ? Number(pushEnabled) : null;
+  const ai = typeof aiSendEnabled === "boolean" ? Number(aiSendEnabled) : null;
+  await db.prepare(`INSERT INTO mail_settings (id, push_enabled, ai_send_enabled)
+    VALUES (1, COALESCE(?, 1), COALESCE(?, 0)) ON CONFLICT(id) DO UPDATE SET
+    push_enabled = COALESCE(?, push_enabled), ai_send_enabled = COALESCE(?, ai_send_enabled)`)
+    .bind(push, ai, push, ai).run();
+  return getMailSettings(db);
 }

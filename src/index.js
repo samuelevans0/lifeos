@@ -35,7 +35,7 @@ import {
   handleGetMailSettings, handleSetMailSettings,
 } from "./api/mail.js";
 import { handleMailVapidKey, handleMailPushSubscribe, handleMailPushUnsubscribe } from "./api/mail-push.js";
-import { handleUploadAttachment, handleCompose, handleRetryMessage } from "./api/mail-compose.js";
+import { handleUploadAttachment, handleConfirmedSend, handleCompose, handleRetryMessage } from "./api/mail-compose.js";
 import {
   handleListConnectedAccounts, handleStartMailConnection, handleMailConnectionCallback,
   handleDisconnectMailAccount, handleConnectedInbox, handleConnectedThread,
@@ -128,6 +128,9 @@ async function route(request, env, ctx) {
   if (path === "/ingest/mail") {
     return handleMailIngest(request, env, ctx);
   }
+
+  // Exact one-use request authorized in D1 by the Mail connector.
+  if (path === "/api/mail/confirmed-send" && method === "POST") return handleConfirmedSend(request, env);
 
   // Machine endpoint: own auth (Svix signature, src/lib/resend.js), no
   // origin check, no session -- Resend's webhook POST carries neither.

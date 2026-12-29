@@ -361,3 +361,9 @@ CREATE TABLE IF NOT EXISTS life_friends (
 );
 -- The owner row is created by the Worker from OWNER_ACCOUNT / OWNER_NAME on
 -- first use. Friend rows come from the approval flow.
+CREATE TABLE IF NOT EXISTS mail_send_approvals (
+  confirmation_id TEXT PRIMARY KEY,
+  request_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);

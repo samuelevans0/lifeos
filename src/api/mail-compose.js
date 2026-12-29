@@ -1,9 +1,12 @@
-import { json, readJson, HttpError } from "../lib/http.js";
+import { json, readJson, readText, HttpError } from "../lib/http.js";
 import {
   getAddressById, getThread, resolveThread, insertOutboundMessage, updateOutboundStatus,
   getMessageRow, listAttachments, attachAttachment, claimMailRetry, outboundSince, SEND_COOLDOWN_SECONDS, SEND_DAILY_MAX,
 } from "../db/mail.js";
 import { isEmail } from "../lib/validate.js";
+
+import { isAiMailSendEnabled } from "../db/mail-push.js";
+import { sha256Url } from "../lib/mail-oauth.js";
 
 const RECIPIENTS_MAX = 20;
 // Covers the web compose and the MCP connector, which sends through here.
@@ -58,6 +61,11 @@ export async function dispatch(env, id) {
 
   let res;
   try {
+    // Includes retries. Never trust the permission at preview time.
+    if (id.startsWith("ai-") && !await isAiMailSendEnabled(env.DB)) {
+      await updateOutboundStatus(env.DB, id, { status: "failed", error: "AI email sending is off" });
+      return { ok: false, error: "AI email sending is off" };
+    }
     res = await sendEmail(env, {
       from: row.from_addr, to: JSON.parse(row.to_addrs),
       cc: row.cc_addrs ? JSON.parse(row.cc_addrs) : undefined,
@@ -100,9 +108,29 @@ export async function handleUploadAttachment(request, env) {
 }
 
 export async function handleCompose(request, env) {
-  const body = await readJson(request);
+  return compose(await readJson(request), env, false);
+}
+
+// Only the connector can register an exact, nonce-bearing request in D1.
+// Claim once before any mail writes, including under concurrent retries.
+export async function handleConfirmedSend(request, env) {
+  const raw = await readText(request, 512 * 1024);
+  const receipt = await env.DB.prepare(`UPDATE mail_send_approvals SET used = 1
+    WHERE request_hash = ? AND used = 0 AND expires_at > unixepoch()
+    AND EXISTS (SELECT 1 FROM mail_settings WHERE id = 1 AND ai_send_enabled = 1)
+    RETURNING confirmation_id`).bind(await sha256Url(raw)).first();
+  if (!receipt) return json({ error: "Invalid or expired confirmation, or AI sending is off." }, 403);
+  const body = JSON.parse(raw);
+  if (body.scheduledAt != null || body.attachments != null) return json({ error: "Unsupported AI send" }, 400);
+  return compose(body, env, true);
+}
+
+async function compose(body, env, ai) {
   const from = await getAddressById(env.DB, body.fromAddressId || "");
   if (!from || !from.active) return json({ error: "pick a valid from address" }, 400);
+  if (ai && (!env.PERSONAL_MAIL_DOMAIN || body.from !== `${from.localPart}@${env.PERSONAL_MAIL_DOMAIN}`)) {
+    return json({ error: "Sender changed. Prepare a new preview." }, 409);
+  }
   const to = toList(body.to);
   const cc = toList(body.cc);
   const bcc = toList(body.bcc);
@@ -137,7 +165,7 @@ export async function handleCompose(request, env) {
     ({ threadId } = await resolveThread(env.DB, { messageIdHdr: null, inReplyToHdr: null, referencesHdr: null, subject, now, direction: "out" }));
   }
 
-  const id = crypto.randomUUID();
+  const id = (ai ? "ai-" : "") + crypto.randomUUID();
   const domain = env.PERSONAL_MAIL_DOMAIN || "";
   const messageIdHdr = `<${id}@${domain}>`;
   const inserted = await insertOutboundMessage(env.DB, {

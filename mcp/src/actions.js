@@ -2,7 +2,7 @@ import {
   createFolder, deleteFolder, getAddressById, getThread,
   listFolders, markThreadRead, markThreadUnread, moveThread, renameFolder,
 } from "../../src/db/mail.js";
-import { handleCompose } from "../../src/api/mail-compose.js";
+import { sha256Url } from "../../src/lib/mail-oauth.js";
 import { isEmail } from "../../src/lib/validate.js";
 import { isAiMailSendEnabled } from "../../src/db/mail-push.js";
 
@@ -187,7 +187,7 @@ export async function deleteMailDraft(env, id) {
 
 export async function prepareMailSend(env, input) {
   if (!await isAiMailSendEnabled(env.DB)) throw new Error("AI email sending is off in SamuelOS Settings. This connector can save drafts, but cannot prepare or send mail until 'Allow AI to send email' is enabled.");
-  if (!env.RESEND_API_KEY || !env.PERSONAL_MAIL_DOMAIN) throw new Error("Mail delivery is not configured for this connector. Add the existing RESEND_API_KEY and PERSONAL_MAIL_DOMAIN Worker secrets before enabling AI sending.");
+  if (!env.PERSONAL_MAIL_DOMAIN || !env.SAMUELOS_ORIGIN) throw new Error("SamuelOS Mail is not configured.");
   const draft = input.draftId
     ? await env.OAUTH_KV.get(draftKey(input.draftId), "json")
     : await buildMailDraft(env, input);
@@ -204,19 +204,36 @@ export async function confirmMailSend(env, confirmationId, approved) {
   const key = pendingKey(confirmationId);
   const pending = await env.OAUTH_KV.get(key, "json");
   if (!pending || pending.type !== "send" || pending.expiresAt < nowSeconds()) throw new Error("This send confirmation expired. Prepare the email again.");
-  // Consume before delivery to make a failed/uncertain network response safe
-  // from an accidental retry that could duplicate a real message.
-  await env.OAUTH_KV.delete(key);
-  const draft = pending.draft;
-  const request = new Request("https://samuelos.internal/api/mail/compose", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      fromAddressId: draft.fromAddressId, to: draft.to, cc: draft.cc, bcc: draft.bcc || [],
-      subject: draft.subject, text: draft.text, inReplyToThreadId: draft.inReplyToThreadId,
-    }),
+  // KV can return the same preview twice. Keep a unique receipt until
+  // expiry in the shared database, without storing a second copy of mail.
+  const { draft } = pending;
+  const body = JSON.stringify({
+    nonce: crypto.randomUUID(), from: draft.from, fromAddressId: draft.fromAddressId,
+    to: draft.to, cc: draft.cc, bcc: draft.bcc || [], subject: draft.subject,
+    text: draft.text, inReplyToThreadId: draft.inReplyToThreadId,
   });
-  const response = await handleCompose(request, env);
-  const result = await response.json();
+  const endpoint = new URL("/api/mail/confirmed-send", env.SAMUELOS_ORIGIN);
+  if (endpoint.protocol !== "https:") throw new Error("SamuelOS Mail requires HTTPS.");
+  const hash = await sha256Url(body);
+  const [, receipt] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM mail_send_approvals WHERE expires_at <= unixepoch()"),
+    env.DB.prepare(`INSERT OR IGNORE INTO mail_send_approvals (confirmation_id, request_hash, expires_at)
+      SELECT ?, ?, ? WHERE ? > unixepoch() AND EXISTS
+      (SELECT 1 FROM mail_settings WHERE id = 1 AND ai_send_enabled = 1)`)
+      .bind(confirmationId, hash, pending.expiresAt, pending.expiresAt),
+  ]);
+  if (!receipt.meta.changes) throw new Error("Confirmation expired, already used or AI sending is off.");
+  await env.OAUTH_KV.delete(key);
+  let response, result;
+  try {
+    response = await fetch(endpoint.href, {
+      method: "POST", redirect: "manual", headers: { "content-type": "application/json" }, body,
+    });
+    result = await response.json();
+    if (response.ok && (result?.status !== "sent" || !result.id)) throw new Error("Missing receipt");
+  } catch {
+    throw new Error("Delivery could not be confirmed. Check SamuelOS Sent before preparing another email.");
+  }
   if (!response.ok) throw new Error(result.error || "The mail service did not accept the message.");
   return { ...result, sent: result.status === "sent", threadId: draft.threadId || null };
 }
