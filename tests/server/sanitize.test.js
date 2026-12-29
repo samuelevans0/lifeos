@@ -49,3 +49,18 @@ it("strips url()/@import from style blocks and style attributes", async () => {
   expect(out).not.toContain("url(evil.png)");
   expect(out).not.toContain("url(x)");
 });
+
+it("keeps web addresses that draw a message's artwork, and no other kind", async () => {
+  const out = await sanitizeHtml(
+    '<table background="https://x.test/bg.png"><tr><td style="background:url(&quot;https://x.test/ufo.png&quot;)">hi</td></tr></table>' +
+    '<div background="javascript:evil()" style="background:u\\72l(javascript:evil())">x</div>' +
+    '<style>@import url(https://x.test/a.css); .a{background:url(https://x.test/card.png)} .b{background:image-set("https://x.test/c.png" 1x)}</style>');
+  expect(out).toContain('background="https://x.test/bg.png"');
+  expect(out).toContain("https://x.test/ufo.png");
+  expect(out).toContain("url(https://x.test/card.png)");
+  expect(out).not.toMatch(/url\(\s*javascript/i);
+  expect(out).not.toContain("\\72");
+  expect(out).not.toContain('background="javascript');
+  expect(out).not.toContain("a.css");
+  expect(out).not.toContain("c.png");
+});

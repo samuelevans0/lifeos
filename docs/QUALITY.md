@@ -90,7 +90,7 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 ## Comparables and the bar
 
 - Todoist: adding a task is one field and Enter, it appears on every device within seconds, and the app opens instantly on a bad signal with yesterday's list. SamuelOS must match that for tasks and the home screen.
-- Hey / Gmail: mail opens fast, remote images are blocked until asked, nothing can frame the inbox, and a new phone signs in once and stays signed in. SamuelOS must match that for its own mail.
+- Hey / Gmail: mail opens fast, messages look as the sender designed them (remote images load, one-pixel trackers don't; Temp Mail still blocks images until asked), nothing can frame the inbox, and a new phone signs in once and stays signed in. SamuelOS must match that for its own mail.
 
 The bar: every daily task works one-handed on the iPhone, nothing shows empty when the device has last time's data, nothing can be guessed or framed from outside, and a stopped minute tick raises an alert within 15 minutes.
 

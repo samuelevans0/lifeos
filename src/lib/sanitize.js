@@ -5,9 +5,13 @@
 
 const REMOVE_TAGS = ["script", "iframe", "object", "embed", "form", "link", "base", "meta"];
 
-// Besides <img src>, which the reader can choose to load, everything in a
-// message that could fetch from the sender's server.
-const REMOTE_ATTRIBUTES = ["background", "srcset", "poster"];
+// Besides <img src>, attributes that could fetch from the sender's server.
+const REMOTE_ATTRIBUTES = ["srcset", "poster"];
+
+// Web addresses in CSS and `background` are kept: they draw a message's cards
+// and artwork, and mailPolicy() in email-frame.js refuses to fetch them unless
+// images are on. Every other kind of address goes.
+const WEB_URL = /^\s*(?:"|'|&quot;|&#39;)?\s*https?:\/\//i;
 
 function stripCss(css) {
   // Escapes first: "\\75rl(" is url( to a browser. No "<" belongs in CSS, and
@@ -15,7 +19,8 @@ function stripCss(css) {
   return css
     .replace(/\\[0-9a-f]{1,6}\s?|[\\<]/gi, "")
     .replace(/@import[^;]*(;|$)/gi, "")
-    .replace(/(url|image-set|image|cross-fade)\s*\([^)]*\)?/gi, "$1()");
+    .replace(/(url|image-set|image|cross-fade)\s*\(([^)]*)\)?/gi, (_, name, value) =>
+      name.toLowerCase() === "url" && WEB_URL.test(value) ? `url(${value})` : `${name}()`);
 }
 
 class StyleTextHandler {
@@ -39,6 +44,7 @@ const globalElementHandler = {
     }
     for (const name of doomed) el.removeAttribute(name);
     for (const name of REMOTE_ATTRIBUTES) el.removeAttribute(name);
+    if (!WEB_URL.test(el.getAttribute("background") || "")) el.removeAttribute("background");
     if (!["img", "a", "area"].includes(el.tagName)) {
       for (const name of ["src", "href", "xlink:href"]) {
         if (!(el.getAttribute(name) || "#").trim().startsWith("#")) el.removeAttribute(name);

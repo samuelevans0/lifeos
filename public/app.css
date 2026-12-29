@@ -2703,7 +2703,9 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-connected-list > .ml-note { padding: 0.65rem 1.1rem; }
 .ml-connected-list > .ml-note:empty { display: none; }
 .ml-connected-retry { align-self: flex-start; margin: 0 1.1rem 0.65rem; }
-.ml-connected-rows { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.ml-connected-rows { position: relative; flex: 1; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+/* iOS only bounces a list that can scroll, so a short one gets a spare pixel. */
+.ml-connected-rows::after, .ml-thread-list::after { content: ""; position: absolute; top: 0; left: 0; width: 1px; height: calc(100% + 1px); pointer-events: none; }
 .ml-connected-row {
   display: grid; grid-template-columns: 1.25rem 2.5rem minmax(0, 1fr); align-items: center; gap: 0.8rem;
   width: 100%; min-height: 4.6rem; padding: 0.55rem 1rem; border-bottom: 1px solid var(--line);
@@ -2932,6 +2934,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 }
 
 .ml-thread-list {
+  position: relative;
   min-width: 0;
   min-height: 0;
   flex: 1;
@@ -3177,7 +3180,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   background: var(--field);
   border: 0;
 }
-.ml-message-load-images { margin: 0 1.1rem 1rem; }
 
 .ml-message-plain {
   margin: 0;
@@ -3391,7 +3393,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     height: 2.75rem;
     font-size: var(--t-base);
   }
-  .ml-thread-list { padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 5rem)); }
+  .ml-thread-list, .ml-connected-rows { padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 5rem)); }
+  .ml-connected-rows:has(+ .ml-connected-more:not([hidden])) { padding-bottom: 0; }
   .ml-temp > .ml-temp-list { padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 5rem)); }
   .ml-thread-row {
     display: block;

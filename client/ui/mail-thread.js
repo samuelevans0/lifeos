@@ -89,37 +89,31 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
       iframe.className = "ml-message-iframe";
       iframe.title = "Message contents";
       iframe.sandbox = EMAIL_FRAME_SANDBOX;
-      iframe.src = bodyUrl;
+      iframe.src = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
+      let reveal = () => {};
       if (m.textBody) {
         const fallback = document.createElement("pre");
         fallback.className = "ml-message-plain";
         fallback.textContent = m.textBody;
         bodyWrap.append(fallback);
         iframe.hidden = true;
-        iframe.addEventListener("load", () => {
+        reveal = () => {
           fallback.remove();
           iframe.hidden = false;
-        }, { once: true });
+        };
+        iframe.addEventListener("load", reveal, { once: true });
       }
       bodyWrap.append(iframe);
       if (typeof window !== "undefined") {
         window.addEventListener("message", (event) => {
           if (event.source !== iframe.contentWindow || event.data?.type !== "samuelos:mail-body-height") return;
+          // The message is laid out; slow images can finish in view.
+          reveal();
           const height = event.data.height;
           if (!Number.isFinite(height) || height < 1 || height > 1000000) return;
           iframe.style.height = `${Math.ceil(height)}px`;
         }, frameSignal ? { signal: frameSignal } : undefined);
       }
-
-      const loadImages = document.createElement("button");
-      loadImages.type = "button";
-      loadImages.className = "ml-btn ml-message-load-images";
-      loadImages.textContent = "Load remote images";
-      loadImages.addEventListener("click", () => {
-        iframe.src = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
-        loadImages.remove();
-      });
-      if (m.hasBlockedImages) bodyWrap.append(loadImages);
     } else {
       const pre = document.createElement("pre");
       pre.className = "ml-message-plain";

@@ -15,7 +15,8 @@ export function pullToRefresh(list, refresh) {
     reset();
     if (event.touches.length !== 1) return;
     for (let el = event.target; el; el = el.parentElement) {
-      if (el.scrollTop > 0) return;
+      // Lists are always one pixel scrollable (app.css) and can rest there.
+      if (el.scrollTop > 1) return;
       if (el === list) break;
     }
     origin = event.touches[0];

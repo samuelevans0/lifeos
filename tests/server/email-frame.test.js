@@ -11,13 +11,33 @@ it("gives a bare email a dark reading baseline while hiding blocked images", () 
   expect(html).toContain("<p>Hello Samuel</p>");
 });
 
-it("overrides authored light surfaces without stripping the message's layout", async () => {
-  const original = '<html><head><style>.card { background: white !important; color: black !important; }</style></head><body style="background:#fff !important"><table><tr><td class="card" style="color:#000 !important">Hi</td></tr></table></body></html>';
-  const html = await mailBodyResponse(original).text();
-  expect(html).toContain('<table><tr><td class="card"');
+it("overrides a plain message's own text colours so it stays readable on dark", async () => {
+  const html = await mailBodyResponse('<div style="color:#000;background:#fff">Hi</div>').text();
   expect(html).toContain('body :not(svg):not(svg *)');
   expect(html).toContain('document.body.querySelectorAll("*").forEach(darken)');
-  expect(html).toContain('element.style.setProperty("background", "transparent", "important")');
+});
+
+it("shows mail its sender designed in its own colours, on white", async () => {
+  for (const original of [
+    '<table><tr><td style="color:#000">Hi</td></tr></table>',
+    '<div style="background-color:#9146ff;color:#fff">Hi</div>',
+    '<style>.card { background: url(https://x.test/ufo.png) }</style><div class="card">Hi</div>',
+    '<div bgcolor="#9146ff">Hi</div>',
+  ]) {
+    const html = await mailBodyResponse(original, true).text();
+    expect(html).toContain(original);
+    expect(html).toContain('background: #fff; color: #000;');
+    expect(html).not.toContain("#060609");
+    expect(html).not.toContain("darken");
+  }
+});
+
+it("fetches from the sender's server only when images are on", () => {
+  const policy = (on) => mailBodyResponse("<p>Hi</p>", on).headers.get("content-security-policy");
+  expect(policy(false)).toContain("img-src data:;");
+  expect(policy(false)).toContain("font-src data:;");
+  expect(policy(true)).toContain("img-src https: http: data:;");
+  expect(policy(true)).toContain("default-src 'none'");
 });
 
 it("allows only the unique trusted sizing script in a Mail body", async () => {

@@ -1,6 +1,15 @@
-// Received mail keeps its formatting, but its reading surface follows the
-// SamuelOS dark palette inside the opaque iframe.
-const BASE_STYLE = `<style data-samuelos-email-base>
+// Plain mail follows the SamuelOS dark palette inside the opaque iframe. Mail
+// its sender laid out keeps its own colours on white, as in Apple Mail.
+const DESIGNED = /<table\b|\bbgcolor\s*=|\bbackground(?:-color|-image)?\s*:(?!\s*(?:#fff(?:fff)?\b|white\b|transparent\b|none\b|inherit\b|initial\b|unset\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))/i;
+export const isDesigned = (html) => DESIGNED.test(html);
+
+const DESIGNED_STYLE = `<style data-samuelos-email-base="designed">
+html { height: auto !important; min-height: 0 !important; margin: 0; background: #fff; color: #000; }
+body { height: auto !important; min-height: 0 !important; margin: 0; font-family: Arial, Helvetica, sans-serif; overflow-wrap: break-word; -webkit-text-size-adjust: 100%; }
+img[data-mail-src]:not([src]) { display: none !important; }
+</style>`;
+
+const PLAIN_STYLE = `<style data-samuelos-email-base>
 html { height: auto !important; min-height: 0 !important; background: #060609 !important; color-scheme: dark !important; }
 body { box-sizing: border-box; height: auto !important; min-height: 0 !important; margin: 0; padding: 1.1rem; background: #060609 !important; color: #d6dbd2 !important; font-family: Arial, Helvetica, sans-serif; font-size: 0.9375rem; line-height: 1.55; overflow-wrap: break-word; -webkit-text-size-adjust: 100%; }
 body :not(svg):not(svg *) { background-color: transparent !important; color: #d6dbd2 !important; -webkit-text-fill-color: currentColor !important; border-color: #3b443e !important; }
@@ -10,6 +19,7 @@ img[data-mail-src]:not([src]) { display: none !important; }
 </style>`;
 
 export function frameEmailHtml(html) {
+  const BASE_STYLE = isDesigned(html) ? DESIGNED_STYLE : PLAIN_STYLE;
   if (/<head\b[^>]*>/i.test(html)) {
     return html.replace(/<head\b[^>]*>/i, (head) => `${head}${BASE_STYLE}`);
   }
@@ -25,7 +35,36 @@ export function frameEmailHtml(html) {
 // Only this trusted script can run inside the opaque-origin Mail frame. It
 // reports dimensions, never message content, so the parent can size the frame
 // without giving email HTML access to the app's document or session.
-const SIZE_SCRIPT = `addEventListener("DOMContentLoaded", function () {
+const REPORT = `
+  var report = function () {
+    if (!document.body) return;
+    var height = document.documentElement.getBoundingClientRect().height;
+    parent.postMessage({ type: "samuelos:mail-body-height", height: Math.ceil(height) }, "*");
+  };
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.documentElement);
+  addEventListener("load", report);
+  report();`;
+
+// Mail built at a fixed width wider than the phone is scaled down to fit.
+const DESIGNED_SCRIPT = `addEventListener("DOMContentLoaded", function () {
+  var body = document.body, root = document.documentElement, width = 0;
+  for (var element of [root, body]) {
+    element.style.setProperty("height", "auto", "important");
+    element.style.setProperty("min-height", "0", "important");
+  }
+  var fit = function () {
+    width = innerWidth;
+    if (!width) return;
+    body.style.zoom = "";
+    var wide = Math.max(root.scrollWidth, body.scrollWidth);
+    if (wide > width + 1) body.style.zoom = String(Math.max(0.3, width / wide));
+  };
+  addEventListener("resize", function () { if (innerWidth !== width) fit(); });
+  addEventListener("load", fit);
+  fit();${REPORT}
+});`;
+
+const PLAIN_SCRIPT = `addEventListener("DOMContentLoaded", function () {
   var darken = function (element) {
     if (!element || (element.closest && element.closest("svg"))) return;
     var link = element.closest && element.closest("a");
@@ -43,28 +82,20 @@ const SIZE_SCRIPT = `addEventListener("DOMContentLoaded", function () {
   document.body.style.setProperty("background", "#060609", "important");
   document.body.style.setProperty("height", "auto", "important");
   document.body.style.setProperty("min-height", "0", "important");
-  document.body.style.setProperty("overflow", "visible", "important");
-  var report = function () {
-    if (!document.body) return;
-    var height = document.body.getBoundingClientRect().height;
-    parent.postMessage({ type: "samuelos:mail-body-height", height: Math.ceil(height) }, "*");
-  };
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.body);
-  addEventListener("load", report);
-  report();
+  document.body.style.setProperty("overflow", "visible", "important");${REPORT}
 });`;
 
-// Remote images load only once asked for: the sanitizer takes the links out,
-// and this policy refuses any it missed.
+// The caller decides whether remote images and fonts load. This policy is what
+// refuses them when it says no.
 export const mailPolicy = (showImages, script = "'none'") =>
-  `default-src 'none'; style-src 'unsafe-inline'; img-src ${showImages ? "https: http: data:" : "data:"}; script-src ${script}; base-uri 'none'; form-action 'none'`;
+  `default-src 'none'; style-src 'unsafe-inline'; img-src ${showImages ? "https: http: data:" : "data:"}; font-src ${showImages ? "https: data:" : "data:"}; script-src ${script}; base-uri 'none'; form-action 'none'`;
 
 // The script comes before the message. After it, a message ending in an
 // unfinished tag would take the script's nonce as its own attribute.
 export function mailBodyResponse(html, showImages) {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const nonce = btoa(String.fromCharCode(...bytes));
-  const script = `<script nonce="${nonce}">${SIZE_SCRIPT}</script>`;
+  const script = `<script nonce="${nonce}">${isDesigned(html) ? DESIGNED_SCRIPT : PLAIN_SCRIPT}</script>`;
   // Mail often has no doctype. In quirks mode the body is at least as tall as
   // the iframe viewport, creating a resize feedback loop.
   const response = new Response(`<!doctype html>${script}${frameEmailHtml(html)}`, {

@@ -1255,10 +1255,16 @@ function buildMailSection(fetchImpl) {
     }
     accountActions.textContent = "";
     for (const [provider, label] of [["gmail", "Connect Gmail"], ["outlook", "Connect Outlook / Hotmail"]]) {
+      if (!available?.[provider]) {
+        const note = document.createElement("p");
+        note.className = "settings-hint";
+        note.textContent = `${provider === "gmail" ? "Gmail" : "Outlook / Hotmail"} sign-in isn't set up on this LifeOS yet.`;
+        accountActions.append(note);
+        continue;
+      }
       const button = document.createElement("button");
       button.type = "button";
       button.className = "settings-button";
-      if (!available?.[provider]) continue;
       button.textContent = label;
       button.addEventListener("click", async () => {
         button.disabled = true;

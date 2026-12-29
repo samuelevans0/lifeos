@@ -72,7 +72,7 @@ it("loads an older HTML message only when opened", () => {
   const [head, content] = wrap.children;
   expect(content.children).toHaveLength(0);
   head.click();
-  expect(content.children[0].children[0].src).toBe("/api/mail/messages/html/body");
+  expect(content.children[0].children[0].src).toBe("/api/mail/messages/html/body?images=1");
 });
 
 it("shows Cc and Bcc on an opened message, for LifeOS and connected mail alike", () => {

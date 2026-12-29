@@ -625,7 +625,10 @@ until its provider app is registered and its credentials are configured.
 4. In Microsoft Entra, register an app that accepts personal Microsoft
    accounts (and work/school accounts if wanted). Add the same web redirect
    URI and delegated `User.Read`, `Mail.ReadWrite`, `Mail.Send`, and
-   `offline_access` permissions. Create a client secret.
+   `offline_access` permissions. Create a client secret. Microsoft only lets
+   an account that belongs to a directory register apps; a personal account
+   gets one by creating an Azure account first. Until the two Microsoft
+   secrets are set, Settings says Outlook sign-in isn't set up.
 5. Set Pages **secrets** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
    `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, and
    `MAIL_OAUTH_ENC_KEY`. The last must be a random 32-byte base64url value;

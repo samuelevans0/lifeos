@@ -253,6 +253,18 @@ Most of this code landed in auto-sync commits: redesign e96881c, Apple Pay 117a6
   three new delivery regressions. Rollback target: `b49e91ee-6dfb-48d0-8c04-a380a9d6792a`.
 
 
+## Mail shows designed email as sent, 2026-12-29
+
+- Email with its own layout or colours now keeps them on a white page, scaled
+  to the phone's width; plain email keeps the dark reader below. Remote images
+  load on open, except one-pixel trackers. Embedded (`cid:`) pictures still
+  do not show.
+- SamuelOS mail stored before this date lost its CSS background artwork when
+  it was sanitized; new mail and connected mail keep it.
+- Short mail lists scroll by one pixel so iOS can rubber-band them.
+- Rollback target: `f6eda0f7-feb5-4ef5-bd98-8f19f7bfc442`.
+
+
 ## Mail cold-open speed and dark reader, 2026-09-25
 
 - Mail opens All inboxes immediately and paints the last saved list previews
