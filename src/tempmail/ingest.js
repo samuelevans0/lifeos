@@ -53,7 +53,9 @@ export async function handleIngest(request, env) {
   const raw = new Uint8Array(await request.arrayBuffer());
   if (raw.byteLength > LIMITS.ingestMaxBytes) return json({ error: "too large" }, 413);
 
-  if (!(await verifyIngestSignature(env.INGEST_SECRET, ts, raw, sig))) {
+  // INGEST_SECRET_NEXT is only set while the relay's secret is being changed.
+  if (!(await verifyIngestSignature(env.INGEST_SECRET, ts, raw, sig))
+    && !(await verifyIngestSignature(env.INGEST_SECRET_NEXT, ts, raw, sig))) {
     return json({ error: "unauthorized" }, 401);
   }
 
@@ -71,6 +73,13 @@ export async function handleIngest(request, env) {
     localPart: baseLocal, now, maxAddresses: LIMITS.maxAddresses, expiryHours: defaultExpiryHours,
   });
   if (!address) return json(REJECT);
+
+  // A lost response can trigger a second POST for an already stored delivery.
+  const delivery = request.headers.get("x-mail-delivery");
+  const retryable = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(delivery);
+  const id = retryable ? delivery : crypto.randomUUID();
+  if (retryable && await env.DB.prepare("SELECT 1 FROM tm_messages WHERE id = ? AND address_id = ?")
+    .bind(id, address.id).first()) return json({ action: "accept" });
 
   let parsed = null;
   try { parsed = await PostalMime.parse(raw); } catch { parsed = null; }
@@ -107,7 +116,7 @@ export async function handleIngest(request, env) {
   const snippet = snippetSource.replace(/\s+/g, " ").trim().slice(0, 140);
 
   await insertMessage(env.DB, {
-    id: crypto.randomUUID(), addressId: address.id, fromAddr, fromName, toAddr: toHeader,
+    id, addressId: address.id, fromAddr, fromName, toAddr: toHeader,
     subject, textBody, htmlBody, snippet,
     attachmentsJson: atts.length ? JSON.stringify(atts) : null,
     sizeBytes: raw.byteLength, ingestSignature: sig, createdAt: now,

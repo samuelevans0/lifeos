@@ -22,7 +22,7 @@ beforeEach(async () => {
   ]);
 });
 
-async function ingest(rawText, { to = "samuel@samuelevans.me", from = "sender@example.test", ts, secret } = {}) {
+async function ingest(rawText, { to = "samuel@samuelevans.me", from = "sender@example.test", ts, secret, delivery, over } = {}) {
   const raw = new TextEncoder().encode(rawText);
   const t = ts || Math.floor(Date.now() / 1000).toString();
   const sig = await signIngestForTest(secret || "test-mail-ingest-secret", t, raw);
@@ -34,9 +34,10 @@ async function ingest(rawText, { to = "samuel@samuelevans.me", from = "sender@ex
       "x-mail-signature": sig,
       "x-mail-from": from,
       "x-mail-to": to,
+      ...(delivery ? { "x-mail-delivery": delivery } : {}),
     },
     body: raw,
-  }), env);
+  }), { ...env, ...over });
 }
 
 const SAMPLE =
@@ -74,6 +75,15 @@ it("rejects the wrong domain (this is samuelevans.me, not Tempmail's 374585.xyz)
 it("rejects a bad signature and a stale timestamp", async () => {
   expect((await ingest(SAMPLE, { secret: "wrong" })).status).toBe(401);
   expect((await ingest(SAMPLE, { ts: "1000000" })).status).toBe(401);
+});
+
+it("accepts the next secret only while one is set", async () => {
+  const over = { MAIL_INGEST_SECRET_NEXT: "next" };
+  expect((await ingest(SAMPLE, { secret: "next" })).status).toBe(401);
+  expect((await ingest(SAMPLE, { secret: "wrong", over })).status).toBe(401);
+  expect(await (await ingest(SAMPLE, { secret: "next", over })).json()).toEqual({ action: "accept" });
+  const second = SAMPLE.replace("root-1@", "root-2@");
+  expect(await (await ingest(second, { over })).json()).toEqual({ action: "accept" });
 });
 
 it("threads a reply onto its parent via References", async () => {
@@ -127,4 +137,12 @@ it("refuses everything when MAIL_INGEST_SECRET is unset, even a body signed with
     body: raw,
   }), { ...env, MAIL_INGEST_SECRET: undefined });
   expect(res.status).toBe(401);
+});
+
+it("acknowledges a retry after a lost response without storing another copy", async () => {
+  const delivery = crypto.randomUUID();
+  for (let i = 0; i < 2; i++) {
+    expect(await (await ingest(SAMPLE, { delivery })).json()).toEqual({ action: "accept" });
+  }
+  expect((await env.DB.prepare("SELECT count(*) AS n FROM mail_messages").first()).n).toBe(1);
 });

@@ -46,6 +46,7 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 | Tick off today's habits | Habits card | preview: the card mounts without its error line |
 | Add, edit, complete a task in a couple of taps | To-do card (the only task list since 2026-12-15) | preview: add a task, read it on a second device |
 | Get reminders and the morning debrief on time, in his timezone | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min and `deliveredOk` (warn); monitor heartbeat 15 min with `ok_field` (alerts off since 2026-12-13); debrief time compared in the saved IANA timezone (server tests) |
+| Receive personal and temporary mail | lifeos-mail-relay | Check both catch-alls, separate signatures, invalid mailboxes, size limits and retries after a lost response. Keep the previous route until delivery succeeds. |
 | Read, search, reply to mail (own domain, Gmail, Outlook) | Mail | unit and server tests; no send in checks |
 | Hand out and read throwaway addresses | Temp Mail | server tests |
 | Track gym, finances, wishlist | One screen each, from the tab bar (phone) or side rail (desktop) | unit tests; preview: every screen opens and fits at normal and 200% text |

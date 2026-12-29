@@ -1,0 +1,4 @@
+{
+  "test": "cd .. && npx vitest run tests/server/mail-relay.test.js",
+  "deploy": "npx wrangler@4 deploy"
+}

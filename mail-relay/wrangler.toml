@@ -1,0 +1,24 @@
+# The one inbound mail relay: temp mail and personal mail. Email Routing sends
+# each domain's catch-all here. It replaced freehold-relay-876b028f6c2d and
+# my-email-relay on 2026-12-29. Deploy with:
+#
+#   ship mail-relay
+#
+# Both secrets are set once with `npx wrangler@4 secret put <NAME>` and must
+# match the LifeOS Pages secrets of the same name:
+#   INGEST_SECRET       temp mail, /ingest
+#   MAIL_INGEST_SECRET  personal mail, /ingest/mail
+name = "lifeos-mail-relay"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = true
+
+[vars]
+# No trailing slash: the ingest routes match exactly.
+APP_ORIGIN = "https://os.374585.xyz"
+TEMP_MAIL_DOMAIN = "374585.xyz"
+PERSONAL_MAIL_DOMAIN = "samuelevans.me"

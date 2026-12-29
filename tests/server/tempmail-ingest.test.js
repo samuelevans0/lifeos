@@ -12,11 +12,11 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM tm_burned_addresses").run();
 });
 
-async function ingest(rawText, { to = "netflix@374585.xyz", from = "no-reply@netflix.test", ts, secret } = {}) {
+async function ingest(rawText, { to = "netflix@374585.xyz", from = "no-reply@netflix.test", ts, secret, delivery, over } = {}) {
   const raw = new TextEncoder().encode(rawText);
   const t = ts || Math.floor(Date.now() / 1000).toString();
   const sig = await signIngestForTest(secret || "test-ingest-secret", t, raw);
-  return SELF.fetch(BASE + "/ingest", {
+  const request = new Request(BASE + "/ingest", {
     method: "POST",
     headers: {
       "content-type": "message/rfc822",
@@ -24,9 +24,11 @@ async function ingest(rawText, { to = "netflix@374585.xyz", from = "no-reply@net
       "x-mail-signature": sig,
       "x-mail-from": from,
       "x-mail-to": to,
+      ...(delivery ? { "x-mail-delivery": delivery } : {}),
     },
     body: raw,
   });
+  return over ? handleIngest(request, { ...env, ...over }) : SELF.fetch(request);
 }
 
 const SAMPLE =
@@ -45,6 +47,14 @@ it("creates the address on first delivery and stores the sanitized message", asy
   expect(msg.subject).toBe("Your code is 449128");
   expect(msg.html_body).not.toContain("<script");
   expect(msg.snippet).toContain("449128");
+});
+
+it("accepts the next secret only while one is set", async () => {
+  const over = { INGEST_SECRET_NEXT: "next" };
+  expect((await ingest(SAMPLE, { secret: "next" })).status).toBe(401);
+  expect((await ingest(SAMPLE, { secret: "wrong", over })).status).toBe(401);
+  expect(await (await ingest(SAMPLE, { secret: "next", over })).json()).toEqual({ action: "accept" });
+  expect(await (await ingest(SAMPLE, { over })).json()).toEqual({ action: "accept" });
 });
 
 it("reuses an existing address instead of duplicating it", async () => {
@@ -154,4 +164,12 @@ it("refuses everything when INGEST_SECRET is unset, even a body signed with the 
     body: raw,
   }), { ...env, INGEST_SECRET: undefined });
   expect(res.status).toBe(401);
+});
+
+it("acknowledges a retry after a lost response without storing another copy", async () => {
+  const delivery = crypto.randomUUID();
+  for (let i = 0; i < 2; i++) {
+    expect(await (await ingest(SAMPLE, { delivery })).json()).toEqual({ action: "accept" });
+  }
+  expect((await env.DB.prepare("SELECT count(*) AS n FROM tm_messages").first()).n).toBe(1);
 });

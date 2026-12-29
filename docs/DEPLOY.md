@@ -517,6 +517,9 @@ healthy and never runs.
 
 ## 15. Temp Mail cutover (Phase 5a)
 
+**Superseded 2026-12-29:** both inbound relays named in sections 15 and 16 were
+replaced by one Worker, `lifeos-mail-relay`. See section 15a.
+
 1. Set a fresh `INGEST_SECRET` as a SamuelOS secret:
    `npx wrangler pages secret put INGEST_SECRET --project-name samuelos`
 2. Set `MAIL_DOMAIN=374585.xyz` as a SamuelOS secret (or plain var, matching
@@ -544,6 +547,23 @@ healthy and never runs.
    `tempmail.374585.xyz` Pages project and its D1 database. This is
    Samuel's call, not an automated step -- do not do this as part of a
    build.
+
+## 15a. Inbound mail relay
+
+`mail-relay/` is the one Worker behind the Email Routing catch-all of both
+`374585.xyz` (temp mail, `/ingest`) and `samuelevans.me` (personal mail,
+`/ingest/mail`). It picks the endpoint from the recipient's domain. CI does not
+deploy it: `ship mail-relay`.
+
+Changing a secret without losing mail (`INGEST_SECRET` here, the same steps
+work for `MAIL_INGEST_SECRET`):
+
+1. Set the new value as the Pages secret `INGEST_SECRET_NEXT`, then redeploy
+   LifeOS. Pages secrets only apply to new deployments.
+2. Set the same value as `INGEST_SECRET` on `lifeos-mail-relay`. Check mail
+   arrives.
+3. Set it as the Pages secret `INGEST_SECRET`, delete `INGEST_SECRET_NEXT`, and
+   redeploy LifeOS.
 
 ## 16. Phase 5b migration (My Email) and cutover
 
