@@ -55,6 +55,15 @@ export function saveCachedInbox(key, rows) {
   } catch { /* Private browsing or a full storage quota: memory still works. */ }
 }
 
+export function dropCachedThreads(threads) {
+  const gone = (row) => threads.some((thread) => thread.id === row.id
+    && (thread.native ? row.native : !row.native && thread.accountId === row.accountId));
+  for (const key of new Set([...memory.keys(), ...Object.keys(storedEntries())])) {
+    const rows = getCachedInbox(key);
+    if (rows?.some(gone)) saveCachedInbox(key, rows.filter((row) => !gone(row)));
+  }
+}
+
 export function clearCachedInboxes() {
   memory.clear();
   try { storage()?.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }

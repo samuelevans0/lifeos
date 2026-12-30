@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-30 Instant Trash, refresh button, pen compose
+
+Rollback 521420ce. Trash has no confirm step: rows and open mail leave the screen before the request goes out (`client/ui/mail-trash.js`). It sends `PATCH folderId:trash`, never DELETE, because a repeated DELETE erases a LifeOS conversation for good. Brief failures retry; a move that really fails brings the mail back with a Try again notice. Lists requested before the move finished can't bring it back. Temporary-address messages still confirm since they have no Trash. Desktop has a refresh button beside settings and compose is a pen at the top of the sidebar. Checked in Chromium at three widths in both designs with fixture mail.
+
 ## 2026-12-30 Mail opens instantly
 
 Rollback 89108e20. Conversations on screen are fetched before the tap with `?preview=1`, which never marks mail read, and kept in memory only. The preview carries the framed newest message, written into `/api/mail/frame`, a cached sandboxed page whose CSP allows only our own scripts by hash. A service worker can't do this: sandboxed frames bypass it. Remote images load only once the message is opened, so senders learn nothing early. If the prepared copy fails, the frame loads the message directly after 1.5s. Chromium with a 400ms conversation and 450ms body: 27ms from tap to visible, was 813ms. Not checked in iPhone Safari.

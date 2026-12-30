@@ -22,6 +22,7 @@ import { mountAddressDialog } from "./tempmail-dialog.js";
 import { createTempmailRefresher } from "./tempmail.js";
 import { addressEmail } from "./tempmail-addresses.js";
 import { lineIcon } from "./line-icon.js";
+import { threadKey, trashThreads } from "./mail-trash.js";
 
 export function mountMail(el, { fetchImpl = fetch } = {}) {
   el.textContent = "";
@@ -44,8 +45,13 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   const composeButton = document.createElement("button");
   composeButton.type = "button";
   composeButton.className = "ml-btn ml-btn-primary";
-  composeButton.textContent = "Compose";
-  head.append(mobileNav, title, composeButton, appLink("settings/mail", "settings", "Mail settings"));
+  const refreshButton = document.createElement("button");
+  refreshButton.type = "button";
+  refreshButton.className = "app-link ml-refresh";
+  refreshButton.setAttribute("aria-label", "Refresh");
+  refreshButton.title = "Refresh";
+  refreshButton.append(lineIcon("refresh", 22));
+  head.append(mobileNav, title, refreshButton, appLink("settings/mail", "settings", "Mail settings"));
 
   const body = document.createElement("div");
   body.className = "ml-body";
@@ -64,7 +70,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   composeEl.hidden = true;
 
   body.append(sidebarScrim, sidebarEl, listEl, threadEl, composeEl);
-  panel.append(head, body);
+  const notice = document.createElement("div");
+  notice.className = "ml-notice";
+  notice.setAttribute("role", "alert");
+  notice.hidden = true;
+  panel.append(head, body, notice);
   overlay.append(panel);
   el.append(overlay);
 
@@ -79,6 +89,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   let mobileScreen = "list";
   let listTitle = "Mail";
   let threadIsTemp = false;
+  let openKey = null;
+  let unmounted = false;
   // What the list pane is showing, as a way to show it again. A temporary
   // address is opened from on top of one of these, so Back has somewhere
   // real to go rather than a hardcoded "All inboxes".
@@ -104,22 +116,29 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (mobileQuery.matches) {
       mobileNav.hidden = false;
       composeButton.classList.add("ml-compose-fab");
+      composeButton.classList.remove("ml-compose-pen");
       composeButton.textContent = "+";
       composeButton.setAttribute("aria-label", "Compose message");
+      composeButton.removeAttribute("title");
+      head.append(composeButton);
       setMobileScreen(mobileScreen);
       return;
     }
     closeMobileSidebar();
     mobileNav.hidden = true;
     composeButton.classList.remove("ml-compose-fab");
-    composeButton.textContent = "Compose";
-    composeButton.removeAttribute("aria-label");
+    composeButton.classList.add("ml-compose-pen");
+    composeButton.replaceChildren(lineIcon("pen", 22));
+    composeButton.setAttribute("aria-label", "Compose");
+    composeButton.title = "Compose";
+    sidebarEl.prepend(composeButton);
     title.textContent = "Mail";
   }
 
   function clearThread() {
     const wasTemp = threadIsTemp;
     threadIsTemp = false;
+    openKey = null;
     threadEl.hidden = true;
     threadEl.textContent = "";
     if (threadUnmount) { threadUnmount(); threadUnmount = null; }
@@ -163,6 +182,37 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   const recent = new Map();
   const preload = typeof IntersectionObserver !== "undefined" && !navigator.connection?.saveData
     ? mailPreloader(fetchImpl, recent) : null;
+
+  function showNotice(text, retry) {
+    const again = document.createElement("button");
+    again.type = "button";
+    again.className = "ml-btn";
+    again.textContent = "Try again";
+    again.addEventListener("click", () => { hideNotice(); retry(); });
+    notice.replaceChildren(text, again);
+    notice.hidden = false;
+  }
+  function hideNotice() { notice.hidden = true; }
+
+  // The mail is off the screen before the request goes out. It only comes
+  // back, with a notice, if the move really could not be made.
+  async function trash(threads) {
+    hideNotice();
+    listHandle?.drop?.(threads);
+    if (threads.some((thread) => threadKey(thread) === openKey)) closeThread({ background: true });
+    const failed = await trashThreads(fetchImpl, threads);
+    if (unmounted) return;
+    sidebarHandle?.refresh().catch(() => {});
+    window.dispatchEvent(new Event("samuelos:mail-change"));
+    // An emptied list may have older mail behind it.
+    if (failed.length || !listEl.querySelector(".ml-connected-row, .ml-thread-row")) {
+      listHandle?.refresh({ background: true, force: true }).catch(() => {});
+    }
+    if (!failed.length) return;
+    showNotice(failed.length === 1 ? "Couldn't move the email to Trash." : `Couldn't move ${failed.length} emails to Trash.`,
+      () => trash(failed));
+  }
+
   function openThread(threadId, preview) {
     clearCompose();
     threadIsTemp = false;
@@ -172,10 +222,12 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.hidden = false;
     updateListVisibility();
     threadEl.textContent = "";
+    const thread = { native: true, id: threadId };
+    openKey = threadKey(thread);
     const current = mountThreadView(threadEl, {
       fetchImpl, threadId, recent, preview,
       onBack: () => { if (threadUnmount === current) closeThread(); },
-      onDeleted: () => { if (threadUnmount === current) closeThread(); else listHandle?.refresh().catch(() => {}); },
+      onTrash: () => trash([thread]),
       onReply: (thread, to) => openCompose({ inReplyToThreadId: thread.id, subject: thread.subject, to }),
     });
     threadUnmount = current;
@@ -192,26 +244,28 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     threadEl.textContent = "";
     if (activeAccount?.provider === "farm") {
       threadUnmount = mountFarmMessage(threadEl, {
-        fetchImpl, message: thread, onBack: closeThread, onReply: reply => openCompose({ reply }),
+        fetchImpl, message: thread, onBack: () => closeThread(), onReply: reply => openCompose({ reply }),
       });
       return;
     }
+    openKey = threadKey(thread);
     const current = mountConnectedThread(threadEl, {
       fetchImpl, accountId: thread.accountId, threadId: thread.id, recent, preview: thread,
       onBack: () => { if (threadUnmount === current) closeThread(); },
       onReply: openCompose,
+      onTrash: () => trash([thread]),
     });
     threadUnmount = current;
   }
 
-  function closeThread() {
+  function closeThread(refreshOptions) {
     clearThread();
     if (!splitView.matches) listEl.animate?.(
       [{ translate: "-36px 0", opacity: .5 }, { translate: "0 0", opacity: 1 }],
       { duration: 240, easing: "cubic-bezier(.18,.84,.24,1)" },
     );
     sidebarHandle?.refresh().catch(() => {});
-    if (listHandle) listHandle.refresh().catch(() => {});
+    if (listHandle) listHandle.refresh(refreshOptions).catch(() => {});
   }
 
   function openCompose(prefill = {}) {
@@ -253,7 +307,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     clearCompose();
     destroyList();
     listEl.textContent = "";
-    listHandle = mountThreadList(listEl, { fetchImpl, folderId, onOpenThread: openThread });
+    listHandle = mountThreadList(listEl, { fetchImpl, folderId, onOpenThread: openThread, onTrash: trash });
     if (sidebarHandle) sidebarHandle.setActive(folderId);
     setMobileScreen("list");
   }
@@ -277,11 +331,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     }
     listHandle = account === "all"
       ? mountAllInboxes(listEl, {
-        fetchImpl, preload, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread,
+        fetchImpl, preload, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread, onTrash: trash,
       })
       : account.provider === "samuelos"
-        ? mountNativeInbox(listEl, { fetchImpl, preload, account, onOpenThread: (thread) => openThread(thread.id, thread) })
-        : mountConnectedInbox(listEl, { fetchImpl, preload, account, onOpenThread: openConnectedThread });
+        ? mountNativeInbox(listEl, { fetchImpl, preload, account, onTrash: trash, onOpenThread: (thread) => openThread(thread.id, thread) })
+        : mountConnectedInbox(listEl, { fetchImpl, preload, account, onTrash: trash, onOpenThread: openConnectedThread });
     setMobileScreen("list");
   }
 
@@ -355,7 +409,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     updateListVisibility();
     threadEl.textContent = "";
     const current = mountMessageView(threadEl, {
-      fetchImpl, messageId, preview, onBack: closeThread,
+      fetchImpl, messageId, preview, onBack: () => closeThread(),
       onDeleted: () => {
         if (threadUnmount === current) closeThread();
         else tempHandle?.refresh().catch(() => {});
@@ -388,7 +442,6 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   });
   sidebarScrim.addEventListener("click", closeMobileSidebar);
   mobileQuery.addEventListener("change", applyViewportChrome);
-  applyViewportChrome();
 
   overlay.addEventListener("click", (event) => {
     if (event.target === overlay) window.location.hash = "";
@@ -413,15 +466,36 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     onSelectAddress: selectAddress, onCreateAddress: () => openAddressDialog(),
   });
 
+  applyViewportChrome();
+
   // Connected inboxes stay current while Mail is open, including when the
   // browser returns from another tab. Background refresh keeps old rows in
   // place until fresh results arrive, so the inbox does not flash empty.
-  pullToRefresh(listEl, async () => {
-    await Promise.allSettled([
-      tempHandle ? tempHandle.refresh() : listHandle?.refresh({ background: true }),
+  async function reloadInbox() {
+    hideNotice();
+    const shown = tempHandle || listHandle;
+    const [list] = await Promise.allSettled([
+      tempHandle ? tempHandle.refresh() : listHandle?.refresh({ background: true, force: true }),
       tempHandle ? sidebarHandle?.refreshAddresses() : sidebarHandle?.refresh(),
     ]);
-  });
+    if (list.status === "rejected" && !unmounted && shown === (tempHandle || listHandle)) {
+      showNotice("Couldn't refresh.", refreshNow);
+    }
+  }
+  pullToRefresh(listEl, reloadInbox);
+  let refreshing = false;
+  async function refreshNow() {
+    if (refreshing) return;
+    refreshing = true;
+    refreshButton.setAttribute("aria-busy", "true");
+    try {
+      await Promise.all([reloadInbox(), new Promise((resolve) => setTimeout(resolve, 380))]);
+    } finally {
+      refreshing = false;
+      refreshButton.removeAttribute("aria-busy");
+    }
+  }
+  refreshButton.addEventListener("click", refreshNow);
   function refreshVisibleInbox() {
     if (activeAccount?.provider === "farm") return;
     if (document.hidden || listEl.hidden || !listHandle || (!activeAccount && activeAccount !== "all")) return;
@@ -442,6 +516,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   });
 
   function unmount() {
+    unmounted = true;
     window.removeEventListener("beforeunload", warnBeforeUnload);
     window.clearInterval(refreshTimer);
     window.removeEventListener("focus", refreshVisibleInbox);

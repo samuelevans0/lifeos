@@ -2,6 +2,7 @@ import { moveButton } from "./mail-move.js";
 import { renderMessage, rememberThread, sameMessages } from "./mail-thread.js";
 import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 import { lineIcon } from "./line-icon.js";
+import { threadKey, trashThreads, withoutTrashed } from "./mail-trash.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const response = await fetchImpl(path, init);
@@ -74,7 +75,7 @@ export function rowForThread(thread) {
   return { row, checkbox, avatar, avatarLabel, copy };
 }
 
-function inboxShell(el, titleText, fetchImpl, preload) {
+function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
   el.textContent = "";
   el.className = "ml-list-pane ml-connected-list";
   const heading = document.createElement("h2");
@@ -134,14 +135,7 @@ function inboxShell(el, titleText, fetchImpl, preload) {
   const visible = new Map();
   let refresh = () => {};
   let busy = false;
-  const keyFor = (thread) => `${thread.native ? "native" : thread.accountId}:${thread.id}`;
   function updateSelection() {
-    trash.setAttribute("aria-label", "Trash");
-    trash.title = "Trash";
-    if (trash.classList.contains("ml-bulk-confirm")) {
-      trash.classList.remove("ml-bulk-confirm");
-      trash.replaceChildren(lineIcon("trash"));
-    }
     count.textContent = `${selected.size} selected`;
     actions.hidden = !selected.size;
     toolbar.classList.toggle("ml-list-toolbar-active", selected.size > 0);
@@ -157,7 +151,7 @@ function inboxShell(el, titleText, fetchImpl, preload) {
     }
   }
   function add(thread, onOpen) {
-    const key = keyFor(thread);
+    const key = threadKey(thread);
     const elements = rowForThread(thread);
     let hold;
     let held = false;
@@ -214,7 +208,6 @@ function inboxShell(el, titleText, fetchImpl, preload) {
   async function act(thread, action, folderId) {
     if (thread.native) {
       const path = `/api/mail/threads/${encodeURIComponent(thread.id)}`;
-      if (action === "trash") return fetchJson(fetchImpl, path, { method: "DELETE" });
       return fetchJson(fetchImpl, path, {
         method: "PATCH", headers: { "content-type": "application/json" },
         body: JSON.stringify(action === "move" ? { folderId } : action === "archive" ? { folderId: "archive" } : { unread: true }),
@@ -243,23 +236,26 @@ function inboxShell(el, titleText, fetchImpl, preload) {
   }
   unread.addEventListener("click", () => run("unread"));
   archive.addEventListener("click", () => run("archive"));
+  function drop(threads) {
+    for (const thread of threads) {
+      const key = threadKey(thread);
+      visible.get(key)?.row.remove();
+      visible.delete(key);
+      selected.delete(key);
+    }
+    updateSelection();
+    if (!visible.size && !status.textContent) {
+      status.textContent = "No email yet";
+      status.classList.add("ml-empty-inbox");
+    }
+  }
   trash.addEventListener("click", () => {
-    if (!trash.classList.contains("ml-bulk-confirm")) {
-      trash.setAttribute("aria-label", "Confirm trash");
-      trash.title = "Confirm trash";
-      trash.classList.add("ml-bulk-confirm");
-      trash.replaceChildren(lineIcon("check"));
-      return;
-    }
-    trash.setAttribute("aria-label", "Trash");
-    trash.title = "Trash";
-    if (trash.classList.contains("ml-bulk-confirm")) {
-      trash.classList.remove("ml-bulk-confirm");
-      trash.replaceChildren(lineIcon("trash"));
-    }
-    run("trash");
+    if (!selected.size || busy) return;
+    const chosen = [...selected].map((key) => visible.get(key)?.thread).filter(Boolean);
+    drop(chosen);
+    onTrash(chosen);
   });
-  return { heading, status, retry, list, add, clear, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
+  return { heading, status, retry, list, add, clear, drop, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
 }
 
 function folderTabs(el, status, select) {
@@ -284,9 +280,10 @@ function folderTabs(el, status, select) {
   activate("inbox");
 }
 
-export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, onOpenThread }) {
+export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, onOpenThread,
+  onTrash = (threads) => trashThreads(fetchImpl, threads) }) {
   const native = account.provider === "samuelos";
-  const shell = inboxShell(el, account.email, fetchImpl, preload);
+  const shell = inboxShell(el, account.email, fetchImpl, preload, onTrash);
   const { status, retry, list } = shell;
   const more = document.createElement("button");
   more.type = "button";
@@ -310,6 +307,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, o
 
   async function load(reset = false, background = false) {
     const currentRequest = ++requestId;
+    const requestedAt = Date.now();
     if (reset) {
       cursor = null;
       if (!background) shell.clear();
@@ -326,9 +324,9 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, o
         : `/api/mail/accounts/${account.id}/inbox?${query}`);
       if (destroyed || currentRequest !== requestId) return;
       if (reset && background) shell.clear();
-      const rows = result.threads.map((thread) => ({
+      const rows = withoutTrashed(result.threads.map((thread) => ({
         ...thread, native, accountId: native ? null : account.id, accountEmail: null,
-      }));
+      })), requestedAt);
       for (const thread of rows) shell.add(thread, onOpenThread);
       if (reset && !result.partial) saveCachedInbox(`${account.id}:${folder}`, rows);
       cursor = result.nextCursor || result.next_cursor || null;
@@ -357,16 +355,18 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, o
   retry.addEventListener("click", () => load(true));
   shell.setRefresh(() => load(true));
   load(true, showCached());
-  return { refresh: ({ background = false } = {}) => background && shell.hasSelection()
+  // A background refresh leaves a selection alone; one he asked for (`force`) runs.
+  return { drop: shell.drop, refresh: ({ background = false, force = false } = {}) => background && !force && shell.hasSelection()
     ? Promise.resolve() : load(true, background), destroy: () => { destroyed = true; requestId++; } };
 }
 
-export function mountNativeInbox(el, { fetchImpl = fetch, preload, account, onOpenThread }) {
-  return mountConnectedInbox(el, { fetchImpl, preload, account: { ...account, provider: "samuelos" }, onOpenThread });
+export function mountNativeInbox(el, { fetchImpl = fetch, preload, account, onOpenThread, onTrash }) {
+  return mountConnectedInbox(el, { fetchImpl, preload, account: { ...account, provider: "samuelos" }, onOpenThread, onTrash });
 }
 
-export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, onOpenConnected }) {
-  const shell = inboxShell(el, "All inboxes", fetchImpl, preload);
+export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, onOpenConnected,
+  onTrash = (threads) => trashThreads(fetchImpl, threads) }) {
+  const shell = inboxShell(el, "All inboxes", fetchImpl, preload, onTrash);
   const { status, retry } = shell;
   let destroyed = false;
   let requestId = 0;
@@ -385,6 +385,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
     const key = folder === "sent" ? "all:sent" : "all";
     const cached = getCachedInbox(key) || [];
     const currentRequest = ++requestId;
+    const requestedAt = Date.now();
     if (!background && !cached.length) status.textContent = "Loading mail…";
     status.classList.remove("ml-note-bad", "ml-empty-inbox");
     retry.hidden = true;
@@ -404,7 +405,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
         ...accounts.map((account) => fetchJson(fetchImpl, `/api/mail/accounts/${account.id}/inbox${folder === "sent" ? "?folder=sent" : ""}`)),
       ]);
       if (destroyed || currentRequest !== requestId) return;
-      const threads = [];
+      let threads = [];
       const incompleteKeys = new Set();
       const failedDetails = [];
       let failed = 0;
@@ -451,6 +452,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
           }
         }
       }
+      threads = withoutTrashed(threads, requestedAt);
       threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
       shell.clear();
       for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
@@ -472,11 +474,11 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
   retry.addEventListener("click", refresh);
   shell.setRefresh(refresh);
   switchFolder("inbox");
-  return { refresh: (options = {}) => options.background && shell.hasSelection()
+  return { drop: shell.drop, refresh: (options = {}) => options.background && !options.force && shell.hasSelection()
     ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };
 }
 
-export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadId, recent, preview, onBack, onReply }) {
+export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadId, recent, preview, onBack, onReply, onTrash }) {
   el.textContent = "";
   el.className = "ml-thread-view";
   const head = document.createElement("div");
@@ -591,10 +593,6 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
     }
   }
   archive.addEventListener("click", () => act("archive"));
-  let armed = false;
-  trash.addEventListener("click", () => {
-    if (!armed) { armed = true; trash.textContent = "Confirm trash"; return; }
-    act("trash");
-  });
+  trash.addEventListener("click", onTrash);
   return () => { destroyed = true; frameEvents.abort(); };
 }

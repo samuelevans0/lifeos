@@ -200,7 +200,7 @@ export function sameMessages(a, b) {
   return content(a) === content(b);
 }
 
-export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, preview, onBack, onDeleted, onReply }) {
+export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, preview, onBack, onTrash, onReply }) {
   el.textContent = "";
   el.className = "ml-thread-view";
 
@@ -334,7 +334,6 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, previ
     }
   });
 
-  let armedDelete = false;
   del.addEventListener("click", async () => {
     if (thread?.folderId === "trash") {
       try {
@@ -350,22 +349,7 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, previ
       }
       return;
     }
-    if (!armedDelete) {
-      armedDelete = true;
-      del.textContent = "Confirm trash";
-      del.classList.add("ml-btn-armed");
-      return;
-    }
-    del.disabled = true;
-    try {
-      await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`, { method: "DELETE" });
-      onDeleted();
-    } catch (err) {
-      console.error("delete failed:", err);
-      error.textContent = "Couldn't move this conversation to Trash. Try again.";
-    } finally {
-      del.disabled = false;
-    }
+    onTrash();
   });
 
   return () => { destroyed = true; frameEvents.abort(); };

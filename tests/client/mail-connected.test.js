@@ -10,6 +10,7 @@ function node() {
   const classes = new Set();
   let value = "";
   return {
+    remove() {},
     contains(item) { return children.includes(item); },
     dispatch(type, event) { listeners.get(type)?.(event); },
     children, hidden: false, disabled: false,

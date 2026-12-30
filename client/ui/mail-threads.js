@@ -7,6 +7,7 @@
 // shape as Gmail's own multi-select toolbar.
 
 import { lineIcon } from "./line-icon.js";
+import { trashThreads, withoutTrashed } from "./mail-trash.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -108,7 +109,8 @@ async function showMoveMenu({ fetchImpl, anchorEl, container, onPick }) {
   openMoveMenu = menu;
 }
 
-export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread }) {
+export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread,
+  onTrash = (threads) => trashThreads(fetchImpl, threads) }) {
   el.textContent = "";
   // el already carries "ml-list-pane" from client/ui/mail.js, which a
   // CSS rule keys off to hide it while a thread or compose is open --
@@ -225,7 +227,9 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       event.stopPropagation();
       const id = actionBtn.dataset.id;
       const action = actionBtn.dataset.action;
-      if (action === "delete") {
+      if (action === "delete" && folderId !== "trash") {
+        moveToTrash([id]);
+      } else if (action === "delete") {
         fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" }).then(refresh).catch((err) => console.error("delete failed:", err));
       } else if (action === "restore") {
         fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
@@ -267,6 +271,28 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
     paintToolbar();
   });
 
+  function showEmpty() {
+    const empty = document.createElement("p");
+    empty.className = "ml-note";
+    empty.textContent = "Nothing here.";
+    list.append(empty);
+  }
+  function drop(threads) {
+    for (const { id } of threads) {
+      const row = list.querySelector(`.ml-thread-row[data-id="${CSS.escape(id)}"]`);
+      if (row === openSwipeRow) openSwipeRow = null;
+      row?.remove();
+      selected.delete(id);
+    }
+    paintToolbar();
+    if (!list.childElementCount) showEmpty();
+  }
+  function moveToTrash(ids) {
+    const threads = ids.map((id) => ({ id, native: true }));
+    drop(threads);
+    onTrash(threads);
+  }
+
   async function bulkRun(fn) {
     const ids = [...selected];
     if (!ids.length) return;
@@ -278,8 +304,8 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
       console.error("bulk action failed:", err);
     }
   }
-  bulkDelete.addEventListener("click", () =>
-    bulkRun((id) => fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" })));
+  bulkDelete.addEventListener("click", () => folderId !== "trash" ? moveToTrash([...selected])
+    : bulkRun((id) => fetchJson(fetchImpl, `/api/mail/threads/${id}`, { method: "DELETE" })));
   bulkUnread.addEventListener("click", () =>
     bulkRun((id) => fetchJson(fetchImpl, `/api/mail/threads/${id}`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ unread: true }),
@@ -325,6 +351,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   // on the revealed button or from a far-enough swipe (see LONG_PRESS_MS /
   // the commit threshold in finishSwipe).
   async function runSwipeAction(row, id, action) {
+    if (action === "delete" && folderId !== "trash") return moveToTrash([id]);
     try {
       row.classList.add("ml-thread-row-committing");
       if (action === "restore") {
@@ -587,16 +614,16 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
   }
 
   async function refresh() {
-    const { threads } = await fetchJson(fetchImpl, `/api/mail/threads?folder_id=${encodeURIComponent(folderId)}`);
+    const requestedAt = Date.now();
+    const result = await fetchJson(fetchImpl, `/api/mail/threads?folder_id=${encodeURIComponent(folderId)}`);
+    const threads = folderId === "trash" ? result.threads
+      : withoutTrashed(result.threads.map((thread) => ({ ...thread, native: true })), requestedAt);
     list.textContent = "";
     openSwipeRow = null;
     selected.clear();
     paintToolbar();
     if (threads.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "ml-note";
-      empty.textContent = "Nothing here.";
-      list.append(empty);
+      showEmpty();
       if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
       return;
     }
@@ -614,6 +641,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread 
 
   return {
     refresh,
+    drop,
     destroy() {
       list.removeEventListener("click", onClick);
       list.removeEventListener("change", onCheckChange);

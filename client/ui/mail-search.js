@@ -2,6 +2,7 @@
 // mail-threads.js's list uses -- regardless of which folder each hit's
 // thread lives in.
 import { relativeTime } from "./mail-threads.js";
+import { withoutTrashed } from "./mail-trash.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -43,8 +44,12 @@ export function mountSearch(el, { fetchImpl = fetch, query, onOpenThread }) {
     return row;
   }
 
-  fetchJson(fetchImpl, `/api/mail/search?q=${encodeURIComponent(query)}`)
-    .then(({ threads }) => {
+  async function refresh() {
+    try {
+      const requestedAt = Date.now();
+      const result = await fetchJson(fetchImpl, `/api/mail/search?q=${encodeURIComponent(query)}`);
+      const threads = result.threads.filter((thread) => thread.folderId === "trash"
+        || withoutTrashed([{ ...thread, native: true }], requestedAt).length);
       list.textContent = "";
       if (threads.length === 0) {
         const empty = document.createElement("p");
@@ -54,17 +59,22 @@ export function mountSearch(el, { fetchImpl = fetch, query, onOpenThread }) {
         return;
       }
       for (const thread of threads) list.append(renderRow(thread));
-    })
-    .catch((err) => {
+    } catch (err) {
       console.error("search failed:", err);
       const error = document.createElement("p");
       error.className = "ml-note ml-note-bad";
       error.textContent = "Search failed.";
       list.replaceChildren(error);
-    });
+    }
+  }
+  refresh();
 
   return {
-    refresh() { return Promise.resolve(); },
+    // Leaving a result returns here; only a refresh he asked for searches again.
+    refresh: ({ force = false } = {}) => force ? refresh() : Promise.resolve(),
+    drop(threads) {
+      for (const { id } of threads) list.querySelector(`.ml-thread-row[data-id="${CSS.escape(id)}"]`)?.remove();
+    },
     destroy() { list.removeEventListener("click", onClick); },
   };
 }

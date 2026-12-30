@@ -2589,8 +2589,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   line-height: 1;
 }
 
-.ml-head .ml-btn-primary { margin-left: auto; }
-
 /* Class display values otherwise override the browser's built-in hidden
    rule, leaving a supposedly closed pane on top of the open one. */
 .ml-overlay [hidden] { display: none; }
@@ -3727,6 +3725,25 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-thread-view-actions { min-width:0; }
 .ml-thread-messages { overflow-wrap:anywhere; }
 .ml-head .app-link:first-of-type { margin-left:auto; }
+.ml-refresh { background:none; border:0; cursor:pointer; }
+.ml-refresh[aria-busy] svg { animation:mail-refresh-spin .75s linear infinite; }
+@media (max-width:640px) { .ml-head .ml-refresh { display:none; } }
+@media (min-width:641px) {
+  .ml-head .ml-refresh { margin-left:auto; }
+  .ml-head .ml-refresh + .app-link:first-of-type { margin-left:0; }
+}
+.ml-compose-pen {
+  position:sticky; top:0; z-index:1; justify-self:start;
+  width:3.5rem; height:3.5rem; padding:0; border-radius:var(--r-lg);
+}
+.ml-panel { position:relative; }
+.ml-notice {
+  position:absolute; z-index:9; left:1rem; bottom:1rem; max-width:calc(100% - 2rem);
+  display:flex; align-items:center; gap:.75rem; padding:.6rem .6rem .6rem 1rem;
+  background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:var(--r-md);
+  font-size:var(--t-md); animation:reveal-note .19s ease-out;
+}
+@media (max-width:640px) { .ml-notice { bottom:calc(env(safe-area-inset-bottom) + 5.25rem); } }
 input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5aec1; opacity:1; }
 
 .ml-move { margin:auto; width:min(24rem,92vw); max-height:75dvh; border:1px solid var(--line); border-radius:var(--r-md); background:var(--panel); color:var(--ink); padding:1rem; animation:app-arrive .26s ease-out; }
@@ -3747,7 +3764,6 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 
 .ml-list-bulk-actions { flex-wrap:nowrap; white-space:nowrap; overflow-x:auto; }
 .ml-list-bulk-actions > button { flex:none; }
-.ml-bulk-confirm { outline:2px solid var(--bad); outline-offset:-2px; }
 :is(.ml-connected-copy,.ml-thread-open) { -webkit-touch-callout:none; user-select:none; }
 .ml-connected-toolbar.ml-list-toolbar-active { flex-shrink:0; height:auto; }
 

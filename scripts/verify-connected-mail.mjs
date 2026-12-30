@@ -53,7 +53,7 @@ try {
   const visibleBody = await page.$eval(".ml-message-plain", (node) => node.textContent);
   if (!visibleBody.includes("older message body")) throw new Error("connected conversation body did not render");
   await page.click(".ml-btn-back");
-  await page.click(".ml-head .ml-btn-primary");
+  await page.click(".ml-compose-pen");
   await page.waitForFunction(() => document.querySelector(".ml-compose select")?.value === "connected:g1");
   await page.type('.ml-compose input[placeholder^="To"]', "friend@example.com");
   await page.type('.ml-compose input[placeholder="Subject"]', "Hello");
