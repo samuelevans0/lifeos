@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { renderMessage } from "../../client/ui/mail-thread.js";
+import { renderMessage, sameMessages } from "../../client/ui/mail-thread.js";
 
 function element() {
   const attributes = new Map();
@@ -100,4 +100,19 @@ it("does not flash the text alternative while formatted mail loads", () => {
   const body = wrap.children[1].children[0];
   expect(body.children.some(child => child.textContent === "Alternative")).toBe(false);
   expect(body.children[0].className).toContain("ml-message-pending");
+});
+
+it("opens a prepared message from memory, and only for the message it belongs to", () => {
+  vi.stubGlobal("document", fakeDocument());
+  const prepared = { id: "a", html: "<p>Hi</p>", frame: "/api/mail/frame?v=1" };
+  const src = (id) => renderMessage({ id, hasHtml: true, createdAt: 1 }, true, undefined, undefined, undefined, prepared)
+    .children[1].children[0].children[0].src;
+  expect(src("a")).toBe("/api/mail/frame?v=1");
+  expect(src("b")).toBe("/api/mail/messages/b/body?images=1");
+});
+
+it("does not redraw a message only because opening it marked it read", () => {
+  expect(sameMessages([{ id: "a", read: false }], [{ id: "a", read: true }])).toBe(true);
+  expect(sameMessages([{ id: "a", readAt: null }], [{ id: "a", readAt: 5 }])).toBe(true);
+  expect(sameMessages([{ id: "a" }], [{ id: "a" }, { id: "b" }])).toBe(false);
 });

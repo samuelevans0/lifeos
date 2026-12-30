@@ -33,7 +33,7 @@ function recipientText(value) {
   return String(value);
 }
 
-export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}/body`, attachmentUrl = (att) => `/api/mail/attachments/${att.id}/download`, frameSignal) {
+export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}/body`, attachmentUrl = (att) => `/api/mail/attachments/${att.id}/download`, frameSignal, prepared) {
   const wrap = document.createElement("div");
   wrap.className = expanded ? "ml-message ml-message-open" : "ml-message";
 
@@ -89,19 +89,16 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
       iframe.className = "ml-message-iframe";
       iframe.title = "Message contents";
       iframe.sandbox = EMAIL_FRAME_SANDBOX;
-      iframe.src = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
-      // Keep the frame measurable while it lays out. Only reveal it after
-      // images load, or after a short grace period for slow remote servers.
+      // Keep the frame measurable while it lays out. Reveal on first layout;
+      // a remote image server must never block reading.
       iframe.className += " ml-message-pending";
+      const ready = prepared?.id === m.id ? prepared : null;
+      const direct = `${bodyUrl}${bodyUrl.includes("?") ? "&" : "?"}images=1`;
+      iframe.src = ready ? ready.frame : direct;
       bodyWrap.append(iframe);
       if (typeof window !== "undefined") {
         let timer;
         let measured = false;
-        let loaded = false;
-        const reveal = () => {
-          clearTimeout(timer);
-          iframe.classList.remove("ml-message-pending");
-        };
         const failed = () => {
           clearTimeout(timer);
           const fallback = document.createElement("pre");
@@ -109,24 +106,34 @@ export function renderMessage(m, expanded, bodyUrl = `/api/mail/messages/${m.id}
           fallback.textContent = m.textBody || "Couldn’t load this message.";
           bodyWrap.replaceChildren(fallback);
         };
-        frameSignal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
         const once = { once: true, signal: frameSignal };
-        iframe.addEventListener("error", failed, once);
-        iframe.addEventListener("load", () => {
-          // A failed HTTP response also fires load, but has no sizing script.
-          loaded = true;
-          if (measured) reveal();
-          else timer = setTimeout(failed, 1000);
-        }, once);
+        const watchDirect = () => {
+          iframe.addEventListener("error", failed, once);
+          iframe.addEventListener("load", () => {
+            // A failed HTTP response also fires load, but has no sizing script.
+            if (!measured) timer = setTimeout(failed, 1000);
+          }, once);
+        };
+        if (ready) {
+          // If the prepared copy can't be shown, load the message normally.
+          timer = setTimeout(() => { iframe.src = direct; watchDirect(); }, 1500);
+        } else watchDirect();
+        frameSignal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
         window.addEventListener("message", (event) => {
-          if (!iframe.contentWindow || event.source !== iframe.contentWindow || event.data?.type !== "samuelos:mail-body-height") return;
+          if (!iframe.contentWindow || event.source !== iframe.contentWindow) return;
+          if (event.data?.type === "samuelos:mail-frame-ready" && ready) {
+            // The frame's origin is opaque, so "*" is the only target it accepts.
+            iframe.contentWindow.postMessage({ mailHtml: ready.html }, "*");
+            return;
+          }
+          if (event.data?.type !== "samuelos:mail-body-height") return;
           const height = event.data.height;
           if (!Number.isFinite(height) || height < 1 || height > 1000000) return;
           iframe.style.height = `${Math.ceil(height)}px`;
           if (measured) return;
           measured = true;
-          if (loaded) reveal();
-          else timer = setTimeout(reveal, 1500);
+          clearTimeout(timer);
+          iframe.classList.remove("ml-message-pending");
         }, frameSignal ? { signal: frameSignal } : undefined);
       }
     } else {
@@ -184,7 +191,13 @@ export function rememberThread(recent, key, result) {
   if (!recent) return;
   recent.delete(key);
   recent.set(key, result);
-  if (recent.size > 12) recent.delete(recent.keys().next().value);
+  if (recent.size > 40) recent.delete(recent.keys().next().value);
+}
+
+// Opening a message marks it read. That alone is no reason to redraw it.
+export function sameMessages(a, b) {
+  const content = (messages) => JSON.stringify(messages, (name, value) => name === "read" || name === "readAt" ? undefined : value);
+  return content(a) === content(b);
 }
 
 export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, preview, onBack, onDeleted, onReply }) {
@@ -257,11 +270,12 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, previ
     list.textContent = "Loading conversation…";
     if (saved) {
       list.textContent = "";
-      saved.messages.forEach((m, i) => list.append(renderMessage(m, i === saved.messages.length - 1, undefined, undefined, frameEvents.signal)));
+      saved.messages.forEach((m, i) => list.append(renderMessage(m, i === saved.messages.length - 1 || m.readAt == null, undefined, undefined, frameEvents.signal, saved.body)));
     }
     try {
       const data = await fetchJson(fetchImpl, `/api/mail/threads/${threadId}`);
       if (destroyed) return;
+      data.body = saved?.body;
       rememberThread(recent, threadId, data);
       thread = data.thread;
       subjectEl.textContent = thread.subject || "(no subject)";
@@ -270,11 +284,11 @@ export function mountThreadView(el, { fetchImpl = fetch, threadId, recent, previ
         del.classList.remove("ml-btn-danger");
       }
       reply.disabled = data.messages.length === 0;
-      if (!saved || JSON.stringify(data.messages) !== JSON.stringify(saved.messages)) {
+      if (!saved || !sameMessages(saved.messages, data.messages)) {
         list.textContent = "";
         data.messages.forEach((m, i) => {
           const expanded = i === data.messages.length - 1 || m.readAt == null;
-          list.append(renderMessage(m, expanded, undefined, undefined, frameEvents.signal));
+          list.append(renderMessage(m, expanded, undefined, undefined, frameEvents.signal, data.body));
         });
       }
       // Reply targets whoever the other party is: the sender of their last

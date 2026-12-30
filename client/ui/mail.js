@@ -1,3 +1,4 @@
+import { mailPreloader } from "./mail-preload.js";
 import { farmVisible, mountFarmInbox, mountFarmMessage, mountFarmCompose } from "./farm-mail.js";
 import { pullToRefresh } from "./pull-to-refresh.js";
 import { appLink } from "./app-link.js";
@@ -160,6 +161,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   splitView.addEventListener("change", updateListVisibility);
   // Lives only until Mail unmounts. Never put message bodies in local storage.
   const recent = new Map();
+  const preload = typeof IntersectionObserver !== "undefined" && !navigator.connection?.saveData
+    ? mailPreloader(fetchImpl, recent) : null;
   function openThread(threadId, preview) {
     clearCompose();
     threadIsTemp = false;
@@ -274,11 +277,11 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     }
     listHandle = account === "all"
       ? mountAllInboxes(listEl, {
-        fetchImpl, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread,
+        fetchImpl, preload, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread,
       })
       : account.provider === "samuelos"
-        ? mountNativeInbox(listEl, { fetchImpl, account, onOpenThread: (thread) => openThread(thread.id, thread) })
-        : mountConnectedInbox(listEl, { fetchImpl, account, onOpenThread: openConnectedThread });
+        ? mountNativeInbox(listEl, { fetchImpl, preload, account, onOpenThread: (thread) => openThread(thread.id, thread) })
+        : mountConnectedInbox(listEl, { fetchImpl, preload, account, onOpenThread: openConnectedThread });
     setMobileScreen("list");
   }
 
@@ -337,6 +340,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   }
 
   function destroyList() {
+    preload?.reset();
     if (listHandle) { listHandle.destroy(); listHandle = null; }
     if (tempHandle) { tempHandle.destroy(); tempHandle = null; }
   }
@@ -445,6 +449,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     document.removeEventListener("keydown", onKeydown);
     splitView.removeEventListener("change", updateListVisibility);
     mobileQuery.removeEventListener("change", applyViewportChrome);
+    preload?.destroy();
     tempRefresher.destroy();
     dialog?.close();
     clearThread();

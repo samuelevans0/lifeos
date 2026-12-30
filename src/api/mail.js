@@ -7,7 +7,7 @@ import {
 } from "../db/mail.js";
 import { getMailSettings, setMailSettings } from "../db/mail-push.js";
 import { revealImages } from "../lib/reveal-images.js";
-import { mailBodyResponse } from "../lib/email-frame.js";
+import { mailBodyResponse, preparedBody } from "../lib/email-frame.js";
 
 const PAGE_SIZE = 50;
 
@@ -61,6 +61,12 @@ export async function handleGetThread(request, env, url) {
   const id = url.pathname.split("/").pop();
   const row = await getThread(env.DB, id);
   if (!row) throw new HttpError(404, "not found");
+  // Fetched ahead of a tap: ready to show, but not opened, so still unread.
+  if (url.searchParams.get("preview") === "1") {
+    const last = row.messages.at(-1);
+    if (last?.hasHtml) row.body = await preparedBody(last.id, (await getMessageBody(env.DB, last.id)).htmlBody);
+    return json(row);
+  }
   await markThreadRead(env.DB, id, Math.floor(Date.now() / 1000));
   // Preserve which messages were unread when opened so the view expands them.
   // The persisted thread is already marked read for badges and future requests.

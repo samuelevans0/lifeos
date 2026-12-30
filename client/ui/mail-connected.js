@@ -1,5 +1,5 @@
 import { moveButton } from "./mail-move.js";
-import { renderMessage, rememberThread } from "./mail-thread.js";
+import { renderMessage, rememberThread, sameMessages } from "./mail-thread.js";
 import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 import { lineIcon } from "./line-icon.js";
 
@@ -74,7 +74,7 @@ export function rowForThread(thread) {
   return { row, checkbox, avatar, avatarLabel, copy };
 }
 
-function inboxShell(el, titleText, fetchImpl) {
+function inboxShell(el, titleText, fetchImpl, preload) {
   el.textContent = "";
   el.className = "ml-list-pane ml-connected-list";
   const heading = document.createElement("h2");
@@ -196,9 +196,11 @@ function inboxShell(el, titleText, fetchImpl) {
       updateSelection();
     });
     list.append(elements.row);
+    preload?.watch(elements.row, thread);
     updateSelection();
   }
   function clear() {
+    preload?.reset();
     list.textContent = "";
     visible.clear();
     selected.clear();
@@ -282,9 +284,9 @@ function folderTabs(el, status, select) {
   activate("inbox");
 }
 
-export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
+export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, onOpenThread }) {
   const native = account.provider === "samuelos";
-  const shell = inboxShell(el, account.email, fetchImpl);
+  const shell = inboxShell(el, account.email, fetchImpl, preload);
   const { status, retry, list } = shell;
   const more = document.createElement("button");
   more.type = "button";
@@ -359,12 +361,12 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, account, onOpenThre
     ? Promise.resolve() : load(true, background), destroy: () => { destroyed = true; requestId++; } };
 }
 
-export function mountNativeInbox(el, { fetchImpl = fetch, account, onOpenThread }) {
-  return mountConnectedInbox(el, { fetchImpl, account: { ...account, provider: "samuelos" }, onOpenThread });
+export function mountNativeInbox(el, { fetchImpl = fetch, preload, account, onOpenThread }) {
+  return mountConnectedInbox(el, { fetchImpl, preload, account: { ...account, provider: "samuelos" }, onOpenThread });
 }
 
-export function mountAllInboxes(el, { fetchImpl = fetch, onOpenNative, onOpenConnected }) {
-  const shell = inboxShell(el, "All inboxes", fetchImpl);
+export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, onOpenConnected }) {
+  const shell = inboxShell(el, "All inboxes", fetchImpl, preload);
   const { status, retry } = shell;
   let destroyed = false;
   let requestId = 0;
@@ -523,14 +525,14 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
 
   const key = JSON.stringify([accountId, threadId]);
   const query = encodeURIComponent(threadId);
-  function paintMessages(messages) {
+  function paintMessages(messages, prepared) {
     list.textContent = "";
     messages.forEach((message, i) => {
       const bodyUrl = `/api/mail/accounts/${accountId}/body?thread=${query}&message=${encodeURIComponent(message.id)}`;
       list.append(renderMessage({ ...message, readAt: message.read ? 1 : null },
         i === messages.length - 1 || !message.read, bodyUrl,
         (attachment) => `/api/mail/accounts/${accountId}/attachment?thread=${query}&message=${encodeURIComponent(message.id)}&attachment=${encodeURIComponent(attachment.id)}`,
-        frameEvents.signal));
+        frameEvents.signal, prepared));
     });
   }
   async function load() {
@@ -541,16 +543,17 @@ export function mountConnectedThread(el, { fetchImpl = fetch, accountId, threadI
     const saved = recent?.get(key);
     subject.textContent = preview?.subject || saved?.thread.subject || "";
     list.textContent = "Loading conversation…";
-    if (saved) paintMessages(saved.messages);
+    if (saved) paintMessages(saved.messages, saved.body);
     reply.disabled = true;
     try {
       const result = await fetchJson(fetchImpl, `/api/mail/accounts/${accountId}/thread?id=${query}`);
       if (destroyed) return;
+      result.body = saved?.body;
       rememberThread(recent, key, result);
       thread = result.thread;
       messages = result.messages;
       subject.textContent = thread.subject || "(no subject)";
-      if (!saved || JSON.stringify(saved.messages) !== JSON.stringify(messages)) paintMessages(messages);
+      if (!saved || !sameMessages(saved.messages, messages)) paintMessages(messages, result.body);
       reply.disabled = !messages.some((message) => message.direction === "in" && message.fromAddr);
     } catch (err) {
       if (destroyed) return;

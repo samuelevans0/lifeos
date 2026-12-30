@@ -8,7 +8,7 @@ import {
   markConnectedAccountNeedsLogin, saveConnectedAccount, saveOAuthState, updateConnectedTokens,
 } from "../db/mail-accounts.js";
 import { providerFolders, changeProviderThread, getProviderAttachment, getProviderThread, listProviderInbox, sendProviderMail, summarizeThread } from "../lib/connected-mail.js";
-import { mailBodyResponse } from "../lib/email-frame.js";
+import { mailBodyResponse, preparedBody } from "../lib/email-frame.js";
 import { revealImages } from "../lib/reveal-images.js";
 import { isEmail } from "../lib/validate.js";
 import { readCookie } from "../lib/session.js";
@@ -207,16 +207,20 @@ export async function handleConnectedThread(request, env, url, accountId, ctx) {
   return withConnectedAccount(env, accountId, async (account, token) => {
     const messages = await getProviderThread(account, token, id);
     if (!messages.length) throw new HttpError(404, "thread not found");
-    if (messages.some((message) => !message.read && message.direction === "in")) {
+    const preview = url.searchParams.get("preview") === "1";
+    if (!preview && messages.some((message) => !message.read && message.direction === "in")) {
       const read = changeProviderThread(account, token, id, "read").catch(() => {});
       if (ctx?.waitUntil) ctx.waitUntil(read);
       else await read;
     }
-    // Email HTML is only served through the scoped body endpoint, never JSON.
+    // Raw email HTML never leaves here. A preview carries the framed message,
+    // which the app only ever writes into the sandboxed mail frame.
+    const last = messages.at(-1);
+    const body = preview && last.htmlBody ? await preparedBody(last.id, last.htmlBody) : undefined;
     const safeMessages = messages.map(({ htmlBody, ...message }) => ({
       ...message, hasHtml: !!htmlBody, hasBlockedImages: !!htmlBody?.includes("data-mail-src"),
     }));
-    return json({ thread: summarizeThread(account, id, messages), messages: safeMessages });
+    return json({ thread: summarizeThread(account, id, messages), messages: safeMessages, body });
   });
 }
 

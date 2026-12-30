@@ -1,3 +1,6 @@
+import { BUILD_ID } from "../build-id.js";
+import { revealImages } from "./reveal-images.js";
+
 // Plain mail follows the SamuelOS dark palette inside the opaque iframe. Mail
 // its sender laid out keeps its own colours on white, as in Apple Mail.
 const DESIGNED = /<table\b|\bbgcolor\s*=|\bbackground(?:-color|-image)?\s*:(?!\s*(?:#fff(?:fff)?\b|white\b|transparent\b|none\b|inherit\b|initial\b|unset\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))/i;
@@ -109,6 +112,39 @@ export function mailBodyResponse(html, showImages) {
     },
   });
   return restoreAddresses(response, html);
+}
+
+// A sandboxed frame can't be handed a ready message through its URL, and one
+// built with srcdoc would inherit the app's CSP. So the app fetches the message
+// before the tap, then writes it into this small cached page, which has the
+// same policy as a message served directly. Only these exact scripts can run.
+const SHELL_SCRIPT = `addEventListener("message", function (event) {
+  if (event.source !== parent || !event.data || typeof event.data.mailHtml !== "string") return;
+  document.open();
+  document.write(event.data.mailHtml);
+  document.close();
+});
+addEventListener("load", function () { parent.postMessage({ type: "samuelos:mail-frame-ready" }, "*"); });`;
+
+export async function mailFrameShell() {
+  const hashes = await Promise.all([SHELL_SCRIPT, DESIGNED_SCRIPT, PLAIN_SCRIPT].map(async (script) => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script));
+    return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`;
+  }));
+  return new Response(`<!doctype html><script>${SHELL_SCRIPT}</script>`, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      // The URL carries the build id, so a new build is a new address.
+      "cache-control": "private, max-age=604800, immutable, no-transform",
+      "content-security-policy": mailPolicy(true, hashes.join(" ")),
+    },
+  });
+}
+
+// The newest message of a conversation, ready to show. Fetched as data, so no
+// remote image loads and no sender learns anything until it is opened.
+export async function preparedBody(id, html) {
+  return { id, html: await mailBodyResponse(revealImages(html), true).text(), frame: `/api/mail/frame?v=${BUILD_ID}` };
 }
 
 // Older messages sometimes arrived with masked addresses already in the HTML.

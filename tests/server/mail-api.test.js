@@ -27,6 +27,7 @@ async function authed(path, init = {}) {
 
 it("every /api/mail/* route requires a session", async () => {
   const routes = [
+    ["/api/mail/frame", "GET"],
     ["/api/mail/folders", "GET"], ["/api/mail/folders", "POST"],
     ["/api/mail/addresses", "GET"],
     ["/api/mail/threads", "GET"], ["/api/mail/threads/x", "GET"],
@@ -74,10 +75,18 @@ it("gets a thread, marking it read, and serves the message body with a permissiv
       "INSERT INTO mail_messages (id, thread_id, direction, subject, text_body, html_body, created_at) VALUES ('m1','t1','in','s','t','<p>hi <img data-mail-src=\"https://x.test/a.png\"></p>',1)"
     ),
   ]);
+  const preview = await authed("/api/mail/threads/t1?preview=1");
+  const prepared = await preview.json();
+  expect(prepared.messages[0].hasHtml).toBe(true);
+  expect(prepared.body).toMatchObject({ id: "m1", frame: expect.stringMatching(/^\/api\/mail\/frame\?v=./) });
+  expect(prepared.body.html).toContain('src="https://x.test/a.png"');
+  expect((await env.DB.prepare("SELECT unread_count FROM mail_threads WHERE id = 't1'").first()).unread_count).toBe(1);
+  expect((await env.DB.prepare("SELECT read_at FROM mail_messages WHERE id = 'm1'").first()).read_at).toBeNull();
   const got = await authed("/api/mail/threads/t1");
   const body = await got.json();
   expect(body.messages[0].hasHtml).toBe(true);
   expect(body.messages[0].hasBlockedImages).toBe(true);
+  expect(body.body).toBeUndefined();
   expect(body.messages[0].textBody).toBe("t"); // JSON never carries raw htmlBody
   expect(body.messages[0].readAt).toBeNull(); // was unread when the thread opened
   expect(body.thread.unreadCount).toBe(0);

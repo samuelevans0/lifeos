@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-30 Mail opens instantly
+
+Rollback 89108e20. Conversations on screen are fetched before the tap with `?preview=1`, which never marks mail read, and kept in memory only. The preview carries the framed newest message, written into `/api/mail/frame`, a cached sandboxed page whose CSP allows only our own scripts by hash. A service worker can't do this: sandboxed frames bypass it. Remote images load only once the message is opened, so senders learn nothing early. If the prepared copy fails, the frame loads the message directly after 1.5s. Chromium with a 400ms conversation and 450ms body: 27ms from tap to visible, was 813ms. Not checked in iPhone Safari.
+
 ## 2026-12-29 To-dos can sit above recurring tasks
 
 Commit 22479c0 (auto-sync). Recurring tasks were always sorted above every to-do, so a to-do dragged above one snapped back. Now a due recurring task starts on top until a drag gives it a place, and both kinds share one order. Ticking a repeating one clears its place, so the next occurrence starts on top again. launch-checks.mjs drags a to-do above a recurring task on the preview. Production 2c1431cf, rollback 6179ee16 (GitHub may already have deployed this change there; to undo the feature, revert 22479c0). Preview and live launch checks passed. The laptop widget keeps the old order until omarchy/install.sh is rerun.

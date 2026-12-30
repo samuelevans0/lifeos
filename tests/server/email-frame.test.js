@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { frameEmailHtml, mailBodyResponse } from "../../src/lib/email-frame.js";
+import { frameEmailHtml, mailBodyResponse, mailFrameShell, preparedBody } from "../../src/lib/email-frame.js";
 
 it("gives a bare email a dark reading baseline while hiding blocked images", () => {
   const html = frameEmailHtml("<p>Hello Samuel</p>");
@@ -65,5 +65,21 @@ it("keeps Outlook replies with a quoted layout or signature on the padded dark r
   for (const quote of ['<div id="divRplyFwdMsg">', '<hr><b>From:</b> Sender<br><b>Sent:</b> Today']) {
     const html = frameEmailHtml('<div style="background-color:rgb(255, 255, 255)">Thanks</div><table><tr><td>Signature</td></tr></table>' + quote + '<table bgcolor="#eee"></table>');
     expect(html).toContain("padding: 1.1rem");
+  }
+});
+
+it("lets only its own scripts run in the page prepared mail is written into", async () => {
+  const shell = await mailFrameShell();
+  const policy = shell.headers.get("content-security-policy");
+  const scripts = policy.match(/script-src ([^;]+)/)[1];
+  expect(scripts).not.toMatch(/unsafe|nonce|https?:|\*/);
+  const hash = async (html) => {
+    const script = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script));
+    return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`;
+  };
+  expect(scripts).toContain(await hash(await shell.text()));
+  for (const html of ["<p>Hi</p>", '<table bgcolor="#eee"><tr><td>Sale</td></tr></table>']) {
+    expect(scripts).toContain(await hash((await preparedBody("a", html)).html));
   }
 });
