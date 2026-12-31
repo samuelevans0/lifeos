@@ -152,6 +152,7 @@ export default async ({ page, context, url, view, fail, warn }) => {
       if (view === "phone") await nav.click();
       await page.locator('a[href="#/settings/mail"]').click();
       await page.getByText("Temporary addresses", { exact: true }).first().waitFor();
+      await page.locator('[data-section="notifications"]:not([open]) > summary').click();
       for (const name of ["Email push notifications", "Unread email badge", "To-do push notifications"]) {
         await page.getByRole("checkbox", { name, exact: true, disabled: false }).waitFor();
       }
