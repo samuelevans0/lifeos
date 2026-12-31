@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-31 Mail subfolders and temporary address controls
+
+Production 0c6283d0, rollback d4455271. Changes bc61e8a, 2d7c45a and b9e23f5. Additive migration 2026-12-31-mail-subfolders.sql applied to preview and production. Personal folders use parent IDs. Deleting a parent promotes its children to the top level. Settings → Mail → Folders creates subfolders. Outlook uses provider IDs, Gmail uses label paths. Move shows full paths. The inline plus beside Temporary addresses focuses the dialog heading. No empty note. 990 tests and preview and production launch checks passed. verify-subfolders.mjs checked 320, 390 and 1240 px using fixture mail. No physical iPhone or live provider changes.
+
 ## 2026-12-31 Saved mail first and swipe to Trash
 
 Production 2ac94d00, rollback b2bb3f22. Commits 2fcb2d8 and 86bacd5. Restore account and folder names and list previews before refresh. All inboxes now seeds Personal too. No list fade. A left swipe in the unified and individual inboxes uses the existing move-to-Trash path. 988 tests and launch checks passed. Run scripts/verify-mail-reopen.mjs and scripts/verify-mail-sidebar.mjs with PLAYWRIGHT_DIR set to the quality directory. Chromium phone emulation verified the paused-network reopen, fresh mail and both trash requests with fixtures. The reported jump to Finances did not reproduce here. Physical iPhone unverified.
