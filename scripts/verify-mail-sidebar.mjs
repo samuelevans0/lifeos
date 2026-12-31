@@ -1,5 +1,6 @@
 // Real-browser phone check of Mail with fake data: a finger swipe closes the
 // sidebar, and neither loading nor an empty inbox writes text in the top left.
+// While mail loads, placeholder rows fill the list: never blank, never "Loading".
 // Usage: PLAYWRIGHT_DIR=<folder with playwright> node scripts/verify-mail-sidebar.mjs [screenshot folder]
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
@@ -12,12 +13,14 @@ import * as mail from "./client/ui/mail.js";
 window.wait = 0;
 const data = {
   "/api/mail/addresses": { addresses: [{ email: "me@example.com" }] },
-  "/api/mail/accounts": { accounts: [] },
+  "/api/mail/accounts": { accounts: [{ id: "g1", provider: "gmail", email: "g@example.com" }] },
   "/api/tempmail/addresses": { addresses: [] },
 };
 window.fetch = async path => {
   const url = String(path);
   if (url.startsWith("/api/mail/threads")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ threads: [] }); }
+  if (url.includes("/inbox")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ threads: [] }); }
+  if (url.includes("/folders?browse")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ folders: [{ id: "x", name: "Receipts" }] }); }
   return Response.json(data[url] || { folders: [] });
 };
 mail.MOUNT(document.body, { fetchImpl: (...a) => window.fetch(...a) });`;
@@ -43,12 +46,33 @@ try {
     };
     await status.waitFor({ state: "attached" });
     assert.equal(await status.textContent(), "", "loading says nothing");
+    const waiting = page.locator(".ml-connected-list > .ml-waiting");
+    const waits = async () => {
+      const box = await waiting.boundingBox(), pane = await page.locator(".ml-connected-list").boundingBox();
+      assert.ok(box && box.height > pane.height * 0.6, "placeholder rows fill the list");
+      assert.equal(await waiting.innerText(), "", "without text");
+    };
+    await waits();
+    if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/waiting-${phone ? "phone" : "desktop"}.png` });
     await page.waitForTimeout(1100);
     await centred();
+    assert.equal(await waiting.isVisible(), false);
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/empty-${phone ? "phone" : "desktop"}.png` });
     // A background refresh must not move it to the top left.
     await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
     await page.waitForTimeout(200);
+    await centred();
+    // Folders arrive under the account without a "Loading folders" line.
+    if (phone) { await page.getByRole("button", { name: "Open folders" }).tap(); await page.waitForTimeout(400); }
+    await page.getByRole("button", { name: "Gmail folders, g@example.com" }).click();
+    await page.waitForTimeout(100);
+    assert.doesNotMatch(await page.locator(".ml-sidebar").innerText(), /loading/i);
+    await page.getByRole("button", { name: "Receipts" }).waitFor();
+    // Opening that empty account: placeholder rows, then the empty text.
+    await page.locator(".ml-account-row", { hasText: "g@example.com" }).click();
+    await page.waitForTimeout(100);
+    await waits();
+    await page.waitForTimeout(900);
     await centred();
     if (phone) {
       const nav = page.getByRole("button", { name: "Open folders" });

@@ -28,7 +28,6 @@ export function moveButton(fetchImpl, mailbox, move) {
       status.textContent = "Select conversations from one account.";
       return;
     }
-    status.textContent = "Loading folders…";
     try {
       const res = await fetchImpl(accountId ? "/api/mail/accounts/" + encodeURIComponent(accountId) + "/folders" : "/api/mail/folders");
       if (!res.ok) throw new Error();

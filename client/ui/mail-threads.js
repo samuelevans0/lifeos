@@ -8,6 +8,7 @@
 
 import { lineIcon } from "./line-icon.js";
 import { trashThreads, withoutTrashed } from "./mail-trash.js";
+import { waitingRows } from "./mail-waiting.js";
 
 async function fetchJson(fetchImpl, path, init) {
   const res = await fetchImpl(path, init);
@@ -631,6 +632,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread,
     if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
   }
 
+  list.append(waitingRows());
   refresh().catch((err) => {
     console.error("thread list failed to load:", err);
     const error = document.createElement("p");

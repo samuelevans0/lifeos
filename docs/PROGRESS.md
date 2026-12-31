@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-31 Mail is never blank while loading
+
+Rollback ed81ba81. "Loading folders…" is gone from the sidebar and the move dialog; the folder rows already known stay during a reload. Every mail list shows quiet placeholder rows until its mail or “No email yet” is there. All inboxes also fills each connected account's saved list, so opening one shows its mail at once.
+
 ## 2026-12-31 Mail sidebar: address, arrow, drag, swipe
 
 Commits a930dfa, 6a6366f (auto-sync) plus the one with this entry. Production ed81ba81; rollback dd0199bd (first half: address, arrow, drag). 4b2d753b is this same code, deployed by GitHub. For anything older redeploy 3e495ab. The address opens its inbox and the arrow beside it shows its folders. Folders and wishlist items reorder by dragging the row; the up and down arrows are gone. On a phone a leftward swipe closes the sidebar (`client/ui/swipe-close.js`). Loading mail writes no text. "No email yet" jumped to the top left because every refresh removed its centring class while the text stayed; text and class now change together in `setStatus`. Checked in Chromium with mouse and touch, not on a real iPhone.

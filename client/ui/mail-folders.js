@@ -84,7 +84,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   const remote = new Map();
 
   async function loadFolders(account) {
-    const state = { loading: true };
+    const state = { loading: true, rows: remote.get(account.id)?.rows };
     remote.set(account.id, state);
     try {
       const result = await fetchJson(fetchImpl, "/api/mail/accounts/" + encodeURIComponent(account.id) + "/folders?browse=1");
@@ -112,11 +112,12 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       panel.append(renderRow(item, account));
     }
     if (native) panel.append(list);
-    if (state?.loading || state?.failed) {
-      const note = document.createElement(state.failed ? "button" : "p");
-      note.className = state.failed ? "ml-folder-row" : "ml-sidebar-note";
-      note.textContent = state.failed ? "Retry loading folders" : "Loading folders…";
-      if (state.failed) note.onclick = () => loadFolders(account);
+    if (state?.failed) {
+      const note = document.createElement("button");
+      note.type = "button";
+      note.className = "ml-folder-row";
+      note.textContent = "Retry loading folders";
+      note.onclick = () => loadFolders(account);
       panel.append(note);
     }
     return panel;

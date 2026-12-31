@@ -2,6 +2,8 @@
 // sender and time on top, subject then snippet below, with an accent dot in
 // the gutter for anything unread.
 
+import { waitingRows } from "./mail-waiting.js";
+
 export function relativeTime(atMs, nowMs = Date.now()) {
   const diffSec = Math.floor((nowMs - atMs) / 1000);
   if (diffSec < 60) return "just now";
@@ -122,6 +124,7 @@ export function mountInboxPane(el, { fetchImpl = fetch, addressId = null, onOpen
   // reconciles it.
   const cached = lastMessages.get(addressId);
   if (cached) paint(cached);
+  else list.append(waitingRows());
 
   refresh().catch((err) => {
     signature = null;

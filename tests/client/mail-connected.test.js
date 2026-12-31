@@ -44,7 +44,7 @@ it("shows a retry after a temporary inbox error and loads conversations on retry
     fetchImpl, account: { id: "g1", email: "demo@example.test" }, onOpenThread: () => {},
   });
   await vi.waitFor(() => expect(root.children[3].textContent).toContain("temporarily unavailable"));
-  const retry = root.children[4];
+  const retry = root.children[5];
   expect(retry.hidden).toBe(false);
   retry.click();
   await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
@@ -97,8 +97,8 @@ it("paints a saved unified inbox before account discovery or Gmail responds", ()
   const handle = mountAllInboxes(root, {
     fetchImpl: pending, onOpenNative: () => {}, onOpenConnected: () => {},
   });
-  expect(root.children[4].childElementCount).toBe(1);
-  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Already here");
+  expect(root.children[5].childElementCount).toBe(1);
+  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Already here");
   handle.destroy();
   sidebar.destroy();
 
@@ -169,9 +169,9 @@ it("combines native and Gmail conversations with the same avatar and checkbox ro
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(2));
-  expect(root.children[4].children[0].children).toHaveLength(3);
-  expect(root.children[4].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
+  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(2));
+  expect(root.children[5].children[0].children).toHaveLength(3);
+  expect(root.children[5].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
   root.children[1].children[0].checked = true;
   root.children[1].children[0].change();
   root.children[1].children[1].children[2].click();
@@ -191,7 +191,7 @@ it("keeps the native inbox visible when connected account listing fails", async 
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(1));
+  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
   expect(root.children[2].textContent).toContain("could not be loaded");
   expect(root.children[3].hidden).toBe(false);
   handle.destroy();
@@ -214,8 +214,8 @@ it("keeps saved conversations visible while a background account refresh fails",
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
   await vi.waitFor(() => expect(root.children[2].textContent).toContain("could not be loaded"));
-  expect(root.children[4].childElementCount).toBe(1);
-  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Saved conversation");
+  expect(root.children[5].childElementCount).toBe(1);
+  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Saved conversation");
   handle.destroy();
 });
 
@@ -305,7 +305,7 @@ it("keeps cached mail for a failing Hotmail inbox while showing fresh Gmail resu
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  const subjects = () => root.children[4].children.map(row => row.children[2].children[1].textContent);
+  const subjects = () => root.children[5].children.map(row => row.children[2].children[1].textContent);
   await vi.waitFor(() => expect(subjects()).toEqual(["New Gmail", "Cached Hotmail"]));
   expect(root.children[2].textContent).toContain("could not be loaded");
   expect(root.children[2].textContent).toContain("sam@hotmail.com needs sign-in again");
@@ -322,7 +322,7 @@ it("tells the reader to sign in again when a single connected inbox is reauthori
   });
   await vi.waitFor(() => expect(root.children[3].textContent)
     .toBe("Couldn't load Inbox. Sign in again from Settings."));
-  expect(root.children[4].hidden).toBe(false);
+  expect(root.children[5].hidden).toBe(false);
   handle.destroy();
 });
 

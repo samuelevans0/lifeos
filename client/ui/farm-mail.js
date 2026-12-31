@@ -1,6 +1,7 @@
 import { owner, key } from "../core/account.js";
 import { renderMessage } from "./mail-thread.js";
 import { rowForThread } from "./mail-connected.js";
+import { waitingRows } from "./mail-waiting.js";
 
 const preference = key("feature.farmMail");
 export const farmVisible = () => owner && localStorage.getItem(preference) === "on";
@@ -66,7 +67,8 @@ export function mountFarmInbox(el, { fetchImpl, account, onOpen }) {
   const status = node("p", "ml-note");
   status.setAttribute("role", "status");
   const more = button("Load more", () => load(cursor));
-  el.append(node("h2", "ml-connected-heading", account.email), status, rows, more);
+  const waiting = waitingRows();
+  el.append(node("h2", "ml-connected-heading", account.email), status, waiting, rows, more);
   let cursor = null;
   let controller;
   async function load(after) {
@@ -75,9 +77,11 @@ export function mountFarmInbox(el, { fetchImpl, account, onOpen }) {
     const { signal } = controller;
     more.hidden = true;
     if (after) status.textContent = "";
+    waiting.hidden = rows.childElementCount > 0 || !!status.textContent;
     try {
       const data = await request(fetchImpl, signal, after ? "?after=" + encodeURIComponent(after) : "");
       if (signal.aborted) return;
+      waiting.hidden = true;
       if (!after) rows.replaceChildren();
       for (const message of data.messages) {
         const { row, avatar, copy, checkbox } = rowForThread({
@@ -96,6 +100,7 @@ export function mountFarmInbox(el, { fetchImpl, account, onOpen }) {
       more.hidden = !cursor;
     } catch {
       if (signal.aborted) return;
+      waiting.hidden = true;
       status.textContent = "Couldn’t load mail.";
       status.classList.remove("ml-empty-inbox");
       cursor = after;

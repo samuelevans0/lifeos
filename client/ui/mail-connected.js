@@ -2,6 +2,7 @@ import { moveButton } from "./mail-move.js";
 import { renderMessage, rememberThread, sameMessages } from "./mail-thread.js";
 import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 import { lineIcon } from "./line-icon.js";
+import { waitingRows } from "./mail-waiting.js";
 import { threadKey, trashThreads, withoutTrashed } from "./mail-trash.js";
 
 async function fetchJson(fetchImpl, path, init) {
@@ -76,7 +77,7 @@ export function rowForThread(thread) {
 }
 
 // One quiet line in the middle of an empty list. Loading says nothing: the old
-// rows stay up, or the list stays blank, until the mail is there.
+// rows stay up, or placeholder rows do, until the mail is there.
 function setStatus(status, text, empty = false) {
   status.textContent = text;
   status.classList.toggle("ml-empty-inbox", empty);
@@ -136,13 +137,16 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
     button.title = label;
   }
   toolbar.append(selectAll, actions);
-  el.append(heading, toolbar, status, retry, list);
+  const waiting = waitingRows();
+  waiting.hidden = true;
+  el.append(heading, toolbar, status, retry, waiting, list);
 
   const selected = new Set();
   const visible = new Map();
   let refresh = () => {};
   let busy = false;
   let loading = false;
+  function paintWaiting() { waiting.hidden = !loading || visible.size > 0 || !!status.textContent; }
   function updateSelection() {
     count.textContent = `${selected.size} selected`;
     actions.hidden = !selected.size;
@@ -253,6 +257,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
     }
     updateSelection();
     if (!visible.size && !status.textContent && !loading) setStatus(status, "No email yet", true);
+    paintWaiting();
   }
   trash.addEventListener("click", () => {
     if (!selected.size || busy) return;
@@ -260,7 +265,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
     drop(chosen);
     onTrash(chosen);
   });
-  return { heading, status, retry, list, add, clear, drop, setLoading(value) { loading = value; }, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
+  return { heading, status, retry, list, add, clear, drop, setLoading(value) { loading = value; paintWaiting(); }, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
 }
 
 function folderTabs(el, status, initial, select) {
@@ -417,6 +422,9 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
         const account = accounts[i];
         const source = sources[i + 1];
         if (source.status === "fulfilled") {
+          // Opening this account next shows its mail at once.
+          if (!source.value.partial) saveCachedInbox(`${account.id}:inbox`, withoutTrashed((source.value.threads || [])
+            .map((thread) => ({ ...thread, native: false, accountId: account.id, accountEmail: null })), requestedAt));
           for (const thread of source.value.threads || []) {
             threads.push({ ...thread, accountId: account.id, accountEmail: thread.accountEmail || account.email });
           }
