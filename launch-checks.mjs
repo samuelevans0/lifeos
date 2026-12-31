@@ -136,12 +136,16 @@ export default async ({ page, context, url, view, fail, warn }) => {
       if (view === "phone") await nav.click();
       if (await page.locator(".ml-connected-tabs").count()) fail("All inboxes has folder tabs");
       const personal = page.locator(".ml-account-row").filter({ hasText: "Personal" }).first();
+      const folders = page.getByRole("button", { name: /^Personal folders/ });
       await personal.click();
+      await page.locator('.ml-connected-tabs [aria-current="page"]').filter({ hasText: "Inbox" }).waitFor();
+      if (view === "phone") await nav.click();
+      await folders.click();
       const sent = page.locator(".ml-account-folders").first().getByRole("button", { name: "Sent", exact: true });
       await sent.click();
       await page.locator('.ml-connected-tabs [aria-current="page"]').filter({ hasText: "Sent" }).waitFor();
       if (view === "phone") await nav.click();
-      await personal.click();
+      await folders.click();
       await sent.waitFor({ state: "hidden" });
       await page.locator(".ml-address-new").click();
       await page.locator(".tm-dialog").getByText("Cancel", { exact: true }).click();

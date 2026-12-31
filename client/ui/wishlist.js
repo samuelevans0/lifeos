@@ -199,10 +199,6 @@ export function mountWishlist(root, { store }) {
   function itemView(item) {
     const row = el("article", item.purchased ? "wishlist-item wishlist-item-bought" : "wishlist-item");
     row.dataset.id = item.id;
-    const drag = el("span", "wishlist-drag-handle");
-    drag.append(lineIcon("updown", 14));
-    drag.setAttribute("aria-hidden", "true");
-    drag.title = "Drag to reorder";
     const check = document.createElement("input");
     check.type = "checkbox";
     check.className = "check wishlist-check";
@@ -236,7 +232,6 @@ export function mountWishlist(root, { store }) {
 
     row.append(check, info);
     if (item.price !== null && item.price !== undefined) row.append(el("span", "wishlist-price", formatWishlistPrice(item.price)));
-    row.append(drag);
     return row;
   }
 
@@ -262,6 +257,7 @@ export function mountWishlist(root, { store }) {
   function wireSortableList(list, purchased) {
     makeSortable(list, {
       group: purchased ? "wishlist-bought" : "wishlist-wanted",
+      dragButtons: true,
       onReorder: async () => {
         try {
           await model.reorder([...list.children]

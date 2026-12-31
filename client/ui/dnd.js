@@ -236,7 +236,7 @@ function stopDrag(commit) {
   // A dragged note card is also a keyboard-accessible clickable surface. The
   // click synthesized after pointerup must not immediately open the note.
   row.dataset.dndSuppressClick = "true";
-  setTimeout(() => { delete row.dataset.dndSuppressClick; }, 0);
+  setTimeout(() => { delete row.dataset.dndSuppressClick; }, 50);
 
   // Start at the actual painted position, even when cancelling across slots.
   const from = row.getBoundingClientRect();
@@ -405,10 +405,18 @@ export function makeSortable(container, handlers) {
   registry.set(container, handlers);
 
   for (const row of rowsOf(container)) {
+    if (handlers.dragButtons) {
+      // The click that follows a drop must not press the button just dragged.
+      row.addEventListener("click", (event) => {
+        if (row.dataset.dndSuppressClick) event.stopPropagation();
+      }, true);
+    }
     row.addEventListener("pointerdown", (event) => {
       // Never hijack a real control -- without this, pressing a checkbox or
       // opening the row menu would start a drag.
-      if (event.target.closest("button, input, textarea, select, a, form")) return;
+      // A list whose whole row is one button opts in with dragButtons.
+      if (event.target.closest(handlers.dragButtons
+        ? "input, textarea, select, a, form" : "button, input, textarea, select, a, form")) return;
       if (event.button !== undefined && event.button !== 0) return;
 
       // THE FIX FOR NESTED SORTABLES: the innermost row owns this gesture.

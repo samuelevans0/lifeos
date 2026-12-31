@@ -1260,29 +1260,16 @@ body.dnd-active {
 .wishlist-list { display: grid; padding: 0.25rem 1.125rem; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .wishlist-item {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.75rem;
   align-items: center;
   min-height: 3.75rem;
+  cursor: grab;
   padding: 0.6rem 0;
 }
 .wishlist-item + .wishlist-item { border-top: 1px solid var(--line); }
 .wishlist-item-edit { padding: 0.35rem 0; background: none; border: 0; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .wishlist-item-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
-.wishlist-drag-handle {
-  display: grid;
-  place-items: center;
-  width: 1.25rem;
-  height: 2rem;
-  padding: 0;
-  color: var(--dim);
-  cursor: grab;
-  font-size: var(--t-base);
-  line-height: 1;
-}
-.wishlist-drag-handle:active { cursor: grabbing; }
-.wishlist-drag-handle:focus-visible { color: var(--accent); outline: none; }
-@media (hover: hover) { .wishlist-drag-handle:hover { color: var(--accent); outline: none; } }
 .wishlist-item-dragging { opacity: 0.35; }
 .wishlist-item-drop-target { border-color: var(--accent); }
 .wishlist-check { width: 1.5rem; height: 1.5rem; }
@@ -3771,9 +3758,6 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 
 .ml-sidebar, .ml-sidebar:has(.ml-account-list:empty) { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; }
 .ml-sidebar :is(.ml-folder-list,.ml-account-list,.ml-temp-list) { overflow: visible; max-height: none; }
-.ml-ordered-folder { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; }
-.ml-ordered-folder .ml-btn { padding: .4rem; min-width: 2rem; }
-.ml-ordered-folder .ml-btn:disabled { opacity: .25; }
 .ml-connected-list > .ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
 .ml-list-pane { overscroll-behavior-y: contain; }
 
@@ -4073,17 +4057,20 @@ input.check::after { transition:clip-path .14s var(--ease); }
   :is(.auth-submit,.settings-submit,.tasks-add-submit):enabled:hover:not(:active) { scale:1.025; }
 }
 
-.ml-account-row[aria-expanded] { position: relative; padding-right: 2.25rem; }
-.ml-account-row[aria-expanded]::after {
+.ml-account-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; }
+.ml-account-toggle { display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; background: none; border: 0; border-radius: var(--r-sm); color: var(--dim); cursor: pointer; }
+.ml-account-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) { .ml-account-toggle:hover { color: var(--ink); } }
+.ml-account-toggle::before {
   content: "";
-  position: absolute;
-  right: 1rem;
   width: .45rem;
   height: .45rem;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
-.ml-account-row[aria-expanded="true"]::after { transform: rotate(45deg); }
+.ml-account-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.ml-ordered-folder, .wishlist-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ml-ordered-folder.dragging .ml-folder-row { cursor: grabbing; }
 .ml-account-folders { min-width: 0; margin-left: 1rem; padding-left: .4rem; border-left: 1px solid var(--line); }
 .ml-account-folders .ml-folder-row { overflow-wrap: anywhere; }

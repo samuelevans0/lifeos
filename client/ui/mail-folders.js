@@ -10,6 +10,7 @@ import { farmVisible, watchFarm } from "./farm-mail.js";
 // is how much life it has left, so each row carries its burn bar.
 
 import { addressDisplayName, addressEmail, expiryProgress, formatExpiry, sortAddressesNewestFirst } from "./tempmail-addresses.js";
+import { makeSortable } from "./dnd.js";
 import { lineIcon } from "./line-icon.js";
 
 async function fetchJson(fetchImpl, path, init) {
@@ -139,8 +140,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     for (const [index, account] of visible.entries()) {
       const row = document.createElement("button");
       row.type = "button";
-      const open = expanded.has(account.id);
-      row.setAttribute("aria-expanded", String(open));
       row.className = activeAccountId === account.id ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
       row.classList.add("ml-account-row");
       const provider = document.createElement("span");
@@ -158,7 +157,20 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
         warning.textContent = "Sign in again from Settings";
         row.append(warning);
       }
-      row.addEventListener("click", () => {
+      row.addEventListener("click", () => onSelectAccount(account));
+      const line = document.createElement("div");
+      line.className = "ml-account-line";
+      line.append(row);
+      accountsList.append(line);
+      // The extra inbox has no folders to show.
+      if (account.provider === "farm") continue;
+      const open = expanded.has(account.id);
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "ml-account-toggle";
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", provider.textContent + " folders, " + account.email);
+      toggle.addEventListener("click", () => {
         if (open) expanded.delete(account.id);
         else {
           expanded.add(account.id);
@@ -167,9 +179,9 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
           }
         }
         paintAccounts();
-        accountsList.querySelectorAll?.(".ml-account-row")[index]?.focus({ preventScroll: true });
+        accountsList.querySelectorAll?.(".ml-account-toggle")[index]?.focus({ preventScroll: true });
       });
-      accountsList.append(row);
+      line.append(toggle);
       if (open) accountsList.append(accountFolders(account));
     }
     if (farmUnavailable) {
@@ -297,27 +309,18 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     const rank = id => order.includes(id) ? order.indexOf(id) : order.length;
     const rows = folders.filter(item => !["inbox", "sent"].includes(item.id))
       .sort((a,b) => rank(a.id) - rank(b.id));
-    rows.forEach((folder, index) => {
+    rows.forEach((folder) => {
       const line = document.createElement("div");
       line.className = "ml-ordered-folder";
+      line.dataset.id = folder.id;
       line.append(renderRow(folder));
-      for (const delta of [-1, 1]) {
-        const move = document.createElement("button");
-        move.type = "button";
-        move.className = "ml-btn";
-        move.append(lineIcon(delta < 0 ? "up" : "down"));
-        move.setAttribute("aria-label", "Move " + folder.name + (delta < 0 ? " up" : " down"));
-        const next = index + delta;
-        move.disabled = !rows[next];
-        move.onclick = () => {
-          [rows[index], rows[next]] = [rows[next], rows[index]];
-          localStorage.setItem("mail.folderOrder", JSON.stringify(rows.map(row => row.id)));
-          paint();
-          list.children[next].firstElementChild.focus();
-        };
-        line.append(move);
-      }
       list.append(line);
+    });
+    makeSortable(list, {
+      group: "mail-folders",
+      dragButtons: true,
+      onReorder: () => localStorage.setItem("mail.folderOrder",
+        JSON.stringify([...list.children].map(row => row.dataset.id))),
     });
   }
 

@@ -352,24 +352,27 @@ it("shows a visible sign-in-again label for a connected account in the sidebar",
   });
   const accountsList = root.children[1];
   await vi.waitFor(() => {
-    expect(accountsList.children.some((row) =>
-      row.children.some((cell) => cell.textContent === "sam@hotmail.com"))).toBe(true);
+    expect(accountsList.children.some((line) =>
+      line.children[0]?.children.some((cell) => cell.textContent === "sam@hotmail.com"))).toBe(true);
   });
-  const hotmail = accountsList.children.find((row) =>
-    row.children.some((cell) => cell.textContent === "sam@hotmail.com"));
-  expect(accountsList.children[2].children[0].textContent).toBe("Personal");
-  accountsList.children[2].click();
+  const hotmail = accountsList.children.map(line => line.children[0]).find((row) =>
+    row?.children.some((cell) => cell.textContent === "sam@hotmail.com"));
+  expect(accountsList.children[2].children[0].children[0].textContent).toBe("Personal");
+  accountsList.children[2].children[0].click();
+  expect(onSelectAccount).toHaveBeenLastCalledWith(expect.objectContaining({ id: "samuelos" }));
+  expect(accountsList.children[3].className).toBe("ml-account-line");
+  accountsList.children[2].children[1].click();
   const personal = accountsList.children[3];
   personal.children[1].click();
   expect(onSelectAccount).toHaveBeenLastCalledWith(expect.objectContaining({ id: "samuelos" }), { id: "sent", name: "Sent" });
   personal.children[2].children[0].children[0].click();
   expect(onSelect).toHaveBeenCalledWith("work");
-  accountsList.children[4].click();
+  accountsList.children[4].children[1].click();
   await vi.waitFor(() => expect(accountsList.children[5].children[2].children[0]?.textContent).toBe("Bills"));
   accountsList.children[5].children[2].click();
   expect(onSelectAccount).toHaveBeenLastCalledWith(expect.objectContaining({ id: "g1" }), { id: "provider:Label_7", name: "Bills" });
-  accountsList.children[2].click();
-  expect(accountsList.children[3].children[0].textContent).toBe("Gmail");
+  accountsList.children[2].children[1].click();
+  expect(accountsList.children[3].children[0].children[0].textContent).toBe("Gmail");
   expect(hotmail.classList.contains("ml-account-row-reauthorize")).toBe(true);
   expect(hotmail.children[2].textContent).toBe("Sign in again from Settings");
   sidebar.destroy();
