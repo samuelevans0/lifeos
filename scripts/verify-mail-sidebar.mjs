@@ -30,8 +30,8 @@ const html = `<!doctype html><meta name=viewport content="width=device-width"><s
 
 const browser = await chromium.launch();
 try {
-  for (const phone of [true, false]) {
-    const page = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1240, height: 800 }, hasTouch: phone, isMobile: phone });
+  for (const [phone, reducedMotion] of [[true, "reduce"], [true, "no-preference"], [false, "no-preference"]]) {
+    const page = await browser.newPage({ reducedMotion, viewport: phone ? { width: 390, height: 844 } : { width: 1240, height: 800 }, hasTouch: phone, isMobile: phone });
     page.on("pageerror", error => { throw error; });
     await page.route("http://localhost/", route => route.fulfill({ contentType: "text/html", body: html }));
     await page.goto("http://localhost/");
@@ -92,14 +92,18 @@ try {
       };
       const line = (x0, y0, x1, y1) => Array.from({ length: 9 }, (_, i) => [x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8]);
       const open = async () => { await nav.tap(); await page.waitForTimeout(400); assert.equal(await isOpen(), true); };
-      await open();
       const drawer = page.locator(".ml-sidebar");
-      await nav.tap();
-      await page.waitForFunction(() => {
-        const { x, right } = document.querySelector(".ml-sidebar").getBoundingClientRect();
-        const opacity = Number(getComputedStyle(document.querySelector(".ml-sidebar-scrim")).opacity);
-        return x < 0 && right > 0 && opacity > 0 && opacity < 1;
-      }, null, { timeout: 1000 });
+      const tapAndCheckMotion = async () => {
+        await nav.tap();
+        await page.waitForFunction(() => {
+          const { x, right } = document.querySelector(".ml-sidebar").getBoundingClientRect();
+          const opacity = Number(getComputedStyle(document.querySelector(".ml-sidebar-scrim")).opacity);
+          return x < 0 && right > 0 && opacity > 0 && opacity < 1;
+        }, null, { timeout: 1000 });
+      };
+      await tapAndCheckMotion();
+      await page.waitForFunction(() => document.querySelector(".ml-sidebar").getBoundingClientRect().x === 0);
+      await tapAndCheckMotion();
       await drawer.waitFor({ state: "hidden", timeout: 1000 });
       await nav.press("Enter");
       await page.waitForTimeout(100);
@@ -107,10 +111,8 @@ try {
       await nav.press("Enter");
       await page.waitForTimeout(350);
       assert.equal(Math.round((await drawer.boundingBox()).x), 0);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await nav.tap();
-      assert.equal(await drawer.isVisible(), false);
-      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await tapAndCheckMotion();
+      await drawer.waitFor({ state: "hidden", timeout: 1000 });
       await open();
       await swipe(line(200, 300, 150, 300), 40);
       assert.equal(await isOpen(), true, "a short slow swipe slides back");
@@ -140,6 +142,6 @@ try {
     await page.getByText("Just arrived",{exact:true}).waitFor({timeout:3500});
     assert.equal(await status.textContent(), "");
     await page.close();
-    console.log(`${phone ? "phone" : "desktop"}: ok`);
+    console.log(`${phone ? "phone" : "desktop"} (${reducedMotion}): ok`);
   }
 } finally { await browser.close(); }

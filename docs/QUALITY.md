@@ -1,6 +1,6 @@
 # Quality map
 
-Mail on phones: tapping the menu again slides folders left and fades the backdrop. Rapid taps reverse smoothly, swipes track the finger and reduced motion is immediate. Run scripts/verify-mail-sidebar.mjs.
+Mail on phones: tapping the menu again slides folders left and fades the backdrop. Rapid taps reverse smoothly, swipes track the finger and all animations run identically with Reduce Motion on or off. Run scripts/verify-mail-sidebar.mjs.
 
 Mandatory Samuel correction: Freeze habits button opens a modal calendar with no dropdown. Verify dismiss, reopen, same-day and cross-month selection, and automatic save.
 
@@ -140,7 +140,7 @@ Things nobody listed
 - Endpoints that send email: compose and the AI connector's confirmed send have a 5-second cooldown and a 200-a-day cap (fixed today). Sends through a connected Gmail or Outlook account are left to those providers' own limits.
 - AI-looking design and invented facts: judge pass.
 - Stated design targets: none open.
-- Reduced motion: one global rule stops every transition and animation, and list drag skips its glide (fixed today).
+- Samuel requires full motion in both settings, including list drag.
 - Deployable units: the MCP Worker has its own `ship.json`; the pinger is in `other_units`; `omarchy/` deploys nothing.
 - Launch-check debris: the check tombstones the task it adds; the earlier test rows on the preview database were tombstoned (preview only).
 - Off-platform backup: the nightly Dell job (`Home Server/cloudflare-backup/backup.py`) exports `samuelos-db` and the `samuelos-mail` bucket; `ship` refuses an R2 bucket that job does not list. Built and owned by the parent thread, not checked here.
@@ -159,7 +159,6 @@ Against `AIbrain/Knowledge/AI tells Samuel spots.md`, app-relevant lines only.
 - Eyebrow labels over headings: removed (login, gym, wishlist, finances).
 - Icons on every heading, emoji as icons, sparkles: none; the dock uses the app's own icon set.
 - More than three radii, sizes off a scale: font sizes now on six tokens (`--t-xs` to `--t-xl`, nothing under 11px) and radii on four (`--r-xs` to `--r-lg`) plus 0 and circles; three clamp() display sizes remain.
-- Motion without reduced-motion: global reduced-motion rule; list drag skips its glide.
 - Controls that do nothing: unavailable Connect Gmail and Outlook buttons are hidden instead of shown disabled.
 - Hint and tip filler in settings: removed from debrief, notifications, exercise lists, Mail, connected accounts and Temp Mail; the iPhone line is one instruction.
 - Interface text explaining internals, `--` as punctuation: Backup and Settings copy rewritten; the backup warning states the plain fact.

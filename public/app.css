@@ -3379,9 +3379,6 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     visibility: visible;
     transition: translate .29s cubic-bezier(.18,.84,.24,1), opacity .29s ease-out;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .ml-panel :is(.ml-sidebar, .ml-sidebar-scrim) { transition: none; }
-  }
   .ml-sidebar .ml-input { font-size: var(--t-base); }
   .ml-folder-row {
     min-height: 2.75rem;
