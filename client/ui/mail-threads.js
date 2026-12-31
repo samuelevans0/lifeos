@@ -1,4 +1,4 @@
-import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
+import { cachedDirectory, getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 // The thread list for whichever folder is selected. Each row: a selection
 // checkbox, the sender (plain, always readable) with the subject dimmer
 // beside it, a relative time, and -- on hover -- quick actions (mark
@@ -88,7 +88,8 @@ if (typeof document !== "undefined") {
 
 async function showMoveMenu({ fetchImpl, anchorEl, container, onPick }) {
   closeMoveMenu();
-  const { folders } = await fetchJson(fetchImpl, "/api/mail/folders");
+  const saved = cachedDirectory("personal");
+  const folders = saved.length ? saved : (await fetchJson(fetchImpl, "/api/mail/folders")).folders;
   const menu = document.createElement("div");
   menu.className = "ml-move-menu";
   for (const folder of folders) {

@@ -345,11 +345,13 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
   let requestId = 0;
 
   function showCached() {
-    const cached = getCachedInbox(`${account.id}:${folder}`);
+    const cached = getCachedInbox(`${account.id}:${folder}`) ?? (folder === "inbox"
+      ? getCachedInbox("all")?.filter(row => native ? row.native : row.accountId === account.id)
+      : null);
     if (!cached) return false;
     shell.clear();
     for (const thread of cached) shell.add(thread, onOpenThread);
-    setStatus(status, cached.length ? "" : "No email yet", !cached.length);
+    setStatus(status, "");
     return true;
   }
 
@@ -504,7 +506,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
       threads.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
       shell.clear();
       for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
-      if (!failed && !partial) saveCachedInbox(key, threads);
+      if ((!failed && !partial) || (!cached.length && threads.length)) saveCachedInbox(key, threads);
       setStatus(status, failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded${failedDetails.length ? `: ${failedDetails.join("; ")}` : ""}.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
@@ -522,7 +524,6 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
   shell.setRefresh(refresh);
   const saved = getCachedInbox(key);
   for (const thread of saved || []) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
-  if (saved && !saved.length) setStatus(status, "No email yet", true);
   refresh({ background: !!saved });
   return { drop: shell.drop, refresh: (options = {}) => options.background && !options.force && shell.hasSelection()
     ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };

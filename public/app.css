@@ -3754,7 +3754,6 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
   55% { scale:1.07; }
 }
 .habit-completed .habit-streak { animation:streak-earned .32s cubic-bezier(.18,.84,.24,1); transform-origin:left center; }
-.ml-connected-list,.ml-thread-list { animation:reveal-note .26s ease-out; }
 .ml-message-plain { animation:reveal-note .19s ease-out; }
 
 .ml-list-bulk-actions { flex-wrap:nowrap; white-space:nowrap; overflow-x:auto; }
