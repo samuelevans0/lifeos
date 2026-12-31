@@ -2845,6 +2845,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 /* --- One temporary address, open in Mail's list pane -------------------- */
 
 .ml-temp {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;

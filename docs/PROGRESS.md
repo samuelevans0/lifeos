@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-31 Mail sidebar: address, arrow, drag, swipe
+
+Commits a930dfa, 6a6366f (auto-sync) plus the one with this entry. Rollback 2317a422. The address opens its inbox and the arrow beside it shows its folders. Folders and wishlist items reorder by dragging the row; the up and down arrows are gone. On a phone a leftward swipe closes the sidebar (`client/ui/swipe-close.js`). Loading mail writes no text. "No email yet" jumped to the top left because every refresh removed its centring class while the text stayed; text and class now change together in `setStatus`. Checked in Chromium with mouse and touch, not on a real iPhone.
+
 ## 2026-12-30 Instant Trash, refresh button, pen compose
 
 Rollback 521420ce. Trash has no confirm step: rows and open mail leave the screen before the request goes out (`client/ui/mail-trash.js`). It sends `PATCH folderId:trash`, never DELETE, because a repeated DELETE erases a LifeOS conversation for good. Brief failures retry; a move that really fails brings the mail back with a Try again notice. Lists requested before the move finished can't bring it back. Temporary-address messages still confirm since they have no Trash. Desktop has a refresh button beside settings and compose is a pen at the top of the sidebar. Checked in Chromium at three widths in both designs with fixture mail.

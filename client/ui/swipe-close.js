@@ -19,8 +19,7 @@ export function swipeClose(drawer, scrim, close) {
     settling = true;
     start = null;
     const end = closing ? -drawer.offsetWidth : 0;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timing = { duration: still ? 0 : 180, easing: "cubic-bezier(.18,.84,.24,1)", fill: "forwards" };
+    const timing = { duration: 180, easing: "cubic-bezier(.18,.84,.24,1)", fill: "forwards" };
     const moves = [
       drawer.animate([{ translate: `${x}px 0` }, { translate: `${end}px 0` }], timing),
       scrim.animate([{ opacity: scrim.style.opacity }, { opacity: closing ? 0 : 1 }], timing),

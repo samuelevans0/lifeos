@@ -142,6 +142,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
   const visible = new Map();
   let refresh = () => {};
   let busy = false;
+  let loading = false;
   function updateSelection() {
     count.textContent = `${selected.size} selected`;
     actions.hidden = !selected.size;
