@@ -110,7 +110,6 @@ try {
       const box = await page.locator(".ml-sidebar").boundingBox();
       assert.equal(Math.round(box.x), 0);
     }
-    if (phone) await page.getByRole("button", {name:"Open folders"}).tap();
     await page.getByRole("button", {name:"All inboxes",exact:true}).click();
     await centred();
     assert.equal(await waiting.isVisible(), false);

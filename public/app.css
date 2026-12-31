@@ -3726,7 +3726,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-thread-messages { overflow-wrap:anywhere; }
 .ml-head .app-link:first-of-type { margin-left:auto; }
 .ml-refresh { background:none; border:0; cursor:pointer; }
-.ml-refresh[aria-busy] svg { animation:mail-refresh-spin .75s linear infinite; }
+.ml-panel:not(:has(.ml-empty-inbox)) .ml-refresh[aria-busy] svg { animation:mail-refresh-spin .75s linear infinite; }
 @media (max-width:640px) { .ml-head .ml-refresh { display:none; } }
 @media (min-width:641px) {
   .ml-head .ml-refresh { margin-left:auto; }
@@ -3773,14 +3773,13 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 .ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
 .ml-list-pane { overscroll-behavior-y: contain; }
 /* Placeholder rows while mail is on its way (client/ui/mail-waiting.js). */
-.ml-waiting { flex: 1 1 0; min-height: 0; overflow: hidden; pointer-events: none; animation: ml-waiting 1.5s ease-in-out infinite alternate; -webkit-mask-image: linear-gradient(#000, transparent 85%); mask-image: linear-gradient(#000, transparent 85%); }
+.ml-waiting { flex: 1 1 0; min-height: 0; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(#000, transparent 85%); mask-image: linear-gradient(#000, transparent 85%); }
 .ml-connected-rows:has(+ .ml-waiting:not([hidden])) { flex: 0 0 0; }
 .ml-waiting span { display: flex; align-items: center; gap: 0.8rem; height: 4.6rem; padding: 0 1rem 0 3.05rem; border-bottom: 1px solid var(--line); }
 .ml-waiting span::before { content: ""; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: color-mix(in srgb, var(--ink) 17%, transparent); }
 .ml-waiting span::after { --bar: linear-gradient(color-mix(in srgb, var(--ink) 17%, transparent) 0 0); content: ""; flex: 1; height: 2.1rem; background: var(--bar) 0 0 / 34% 0.7rem no-repeat, var(--bar) 0 100% / 78% 0.7rem no-repeat; }
 .ml-waiting span:nth-child(2n)::after { background-size: 46% 0.7rem, 62% 0.7rem; }
 @media (max-width: 640px) { .ml-waiting span { padding-left: 1rem; } }
-@keyframes ml-waiting { to { opacity: 0.45; } }
 
 .life-friend { padding-block: .75rem; }
 .auth-status:not(:empty) { line-height: 1.5; margin-bottom: 1rem; }
@@ -3831,7 +3830,9 @@ button.life-friend {
   transform: rotate(var(--pull-turn,0deg)); pointer-events: none;
 }
 [data-pull=ready]::before, [data-pull=loading]::before { border-color: var(--accent); border-top-color: transparent; }
-[data-pull=loading]::before { animation: mail-refresh-spin .75s linear infinite; }
+[data-pull=loading]:not(:has(.ml-empty-inbox))::before { animation: mail-refresh-spin .75s linear infinite; }
+[data-pull=loading]:has(.ml-empty-inbox) { translate: 0 0; }
+[data-pull=loading]:has(.ml-empty-inbox)::before { content: none; }
 @keyframes mail-refresh-spin { to { transform: rotate(calc(var(--pull-turn,0deg) + 360deg)); } }
 
 /* The selected dock background travels independently of the icon. */

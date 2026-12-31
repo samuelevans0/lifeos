@@ -294,7 +294,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
       selected.delete(key);
     }
     updateSelection();
-    if (!visible.size && !status.textContent && !loading) setStatus(status, "No email yet", true);
+    if (!visible.size && !status.textContent) setStatus(status, "No email yet", true);
     paintWaiting();
   }
   trash.addEventListener("click", () => {
@@ -345,13 +345,15 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
   let requestId = 0;
 
   function showCached() {
-    const cached = getCachedInbox(`${account.id}:${folder}`) ?? (folder === "inbox"
+    const saved = getCachedInbox(`${account.id}:${folder}`);
+    const cached = saved ?? (folder === "inbox"
       ? getCachedInbox("all")?.filter(row => native ? row.native : row.accountId === account.id)
       : null);
-    if (!cached) return false;
+    // The combined list is capped. Only this mailbox can confirm it is empty.
+    if (!saved && !cached?.length) return false;
     shell.clear();
     for (const thread of cached) shell.add(thread, onOpenThread);
-    setStatus(status, "");
+    setStatus(status, cached.length ? "" : "No email yet", !cached.length);
     return true;
   }
 
@@ -413,7 +415,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
   load(true, showCached());
   // A background refresh leaves a selection alone; one he asked for (`force`) runs.
   return { drop: shell.drop, refresh: ({ background = false, force = false } = {}) => background && !force && shell.hasSelection()
-    ? Promise.resolve() : load(true, background), destroy: () => { destroyed = true; requestId++; } };
+    ? Promise.resolve() : load(true, true), destroy: () => { destroyed = true; requestId++; } };
 }
 
 export function mountNativeInbox(el, options) {
@@ -431,7 +433,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
     const cached = getCachedInbox(key) || [];
     const currentRequest = ++requestId;
     const requestedAt = Date.now();
-    if (!background) setStatus(status, "");
+    if (!background && !status.classList.contains("ml-empty-inbox")) setStatus(status, "");
     shell.setLoading(true);
     retry.hidden = true;
     try {
@@ -524,6 +526,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
   shell.setRefresh(refresh);
   const saved = getCachedInbox(key);
   for (const thread of saved || []) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+  if (saved?.length === 0) setStatus(status, "No email yet", true);
   refresh({ background: !!saved });
   return { drop: shell.drop, refresh: (options = {}) => options.background && !options.force && shell.hasSelection()
     ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };
