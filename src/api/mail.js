@@ -12,7 +12,8 @@ import { mailBodyResponse, preparedBody } from "../lib/email-frame.js";
 const PAGE_SIZE = 50;
 
 export async function handleListFolders(request, env) {
-  return json({ folders: await listFolders(env.DB) });
+  const [folders, { badgeEnabled }] = await Promise.all([listFolders(env.DB), getMailSettings(env.DB)]);
+  return json({ folders, badgeEnabled });
 }
 
 export async function handleListMailAddresses(request, env) {
@@ -151,6 +152,9 @@ export async function handleGetMailSettings(request, env) {
 
 export async function handleSetMailSettings(request, env) {
   const body = await readJson(request);
+  for (const key of ["badgeEnabled", "reminderEnabled"]) {
+    if (body[key] !== undefined && typeof body[key] !== "boolean") return json({ error: key + " must be boolean" }, 400);
+  }
   if (body.pushEnabled !== undefined && typeof body.pushEnabled !== "boolean") return json({ error: "pushEnabled must be boolean" }, 400);
   if (body.aiSendEnabled !== undefined && typeof body.aiSendEnabled !== "boolean") return json({ error: "aiSendEnabled must be boolean" }, 400);
   return json(await setMailSettings(env.DB, body));

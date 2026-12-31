@@ -265,3 +265,6 @@ Design modes evidence: compared all motion declarations and keyframes to d763288
 - Mail conversations. Check unified Inbox and Sent with delayed responses, per-account history, replies in both directions, provider Message-ID matching, Cc and Bcc display, and confirmed connector sends with delivery mocked.
 - AI mail delivery. Require enabled permission and explicit approval, bind the exact preview once in shared D1, check again before delivery and retries. Exercise revocation, replay, changed body, sending limits and Bcc with mocked delivery.
 - Opening mail should show the formatted body once, even on a slow connection. Check replies with quoted tables in the dark reader, newsletters in sender colours, and the last inbox row flush with the bottom without hiding text behind Compose.
+
+### Email notifications
+On phone and desktop, Mail settings and general Settings show separate switches for email push, unread email badges and to-do push. Disabling to-do alerts keeps the minute heartbeat and skips missed alerts. Morning debrief stays independent. Only unread Inbox mail drives the icon. With push off the badge refreshes in Mail. Verify device permission separately from account preferences.

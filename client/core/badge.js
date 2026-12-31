@@ -1,12 +1,6 @@
 // The red count on the home-screen icon.
-//
-// Two callers set it, and they have to agree: the service worker, from the
-// count the server puts in each push payload (so it is right while the app is
-// closed), and the dashboard card, from local data on every paint (so ticking
-// a reminder off updates the icon immediately rather than at the next push).
-// The client and server both combine that actionable-reminder count with the
-// number of unread Inbox messages. Keeping the addition here prevents either
-// path from quietly overwriting the other half of the badge.
+// Only unread Inbox mail drives the app icon. The older combined count
+// remains in reminder payloads for compatibility with earlier clients.
 //
 // Every hop is feature-checked because this API is narrowly supported:
 // iOS 16.4+, and only once the app is installed to the home screen. In Safari
@@ -31,4 +25,9 @@ export function applyBadge(count, nav = typeof navigator === "undefined" ? null 
 
   if (typeof nav.clearAppBadge !== "function") return Promise.resolve(false);
   return nav.clearAppBadge().then(() => true, () => false);
+}
+
+export function updateMailBadge({ badgeEnabled, folders }, nav) {
+  const unread = folders.find(folder => folder.id === "inbox")?.unreadCount || 0;
+  return applyBadge(badgeEnabled ? unread : 0, nav);
 }

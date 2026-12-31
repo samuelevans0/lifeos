@@ -32,21 +32,25 @@ export async function setMailPushEnabled(db, enabled) {
 }
 
 export async function getMailSettings(db) {
-  const row = await db.prepare("SELECT push_enabled, ai_send_enabled FROM mail_settings WHERE id = 1").first();
-  return { pushEnabled: row ? !!row.push_enabled : true, aiSendEnabled: row ? row.ai_send_enabled === 1 : false };
+  const row = await db.prepare("SELECT push_enabled, badge_enabled, reminder_enabled, ai_send_enabled FROM mail_settings WHERE id = 1").first();
+  return { badgeEnabled: row?.badge_enabled === 1, reminderEnabled: row?.reminder_enabled !== 0,
+    pushEnabled: row ? !!row.push_enabled : true, aiSendEnabled: row ? row.ai_send_enabled === 1 : false };
 }
 
 export async function isAiMailSendEnabled(db) {
   return (await getMailSettings(db)).aiSendEnabled;
 }
 
-export async function setMailSettings(db, { pushEnabled, aiSendEnabled }) {
+export async function setMailSettings(db, { pushEnabled, badgeEnabled, reminderEnabled, aiSendEnabled }) {
   // A concurrent notification change must never restore an old send permission.
   const push = typeof pushEnabled === "boolean" ? Number(pushEnabled) : null;
   const ai = typeof aiSendEnabled === "boolean" ? Number(aiSendEnabled) : null;
-  await db.prepare(`INSERT INTO mail_settings (id, push_enabled, ai_send_enabled)
-    VALUES (1, COALESCE(?, 1), COALESCE(?, 0)) ON CONFLICT(id) DO UPDATE SET
+  const badge = typeof badgeEnabled === "boolean" ? Number(badgeEnabled) : null;
+  const reminder = typeof reminderEnabled === "boolean" ? Number(reminderEnabled) : null;
+  await db.prepare(`INSERT INTO mail_settings (id, push_enabled, ai_send_enabled, badge_enabled, reminder_enabled)
+    VALUES (1, COALESCE(?, 1), COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1)) ON CONFLICT(id) DO UPDATE SET
+    badge_enabled = COALESCE(?, badge_enabled), reminder_enabled = COALESCE(?, reminder_enabled),
     push_enabled = COALESCE(?, push_enabled), ai_send_enabled = COALESCE(?, ai_send_enabled)`)
-    .bind(push, ai, push, ai).run();
+    .bind(push, ai, badge, reminder, badge, reminder, push, ai).run();
   return getMailSettings(db);
 }

@@ -1,3 +1,4 @@
+import { applyBadge, updateMailBadge } from "../core/badge.js";
 import { farmSwitch } from "./farm-mail.js";
 import { freezeRange } from "./freeze-range.js";
 import { key as prefKey, owner } from "../core/account.js";
@@ -424,14 +425,66 @@ async function enableNotifications(fetchImpl) {
 
 function buildNotificationsSection(fetchImpl) {
   const wrap = section("Notifications");
-  // Same convention buildBackupSection (client/ui/backup.js) already
-  // established for its own mount point -- a stable selector for anything
-  // that needs to find this section specifically (e.g. scripts/shot.mjs's
-  // --scroll-into, used to keep the "Enable notifications" button inside
-  // the frame of a fixed-viewport screenshot; the panel's own max-height is
-  // capped in public/app.css regardless of viewport height, so a taller
-  // --height alone can't bring it into view).
   wrap.dataset.section = "notifications";
+  const controls = new Map();
+  function render(settings) {
+    if (![...controls.keys()].every(key => typeof settings?.[key] === "boolean")) throw new Error("Invalid notification settings");
+    for (const [key, input] of controls) {
+      input.checked = settings[key];
+      input.disabled = false;
+    }
+  }
+  for (const [key, title] of [
+    ["pushEnabled", "Email push notifications"],
+    ["badgeEnabled", "Unread email badge"],
+    ["reminderEnabled", "To-do push notifications"],
+  ]) {
+    const label = document.createElement("label");
+    label.className = "settings-toggle-row";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.className = "settings-checkbox check";
+    input.disabled = true;
+    controls.set(key, input);
+    label.append(input, title);
+    wrap.append(label);
+    input.addEventListener("change", async () => {
+      const enabled = input.checked;
+      for (const control of controls.values()) control.disabled = true;
+      status.textContent = "";
+      status.className = "settings-error";
+      try {
+        if (enabled && key !== "badgeEnabled") await enableNotifications(fetchImpl);
+        if (enabled && key === "badgeEnabled" && typeof navigator.setAppBadge === "function"
+            && typeof Notification !== "undefined" && Notification.permission !== "granted"
+            && await Notification.requestPermission() !== "granted") throw new Error("permission-denied");
+        const res = await fetchImpl("/api/mail/settings", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ [key]: enabled }),
+        });
+        if (!res.ok) throw new Error("save failed");
+        render(await res.json());
+      } catch (err) {
+        input.checked = !enabled;
+        for (const control of controls.values()) control.disabled = false;
+        status.textContent = err.message === "permission-denied"
+          ? "Allow notifications in device settings first." : "Could not save. Try again.";
+        return;
+      }
+      if (key !== "badgeEnabled") return;
+      if (!enabled) return applyBadge(0);
+      try {
+        const res = await fetchImpl("/api/mail/folders");
+        if (!res.ok) throw new Error();
+        const snapshot = await res.json();
+        if (input.checked && !await updateMailBadge(snapshot)) {
+          status.textContent = "Saved. This device couldn’t display the badge.";
+        }
+      } catch {
+        status.textContent = "Saved. Open Mail to refresh the badge.";
+      }
+    });
+  }
 
   const iosHint = document.createElement("p");
   iosHint.className = "settings-hint";
@@ -441,7 +494,7 @@ function buildNotificationsSection(fetchImpl) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "settings-submit";
-  button.textContent = "Enable notifications";
+  button.textContent = "Connect this device";
 
   const status = statusLine("settings-error");
 
@@ -457,7 +510,7 @@ function buildNotificationsSection(fetchImpl) {
     try {
       await enableNotifications(fetchImpl);
       status.className = "settings-success";
-      status.textContent = "Notifications enabled.";
+      status.textContent = "Device connected.";
     } catch (err) {
       status.className = "settings-error";
       if (err.message === "not-supported") status.textContent = "This browser doesn't support push notifications.";
@@ -470,6 +523,9 @@ function buildNotificationsSection(fetchImpl) {
     }
   });
 
+  getMailSettings(fetchImpl).then(render).catch(() => {
+    status.textContent = "Couldn’t load notification settings. Reopen Settings to retry.";
+  });
   wrap.append(button, status);
   return wrap;
 }
@@ -1140,15 +1196,6 @@ function buildMailSection(fetchImpl) {
 
 
 
-  const toggleRow = document.createElement("label");
-  toggleRow.className = "settings-toggle-row";
-  const toggleInput = document.createElement("input");
-  toggleInput.type = "checkbox";
-  toggleInput.className = "settings-checkbox check";
-  const toggleText = document.createElement("span");
-  toggleText.textContent = "Notify me about new mail";
-  toggleRow.append(toggleInput, toggleText);
-
   const aiSendRow = document.createElement("label");
   aiSendRow.className = "settings-toggle-row settings-toggle-row-guard";
   const aiSendInput = document.createElement("input");
@@ -1175,7 +1222,6 @@ function buildMailSection(fetchImpl) {
       });
       if (!res.ok) throw new Error("save failed");
       const body = await res.json();
-      toggleInput.checked = !!body.pushEnabled;
       aiSendInput.checked = !!body.aiSendEnabled;
       status.className = "settings-success";
       status.textContent = "Saved.";
@@ -1185,10 +1231,6 @@ function buildMailSection(fetchImpl) {
       changedInput.checked = !changedInput.checked;
     }
   }
-
-  toggleInput.addEventListener("change", async () => {
-    await saveMailSettings(toggleInput, { pushEnabled: toggleInput.checked });
-  });
 
   aiSendInput.addEventListener("change", async () => {
     await saveMailSettings(aiSendInput, { aiSendEnabled: aiSendInput.checked });
@@ -1281,7 +1323,7 @@ function buildMailSection(fetchImpl) {
     }
   }
 
-  wrap.append(toggleRow, aiSendRow, aiSendHint, status,
+  wrap.append(aiSendRow, aiSendHint, status,
     accountHeading, accountList, accountActions, accountStatus,
     folderHeading, folderList);
 
@@ -1290,7 +1332,6 @@ function buildMailSection(fetchImpl) {
       if (owner && (body.farmLabel || body.farmPending)) {
         wrap.insertBefore(farmSwitch(body.farmLabel || body.farmPending, status, !!body.farmPending), aiSendRow);
       }
-      toggleInput.checked = !!body.pushEnabled;
       aiSendInput.checked = !!body.aiSendEnabled;
     })
     .catch(() => {
@@ -1443,7 +1484,7 @@ export function mountSettings(el, { store, scope, fetchImpl = fetch }) {
     }
     // Temporary addresses are part of Mail now, so their settings are part
     // of Mail's settings -- there is no second app to have its own scope.
-    if (scope === "mail") body.append(buildMailSection(fetchImpl), buildTempmailSection(fetchImpl));
+    if (scope === "mail") body.append(buildNotificationsSection(fetchImpl), buildMailSection(fetchImpl), buildTempmailSection(fetchImpl));
     if (scope === "finances") {
       const display = section("Display");
       for (const [key, title] of [["chart", "History chart"], ["day", "24-hour profit and loss"], ["all", "All-time profit and loss"]]) {

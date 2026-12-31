@@ -1,3 +1,4 @@
+import { updateMailBadge } from "../core/badge.js";
 import { farmVisible, watchFarm } from "./farm-mail.js";
 // The Mail sidebar: accounts, temporary addresses, then folders -- each with
 // an unread badge. A search field pinned above the list. Same fetchJson/
@@ -386,6 +387,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     ]);
     if (foldersResult.status === "rejected") throw foldersResult.reason;
     folders = foldersResult.value.folders;
+    updateMailBadge(foldersResult.value);
     paint();
     paintAccounts();
   }

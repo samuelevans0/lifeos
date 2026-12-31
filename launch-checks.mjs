@@ -152,6 +152,9 @@ export default async ({ page, context, url, view, fail, warn }) => {
       if (view === "phone") await nav.click();
       await page.locator('a[href="#/settings/mail"]').click();
       await page.getByText("Temporary addresses", { exact: true }).first().waitFor();
+      for (const name of ["Email push notifications", "Unread email badge", "To-do push notifications"]) {
+        await page.getByRole("checkbox", { name, exact: true, disabled: false }).waitFor();
+      }
       if (!(await page.locator(".grid").evaluate(grid => grid.inert))) fail("Home controls reachable behind Mail settings");
       await page.locator('.settings-head a[href="#/mail"]').click();
       await page.locator('.tile[data-app="home"]').click();

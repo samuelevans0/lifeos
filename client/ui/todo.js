@@ -17,7 +17,6 @@
 
 import { createRemindersModel } from "../core/reminders-model.js";
 import { todoList, recurringList, placeTodo, whenLabel } from "../core/todo-groups.js";
-import { applyBadge } from "../core/badge.js";
 import { currentToday } from "./task-form.js";
 import { openTaskDetail } from "./task-detail.js";
 import { buildReminderForm } from "./reminder-form.js";
@@ -360,9 +359,6 @@ export async function mountTodo(root, { store, tasksModel }) {
     window.addEventListener("keydown", onKey);
   }
 
-  // He asked for no dot on the app icon (2026-11-25). Clearing on open also
-  // removes one left from before.
-  applyBadge(0);
   await refresh();
 
   return {

@@ -171,9 +171,14 @@ it("searches and returns thread-grouped results", async () => {
 
 it("gets and sets mail push settings", async () => {
   const got = await authed("/api/mail/settings");
-  expect(await got.json()).toEqual({ pushEnabled: true, aiSendEnabled: false });
+  expect(await got.json()).toEqual({ badgeEnabled: false, reminderEnabled: true, pushEnabled: true, aiSendEnabled: false });
   const set = await authed("/api/mail/settings", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pushEnabled: false, aiSendEnabled: true }),
   });
-  expect(await set.json()).toEqual({ pushEnabled: false, aiSendEnabled: true });
+  expect(await set.json()).toEqual({ badgeEnabled: false, reminderEnabled: true, pushEnabled: false, aiSendEnabled: true });
+  const changed = await authed("/api/mail/settings", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ badgeEnabled: true, reminderEnabled: false }),
+  });
+  expect(await changed.json()).toEqual({ badgeEnabled: true, reminderEnabled: false, pushEnabled: false, aiSendEnabled: true });
 });

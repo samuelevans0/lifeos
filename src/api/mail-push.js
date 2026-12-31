@@ -1,40 +1,25 @@
 import { json, readJson, HttpError } from "../lib/http.js";
 import {
-  addMailPushSubscription, listMailPushSubscriptions, removeMailPushSubscription, isMailPushEnabled,
+  addMailPushSubscription, listMailPushSubscriptions, removeMailPushSubscription, getMailSettings,
 } from "../db/mail-push.js";
 import { unreadInboxCount } from "../db/mail.js";
-import { getDebriefState } from "../db/debrief.js";
-import { todayCivil } from "../../shared/civil.js";
-import { badgeCount } from "../../client/core/reminders-model.js";
-import { combinedBadgeCount } from "../../client/core/badge.js";
-
-async function currentReminderBadge(db) {
-  const [{ results }, state] = await Promise.all([
-    db.prepare("SELECT id, body FROM records WHERE type = ? AND deleted = 0").bind("reminder").all(),
-    getDebriefState(db),
-  ]);
-  const reminders = [];
-  for (const row of results) {
-    try { reminders.push({ id: row.id, ...JSON.parse(row.body) }); } catch { /* a malformed row must not stop mail */ }
-  }
-  return badgeCount(reminders, todayCivil(new Date(), state.timezone), Date.now(), state.timezone);
-}
 
 // Business logic (who to send to, pruning) -- src/db/mail-push.js stays
 // pure storage. Independent of the debrief's own push entirely: its own
 // table, its own prune loop, its own on/off switch (src/db/mail-push.js's
 // mail_settings.push_enabled).
 export async function notifyNewMail(env, { id, threadId, fromAddr, fromName, subject, accountEmail, count = 1 }) {
-  if (!(await isMailPushEnabled(env.DB))) return;
-  const [subs, unreadMail, reminders] = await Promise.all([
-    listMailPushSubscriptions(env.DB), unreadInboxCount(env.DB), currentReminderBadge(env.DB),
+  const { pushEnabled, badgeEnabled } = await getMailSettings(env.DB);
+  if (!pushEnabled) return;
+  const [subs, unreadMail] = await Promise.all([
+    listMailPushSubscriptions(env.DB), unreadInboxCount(env.DB),
   ]);
   if (!subs.length) return;
   const payload = {
     title: count > 1 ? `${count} new emails` : fromName || fromAddr || "New mail",
     body: accountEmail ? count > 1 ? accountEmail : `${subject || "(no subject)"} · ${accountEmail}` : subject || "(no subject)",
     url: accountEmail ? "/#/mail" : `/#/mail/${threadId}`,
-    badge: combinedBadgeCount(reminders, unreadMail + (accountEmail ? count : 0)), kind: "mail",
+    badgeEnabled, badge: unreadMail + (accountEmail ? count : 0), kind: "mail",
   };
   const { sendPush: dispatchPush } = await import("../lib/webpush.js");
   for (const sub of subs) {

@@ -790,6 +790,7 @@ describe("reminders", () => {
 
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM debrief_state").run();
+    await env.DB.prepare("DELETE FROM mail_settings").run();
     await env.DB.prepare("DELETE FROM push_subscriptions").run();
     await env.DB.prepare("DELETE FROM records").run();
     await env.DB.prepare("DELETE FROM reminders_sent").run();
@@ -850,6 +851,19 @@ describe("reminders", () => {
     const payload = await decryptPushBody(captured, sub);
     expect(payload.title).toBe("Dentist");
     expect(payload.body).toBe("now · 08:00");
+    expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
+  });
+
+  it("skips muted to-do pushes without queuing a catch-up alert", async () => {
+    vi.setSystemTime(new Date("2026-08-12T18:00:00Z"));
+    await setDebriefState({ debrief_enabled: 0 });
+    await env.DB.prepare("INSERT OR REPLACE INTO mail_settings (id, reminder_enabled) VALUES (1,0)").run();
+    await seedReminderEvent({ date: "2026-08-12", start: "14:00", reminders: [0] });
+    await subscribe();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    await tick();
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(await sentKeys()).toEqual(["r1|2026-08-12|0"]);
   });
 

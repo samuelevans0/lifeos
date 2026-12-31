@@ -6,6 +6,7 @@
 import { HttpError, json } from "../lib/http.js";
 import { verifyTickSignature } from "../lib/hmac.js";
 import { getDebriefState, recordDebriefCleared, recordReminderRun, recordTick, recordTickResult } from "../db/debrief.js";
+import { getMailSettings } from "../db/mail-push.js";
 import { listPushSubscriptions, removePushSubscription } from "../db/push.js";
 import { composeDebrief } from "../brief/debrief.js";
 import { sendPush } from "../lib/webpush.js";
@@ -245,7 +246,7 @@ async function runReminders(env, now) {
       return;
     }
 
-    const subs = await listPushSubscriptions(env.DB);
+    const subs = (await getMailSettings(env.DB)).reminderEnabled ? await listPushSubscriptions(env.DB) : [];
 
     let attempted = 0;
     let delivered = 0;

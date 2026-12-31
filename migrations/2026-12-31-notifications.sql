@@ -1,0 +1,2 @@
+ALTER TABLE mail_settings ADD COLUMN badge_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE mail_settings ADD COLUMN reminder_enabled INTEGER NOT NULL DEFAULT 1;

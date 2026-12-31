@@ -189,3 +189,12 @@ describe("handlePush", () => {
     expect(showNotification).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([[true, 4], [false, 0]])("honors unread email badges (%s) independently of delivery", async (badgeEnabled, count) => {
+  const showNotification = vi.fn();
+  const applyMailBadge = vi.fn(async () => {});
+  await handlePush(fakeEvent(JSON.stringify({ kind: "mail", title: "Inbox", body: "Hi", badge: 4, badgeEnabled })),
+    { showNotification, applyMailBadge });
+  expect(showNotification).toHaveBeenCalledOnce();
+  expect(applyMailBadge).toHaveBeenCalledWith(count);
+});

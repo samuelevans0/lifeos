@@ -1,3 +1,4 @@
+import { applyBadge } from "./core/badge.js";
 // The service worker. Task 18 already composed the notification
 // SERVER-SIDE (src/api/tick.js calls composeDebrief and puts the rendered
 // title/body straight into the push payload) -- this file decrypts nothing
@@ -54,6 +55,7 @@ export async function handlePush(event, deps) {
   // alone -- writing 0 would clear a genuine count every time any other kind
   // of push arrived.
   let badge;
+  let mailBadge;
   let kind = null;
 
   try {
@@ -66,6 +68,7 @@ export async function handlePush(event, deps) {
       if (parsed && typeof parsed.kind === "string") kind = parsed.kind;
       if (parsed && Number.isInteger(parsed.badge) && parsed.badge >= 0) {
         badge = parsed.badge;
+        if (kind === "mail") mailBadge = parsed.badgeEnabled ? badge : 0;
       }
     }
   } catch {
@@ -108,6 +111,10 @@ export async function handlePush(event, deps) {
     // A showNotification rejection (permission revoked mid-flight, a
     // browser quirk) must not propagate out of handlePush either, for the
     // same reason.
+  }
+
+  if (mailBadge !== undefined && deps.applyMailBadge) {
+    try { await deps.applyMailBadge(mailBadge); } catch { /* Optional OS feature. */ }
   }
 
   // AFTER the notification, and in its own try. The badge is the smaller of
@@ -221,13 +228,7 @@ if (typeof self !== "undefined") {
             // setBadge below.
             badge: "/icons/icon-192.png",
           }),
-        // The red count on the home-screen icon. He asked for no dot
-        // (2026-11-25), so whatever count a push carries, this only clears.
-        // Feature-checked: clearAppBadge is iOS 16.4+ and home-screen only.
-        setBadge: () => {
-          const nav = self.navigator;
-          return nav && typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : Promise.resolve();
-        },
+        applyMailBadge: applyBadge,
         closeNotifications: async (tag) => {
           const notifications = await self.registration.getNotifications({ tag });
           for (const notification of notifications) notification.close();
