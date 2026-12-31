@@ -139,7 +139,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
   toolbar.append(selectAll, actions);
   const waiting = waitingRows();
   waiting.hidden = true;
-  el.append(heading, toolbar, status, retry, waiting, list);
+  el.append(heading, toolbar, status, retry, list, waiting);
 
   const selected = new Set();
   const visible = new Map();
