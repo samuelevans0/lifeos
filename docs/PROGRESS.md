@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-31 Email-only notifications
+
+b951b7c adds account switches for email push, unread email badges and to-do push in Settings and Mail settings. Migration applied to both D1 databases. Production morning and to-do alerts off, email push on and badge off. Without push, badge updates on Mail refresh. Connected Gmail contributes the new batch on push, not a synced total.
+
 ## 2026-12-31 Mail is never blank while loading
 
 Production ddb9eade; rollback 3587d29f (same code as ed81ba81, deployed by GitHub). "Loading folders…" is gone from the sidebar and the move dialog; the folder rows already known stay during a reload. Every mail list shows quiet placeholder rows until its mail or “No email yet” is there. All inboxes also fills each connected account's saved list, so opening one shows its mail at once.
