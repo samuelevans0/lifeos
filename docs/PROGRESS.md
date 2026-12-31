@@ -2,7 +2,7 @@
 
 ## 2026-12-31 Mail is never blank while loading
 
-Rollback ed81ba81. "Loading folders…" is gone from the sidebar and the move dialog; the folder rows already known stay during a reload. Every mail list shows quiet placeholder rows until its mail or “No email yet” is there. All inboxes also fills each connected account's saved list, so opening one shows its mail at once.
+Production ddb9eade; rollback 3587d29f (same code as ed81ba81, deployed by GitHub). "Loading folders…" is gone from the sidebar and the move dialog; the folder rows already known stay during a reload. Every mail list shows quiet placeholder rows until its mail or “No email yet” is there. All inboxes also fills each connected account's saved list, so opening one shows its mail at once.
 
 ## 2026-12-31 Mail sidebar: address, arrow, drag, swipe
 
