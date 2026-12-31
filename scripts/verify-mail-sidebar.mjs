@@ -1,6 +1,6 @@
 // Real-browser phone check of Mail with fake data: a finger swipe closes the
 // sidebar, and neither loading nor an empty inbox writes text in the top left.
-// While mail loads, placeholder rows fill the list: never blank, never "Loading".
+// Only the first check needs static placeholders. Known empty lists stay centred.
 // Usage: PLAYWRIGHT_DIR=<folder with playwright> node scripts/verify-mail-sidebar.mjs [screenshot folder]
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 const { chromium } = createRequire(`${process.env.PLAYWRIGHT_DIR || process.cwd()}/x.js`)("playwright");
 const entry = `
 import * as mail from "./client/ui/mail.js";
-window.wait = 0;
+window.incoming = [];
 const data = {
   "/api/mail/addresses": { addresses: [{ email: "me@example.com" }] },
   "/api/mail/accounts": { accounts: [{ id: "g1", provider: "gmail", email: "g@example.com" }] },
@@ -19,7 +19,7 @@ const data = {
 window.fetch = async path => {
   const url = String(path);
   if (url.startsWith("/api/mail/threads")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ threads: [] }); }
-  if (url.includes("/inbox")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ threads: [] }); }
+  if (url.includes("/inbox")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ threads: window.incoming }); }
   if (url.includes("/folders?browse")) { await new Promise(r => setTimeout(r, 700)); return Response.json({ folders: [{ id: "x", name: "Receipts" }] }); }
   return Response.json(data[url] || { folders: [] });
 };
@@ -50,6 +50,7 @@ try {
     const waits = async () => {
       const box = await waiting.boundingBox(), pane = await page.locator(".ml-connected-list").boundingBox();
       assert.ok(box && box.height > pane.height * 0.6, "placeholder rows fill the list");
+      assert.equal(await waiting.evaluate(el => getComputedStyle(el).animationName), "none");
       assert.equal(await waiting.innerText(), "", "without text");
     };
     await waits();
@@ -68,10 +69,11 @@ try {
     await page.waitForTimeout(100);
     assert.doesNotMatch(await page.locator(".ml-sidebar").innerText(), /loading/i);
     await page.getByRole("button", { name: "Receipts" }).waitFor();
-    // Opening that empty account: placeholder rows, then the empty text.
+    // All inboxes already confirmed that this account was empty.
     await page.locator(".ml-account-row", { hasText: "g@example.com" }).click();
     await page.waitForTimeout(100);
-    await waits();
+    await centred();
+    assert.equal(await waiting.isVisible(), false);
     await page.waitForTimeout(900);
     await centred();
     if (phone) {
@@ -108,6 +110,17 @@ try {
       const box = await page.locator(".ml-sidebar").boundingBox();
       assert.equal(Math.round(box.x), 0);
     }
+    if (phone) await page.getByRole("button", {name:"Open folders"}).tap();
+    await page.getByRole("button", {name:"All inboxes",exact:true}).click();
+    await centred();
+    assert.equal(await waiting.isVisible(), false);
+    if (!phone) {
+      await page.locator(".ml-refresh").click();
+      assert.equal(await page.locator(".ml-refresh svg").evaluate(el => getComputedStyle(el).animationName), "none");
+    }
+    await page.evaluate(() => { window.incoming = [{id:"new", subject:"Just arrived", sender:"Alex", lastMessageAt:123}]; });
+    await page.getByText("Just arrived",{exact:true}).waitFor({timeout:3500});
+    assert.equal(await status.textContent(), "");
     await page.close();
     console.log(`${phone ? "phone" : "desktop"}: ok`);
   }
