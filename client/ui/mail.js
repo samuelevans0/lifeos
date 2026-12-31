@@ -61,7 +61,6 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
   sidebarScrim.type = "button";
   sidebarScrim.className = "ml-sidebar-scrim";
   sidebarScrim.setAttribute("aria-label", "Close folders");
-  sidebarScrim.hidden = true;
   const sidebarEl = document.createElement("div");
   const listEl = document.createElement("div");
   listEl.className = "ml-list-pane";
@@ -100,7 +99,9 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
 
   function closeMobileSidebar() {
     panel.classList.remove("ml-panel-sidebar-open");
-    sidebarScrim.hidden = true;
+    sidebarScrim.hidden = !mobileQuery.matches;
+    sidebarScrim.inert = true;
+    sidebarEl.inert = mobileQuery.matches;
     mobileNav.setAttribute("aria-expanded", "false");
   }
 
@@ -439,7 +440,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     if (mobileScreen === "thread") { closeThread(); return; }
     const opening = !panel.classList.contains("ml-panel-sidebar-open");
     panel.classList.toggle("ml-panel-sidebar-open", opening);
-    sidebarScrim.hidden = !opening;
+    sidebarScrim.inert = sidebarEl.inert = !opening;
     mobileNav.setAttribute("aria-expanded", String(opening));
   });
   sidebarScrim.addEventListener("click", closeMobileSidebar);

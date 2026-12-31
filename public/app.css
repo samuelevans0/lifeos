@@ -3350,6 +3350,7 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     overflow: hidden;
   }
   .ml-sidebar-scrim {
+    opacity: 0;
     position: absolute;
     inset: 0;
     z-index: 9;
@@ -3363,12 +3364,24 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
     position: absolute;
     inset: 0 auto 0 0;
     z-index: 10;
-    display: none;
+    translate: -100% 0;
     width: min(19rem, calc(100% - 3rem));
     padding: 0.85rem 0.75rem max(0.85rem, env(safe-area-inset-bottom));
     border-right: 1px solid var(--line);
   }
-  .ml-panel-sidebar-open .ml-sidebar { display: grid; }
+  .ml-sidebar, .ml-sidebar-scrim {
+    visibility: hidden;
+    transition: translate .22s ease-in-out, opacity .22s ease-in-out, visibility 0s .22s;
+  }
+  .ml-panel-sidebar-open .ml-sidebar { translate: 0 0; }
+  .ml-panel-sidebar-open .ml-sidebar-scrim { opacity: 1; }
+  .ml-panel-sidebar-open :is(.ml-sidebar, .ml-sidebar-scrim) {
+    visibility: visible;
+    transition: translate .29s cubic-bezier(.18,.84,.24,1), opacity .29s ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ml-panel :is(.ml-sidebar, .ml-sidebar-scrim) { transition: none; }
+  }
   .ml-sidebar .ml-input { font-size: var(--t-base); }
   .ml-folder-row {
     min-height: 2.75rem;
@@ -3703,14 +3716,12 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 }
 @keyframes app-arrive { from { opacity:.35; translate:0 20px; } }
 @keyframes mail-enter { from { opacity:.4; translate:28px 0; } }
-@keyframes drawer-enter { from { translate:-90% 0; } }
 @keyframes habit-hit { 40% { scale:1.28; rotate:-8deg; } 72% { scale:.93; } }
 @keyframes reveal-note { from { opacity:0; translate:0 10px; } }
 :is(.todo-sheet,.tm-dialog,.ml-list-bulk-actions) {
   animation:app-arrive .32s cubic-bezier(.18,.84,.24,1);
 }
 :is(.gym-body,.settings-body,.ml-body,.wishlist-body,.finance-body,.ml-thread-view,.ml-compose,.ml-temp,.tm-message) { animation:mail-enter .32s cubic-bezier(.18,.84,.24,1); }
-.ml-panel-sidebar-open .ml-sidebar { animation:drawer-enter .29s cubic-bezier(.18,.84,.24,1); }
 .ml-message-open .ml-message-body,.ml-thread-subject-head,.ml-connected-toolbar { animation:reveal-note .24s ease-out; }
 :is(.tile,.app-link,.ml-btn,.ml-connected-avatar,.todo-child) { transition:scale .16s ease,background-color .18s ease; }
 :is(.tile,.app-link,.ml-btn,.ml-connected-avatar,.todo-child):active { scale:.94; }

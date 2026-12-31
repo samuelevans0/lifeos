@@ -2,42 +2,30 @@
 // past a third of its width, or a quick flick, closes it and anything less
 // slides it back. Vertical scrolling and held folder drags are left alone.
 export function swipeClose(drawer, scrim, close) {
-  let start = null, x = 0, last = null, speed = 0, settling = false;
+  let start = null, x = 0, last = null, speed = 0, origin = 0;
 
   function place(value) {
     x = value;
     drawer.style.translate = `${x}px 0`;
     scrim.style.opacity = String(1 + x / drawer.offsetWidth);
   }
-  function clear() {
+  // Release into the same CSS transitions as a tap, from the finger's position.
+  function settle(closing) {
+    if (closing) close();
     start = last = null;
     x = speed = 0;
     drawer.style.removeProperty("translate");
     scrim.style.removeProperty("opacity");
-  }
-  async function settle(closing) {
-    settling = true;
-    start = null;
-    const end = closing ? -drawer.offsetWidth : 0;
-    const timing = { duration: 180, easing: "cubic-bezier(.18,.84,.24,1)", fill: "forwards" };
-    const moves = [
-      drawer.animate([{ translate: `${x}px 0` }, { translate: `${end}px 0` }], timing),
-      scrim.animate([{ opacity: scrim.style.opacity }, { opacity: closing ? 0 : 1 }], timing),
-    ];
-    await Promise.allSettled(moves.map(move => move.finished));
-    if (closing) close();
-    clear();
-    for (const move of moves) move.cancel();
-    settling = false;
+    drawer.style.removeProperty("transition");
+    scrim.style.removeProperty("transition");
   }
 
   function onStart(event) {
-    if (settling) return;
     if (last) { settle(false); return; }
     start = event.touches.length === 1 ? event.touches[0] : null;
   }
   function onMove(event) {
-    if (!start || settling) return;
+    if (!start) return;
     const touch = event.touches[0];
     const dx = touch.clientX - start.clientX;
     if (!last) {
@@ -47,17 +35,17 @@ export function swipeClose(drawer, scrim, close) {
         start = null;
         return;
       }
-      // Opening may still be running, and would override the finger.
-      for (const move of drawer.getAnimations()) move.finish();
+      origin = drawer.getBoundingClientRect().left - drawer.parentElement.getBoundingClientRect().left;
+      drawer.style.transition = scrim.style.transition = "none";
     } else if (event.timeStamp > last.time) {
       speed = (touch.clientX - last.x) / (event.timeStamp - last.time);
     }
     last = { x: touch.clientX, time: event.timeStamp };
     event.preventDefault();
-    place(Math.max(-drawer.offsetWidth, Math.min(0, dx)));
+    place(Math.max(-drawer.offsetWidth, Math.min(0, origin + dx)));
   }
   function onEnd(event) {
-    if (!last || settling) { start = null; return; }
+    if (!last) { start = null; return; }
     const flick = event.timeStamp - last.time < 80 ? speed : 0;
     settle(event.type === "touchend" && flick < 0.3 && (flick < -0.4 || -x > drawer.offsetWidth / 3));
   }

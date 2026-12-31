@@ -93,6 +93,25 @@ try {
       const line = (x0, y0, x1, y1) => Array.from({ length: 9 }, (_, i) => [x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8]);
       const open = async () => { await nav.tap(); await page.waitForTimeout(400); assert.equal(await isOpen(), true); };
       await open();
+      const drawer = page.locator(".ml-sidebar");
+      await nav.tap();
+      await page.waitForFunction(() => {
+        const { x, right } = document.querySelector(".ml-sidebar").getBoundingClientRect();
+        const opacity = Number(getComputedStyle(document.querySelector(".ml-sidebar-scrim")).opacity);
+        return x < 0 && right > 0 && opacity > 0 && opacity < 1;
+      }, null, { timeout: 1000 });
+      await drawer.waitFor({ state: "hidden", timeout: 1000 });
+      await nav.press("Enter");
+      await page.waitForTimeout(100);
+      await nav.press("Enter");
+      await nav.press("Enter");
+      await page.waitForTimeout(350);
+      assert.equal(Math.round((await drawer.boundingBox()).x), 0);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await nav.tap();
+      assert.equal(await drawer.isVisible(), false);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await open();
       await swipe(line(200, 300, 150, 300), 40);
       assert.equal(await isOpen(), true, "a short slow swipe slides back");
       assert.equal(await page.locator(".ml-sidebar").evaluate(el => el.style.translate), "");

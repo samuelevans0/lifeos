@@ -1,5 +1,7 @@
 # Quality map
 
+Mail on phones: tapping the menu again slides folders left and fades the backdrop. Rapid taps reverse smoothly, swipes track the finger and reduced motion is immediate. Run scripts/verify-mail-sidebar.mjs.
+
 Mandatory Samuel correction: Freeze habits button opens a modal calendar with no dropdown. Verify dismiss, reopen, same-day and cross-month selection, and automatic save.
 
 Range, pull and returns gates passed per docs/PROGRESS.md. Keep prior price fields across client cache reads and writes and retain explicit coverage. Follow existing hover media query spacing.
