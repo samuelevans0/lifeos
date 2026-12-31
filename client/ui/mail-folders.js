@@ -284,13 +284,13 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     for (const address of sorted) tempList.append(addressRow(address, nowSec));
   }
 
-  function renderRow(folder, account) {
+  function renderRow(folder, account, label = folder.name) {
     const row = document.createElement("button");
     row.type = "button";
     row.className = folder.id === activeId && (account?.id ?? null) === activeAccountId ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
     row.dataset.id = folder.id;
     const name = document.createElement("span");
-    name.textContent = folder.name;
+    name.textContent = label;
     row.append(name);
     if (folder.unreadCount > 0) {
       const badge = document.createElement("span");
@@ -307,18 +307,22 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   function branch(node, account, pinned = false) {
     const native = account.provider === "samuelos";
+    const sortable = native && !pinned;
+    const folder = { id: native || pinned ? node.id : "provider:" + node.id, name: node.name };
+    if (node.unreadCount) folder.unreadCount = node.unreadCount;
+    const row = renderRow(folder, sortable ? null : account, node.label);
+    if (!sortable && !node.children.length) return row;
     const wrap = document.createElement("div");
-    wrap.className = native && !pinned ? "ml-ordered-folder" : "ml-fixed-folder";
+    wrap.className = sortable ? "ml-ordered-folder" : "ml-fixed-folder";
     wrap.dataset.id = node.id;
+    if (!node.children.length) {
+      wrap.append(row);
+      return wrap;
+    }
     const line = document.createElement("div");
     line.className = "ml-account-line";
     wrap.append(line);
-    const folder = { id: native || pinned ? node.id : "provider:" + node.id,
-      name: node.name, unreadCount: node.unreadCount };
-    const row = renderRow(folder, native && !pinned ? null : account);
-    row.firstChild.textContent = node.label;
     if (!node.group) line.append(row);
-    if (!node.children.length) return wrap;
 
     const key = JSON.stringify([account.id, node.id]);
     const children = document.createElement("div");
@@ -354,19 +358,22 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   function appendFolders(panel, rows, account, parent) {
     if (!rows.length) return;
+    if (account.provider !== "samuelos") {
+      for (const node of rows) panel.append(branch(node, account));
+      return;
+    }
     const list = document.createElement("div");
     list.className = "ml-folder-list";
     panel.append(list);
-    const native = account.provider === "samuelos";
     const key = parent === "root" ? "mail.folderOrder" : "mail.folderOrder." + parent;
-    if (native) {
+    {
       let order = [];
       try { order = JSON.parse(localStorage.getItem(key) || "[]"); } catch { /* Use server order. */ }
       const rank = id => order.includes(id) ? order.indexOf(id) : order.length;
       rows.sort((a,b) => rank(a.id) - rank(b.id));
     }
     for (const node of rows) list.append(branch(node, account));
-    if (native) makeSortable(list, {
+    makeSortable(list, {
       group: "mail-folders-" + parent,
       dragButtons: true,
       onReorder: () => localStorage.setItem(key,
