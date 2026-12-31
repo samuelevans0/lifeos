@@ -13,7 +13,7 @@ function node() {
     remove() {},
     contains(item) { return children.includes(item); },
     dispatch(type, event) { listeners.get(type)?.(event); },
-    children, hidden: false, disabled: false,
+    children, dataset: {}, hidden: false, disabled: false,
     get textContent() { return value; },
     set textContent(next) { value = next; if (next === "") children.length = 0; },
     get childElementCount() { return children.length; },
@@ -97,8 +97,8 @@ it("paints a saved unified inbox before account discovery or Gmail responds", ()
   const handle = mountAllInboxes(root, {
     fetchImpl: pending, onOpenNative: () => {}, onOpenConnected: () => {},
   });
-  expect(root.children[5].childElementCount).toBe(1);
-  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Already here");
+  expect(root.children[4].childElementCount).toBe(1);
+  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Already here");
   handle.destroy();
   sidebar.destroy();
 
@@ -169,9 +169,9 @@ it("combines native and Gmail conversations with the same avatar and checkbox ro
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(2));
-  expect(root.children[5].children[0].children).toHaveLength(3);
-  expect(root.children[5].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
+  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(2));
+  expect(root.children[4].children[0].children).toHaveLength(3);
+  expect(root.children[4].children[1].children[2].children[2].textContent).toContain("samuel@samuelevans.me");
   root.children[1].children[0].checked = true;
   root.children[1].children[0].change();
   root.children[1].children[1].children[2].click();
@@ -191,9 +191,9 @@ it("keeps the native inbox visible when connected account listing fails", async 
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[5].childElementCount).toBe(1));
-  expect(root.children[3].textContent).toContain("could not be loaded");
-  expect(root.children[4].hidden).toBe(false);
+  await vi.waitFor(() => expect(root.children[4].childElementCount).toBe(1));
+  expect(root.children[2].textContent).toContain("could not be loaded");
+  expect(root.children[3].hidden).toBe(false);
   handle.destroy();
 });
 
@@ -213,9 +213,9 @@ it("keeps saved conversations visible while a background account refresh fails",
     : Response.json(path === "/api/mail/addresses" ? { addresses: [] } : { threads: [] });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  await vi.waitFor(() => expect(root.children[3].textContent).toContain("could not be loaded"));
-  expect(root.children[5].childElementCount).toBe(1);
-  expect(root.children[5].children[0].children[2].children[1].textContent).toBe("Saved conversation");
+  await vi.waitFor(() => expect(root.children[2].textContent).toContain("could not be loaded"));
+  expect(root.children[4].childElementCount).toBe(1);
+  expect(root.children[4].children[0].children[2].children[1].textContent).toBe("Saved conversation");
   handle.destroy();
 });
 
@@ -262,30 +262,17 @@ it("retries a failed connected-account conversation without leaving Mail", async
   unmount();
 });
 
-it("switches All inboxes to Sent across accounts and ignores a late Inbox response", async () => {
+it("keeps All inboxes on received mail without folder tabs", async () => {
   vi.stubGlobal("document", { createElement: node, createElementNS: node });
   const root = node();
-  let finish;
   const fetchImpl = vi.fn(async path => {
-    if (path === "/api/mail/accounts") return Response.json({ accounts: [{ id: "g1" }, { id: "o1" }] });
-    if (path === "/api/mail/addresses") return Response.json({ addresses: [] });
-    if (path.endsWith("folder_id=inbox")) return new Promise(resolve => { finish = resolve; });
-    return Response.json({ threads: [{ id: path, sender: "Sam", subject: path, lastMessageAt: 100 }] });
+    if (path === "/api/mail/accounts") return Response.json({ accounts: [{ id: "g1" }] });
+    return Response.json({ threads: [] });
   });
   const handle = mountAllInboxes(root, { fetchImpl });
-  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  const tabs = root.children.find(el => el.className === "ml-connected-tabs");
-  expect(tabs?.children[1].textContent).toBe("Sent");
-  tabs.children[1].click();
-  const subjects = () => root.children[5].children.map(row => row.children[2].children[1].textContent);
-  await vi.waitFor(() => expect(subjects()).toEqual([
-    "/api/mail/threads?folder_id=sent", "/api/mail/accounts/g1/inbox?folder=sent", "/api/mail/accounts/o1/inbox?folder=sent",
-  ]));
-  finish(Response.json({ threads: [] }));
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(subjects()).toHaveLength(3);
-  tabs.children[0].click();
-  expect(subjects()).toEqual([]);
+  await vi.waitFor(() => expect(fetchImpl.mock.calls.map(([path]) => path)).toContain("/api/mail/accounts/g1/inbox"));
+  expect(root.children.some(el => el.className === "ml-connected-tabs")).toBe(false);
+  expect(fetchImpl.mock.calls.map(([path]) => path)).toContain("/api/mail/threads?folder_id=inbox");
   handle.destroy();
 });
 
@@ -318,11 +305,11 @@ it("keeps cached mail for a failing Hotmail inbox while showing fresh Gmail resu
   });
   const root = node();
   const handle = mountAllInboxes(root, { fetchImpl, onOpenNative: () => {}, onOpenConnected: () => {} });
-  const subjects = () => root.children[5].children.map(row => row.children[2].children[1].textContent);
+  const subjects = () => root.children[4].children.map(row => row.children[2].children[1].textContent);
   await vi.waitFor(() => expect(subjects()).toEqual(["New Gmail", "Cached Hotmail"]));
-  expect(root.children[3].textContent).toContain("could not be loaded");
-  expect(root.children[3].textContent).toContain("sam@hotmail.com needs sign-in again");
-  expect(root.children[4].hidden).toBe(false);
+  expect(root.children[2].textContent).toContain("could not be loaded");
+  expect(root.children[2].textContent).toContain("sam@hotmail.com needs sign-in again");
+  expect(root.children[3].hidden).toBe(false);
   handle.destroy();
 });
 
@@ -353,13 +340,15 @@ it("shows a visible sign-in-again label for a connected account in the sidebar",
       { id: "g1", provider: "gmail", email: "one@gmail.com", status: "connected" },
       { id: "h1", provider: "outlook", email: "sam@hotmail.com", status: "reauthorize" },
     ] });
-    if (path === "/api/mail/folders") return Response.json({ folders: [] });
+    if (path === "/api/mail/folders") return Response.json({ folders: [{ id: "work", name: "Work" }] });
+    if (path.includes("/g1/folders")) return Response.json({ folders: [{ id: "Label_7", name: "Bills" }] });
     if (path === "/api/tempmail/addresses") return Response.json({ addresses: [] });
     return Response.json({});
   };
   const root = node();
+  const onSelectAccount = vi.fn(), onSelect = vi.fn();
   const sidebar = mountFolderSidebar(root, {
-    fetchImpl, onSelect: () => {}, onSearch: () => {}, onSelectAccount: () => {},
+    fetchImpl, onSelect, onSearch: () => {}, onSelectAccount,
   });
   const accountsList = root.children[1];
   await vi.waitFor(() => {
@@ -368,6 +357,19 @@ it("shows a visible sign-in-again label for a connected account in the sidebar",
   });
   const hotmail = accountsList.children.find((row) =>
     row.children.some((cell) => cell.textContent === "sam@hotmail.com"));
+  expect(accountsList.children[2].children[0].textContent).toBe("Personal");
+  accountsList.children[2].click();
+  const personal = accountsList.children[3];
+  personal.children[1].click();
+  expect(onSelectAccount).toHaveBeenLastCalledWith(expect.objectContaining({ id: "samuelos" }), { id: "sent", name: "Sent" });
+  personal.children[2].children[0].children[0].click();
+  expect(onSelect).toHaveBeenCalledWith("work");
+  accountsList.children[4].click();
+  await vi.waitFor(() => expect(accountsList.children[5].children[2].children[0]?.textContent).toBe("Bills"));
+  accountsList.children[5].children[2].click();
+  expect(onSelectAccount).toHaveBeenLastCalledWith(expect.objectContaining({ id: "g1" }), { id: "provider:Label_7", name: "Bills" });
+  accountsList.children[2].click();
+  expect(accountsList.children[3].children[0].textContent).toBe("Gmail");
   expect(hotmail.classList.contains("ml-account-row-reauthorize")).toBe(true);
   expect(hotmail.children[2].textContent).toBe("Sign in again from Settings");
   sidebar.destroy();

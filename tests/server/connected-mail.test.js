@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  changeProviderThread, getProviderAttachment, getProviderThread, listProviderInbox,
+  changeProviderThread, providerFolders, getProviderAttachment, getProviderThread, listProviderInbox,
   normalizeGmailMessage, normalizeOutlookMessage, sendProviderMail,
 } from "../../src/lib/connected-mail.js";
 import { toBase64Url } from "../../src/lib/mail-oauth.js";
@@ -263,4 +263,28 @@ it("turns provider network failures into a 502 instead of an internal error", as
     to: ["friend@test.com"], cc: [], subject: "Hi", text: "Hello",
   }, async () => { throw new TypeError("network down"); }))
     .rejects.toMatchObject({ status: 502, message: "mail provider is temporarily unavailable" });
+});
+
+it("opens the chosen Gmail label or Outlook folder without the inbox date cutoff", async () => {
+  for (const account of [gmail, outlook]) {
+    let url;
+    await listProviderInbox(account, "token", { folder: "provider:Label_7", fetchImpl: async path => {
+      url = new URL(path);
+      return Response.json({ threads: [], value: [] });
+    } });
+    if (account === gmail) expect(url.searchParams.get("labelIds")).toBe("Label_7");
+    else expect(url.pathname).toContain("/mailFolders/Label_7/messages");
+    expect(url.searchParams.has("q")).toBe(false);
+    expect(url.searchParams.has("$filter")).toBe(false);
+  }
+});
+
+it("includes Outlook subfolders and Gmail system folders for browsing", async () => {
+  const folders = await providerFolders(outlook, "token", async path => Response.json({ value:
+    path.includes("/parent/childFolders") ? [{ id: "child", displayName: "Bills" }]
+      : [{ id: "parent", displayName: "Work", childFolderCount: 1 }] }), true);
+  expect(folders[1]).toEqual({ id: "child", name: "Work / Bills" });
+  const labels = async () => Response.json({ labels: [{ id: "TRASH", type: "system" }] });
+  expect(await providerFolders(gmail, "token", labels, true)).toEqual([{ id: "TRASH", name: "Trash" }]);
+  expect(await providerFolders(gmail, "token", labels)).toEqual([]);
 });

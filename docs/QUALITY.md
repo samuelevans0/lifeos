@@ -23,6 +23,7 @@ Samuel approved phase one. Investment returns exclude flows, code grants friends
 - Home greeting switch, tracking in each workout cog, narrower desktop Gym. Check both editions on phone and desktop, including reload.
 - Auto-save settings including habit day start. Check invalid input, offline recovery and sync. Confirm permanent deletion from archive and test cancel and stale devices.
 - Use profile names and a reusable switchable invite. Verify multiple joins, disabled codes, existing friendships, privacy and older clients.
+- Mail navigation on phone and desktop: expand Personal and connected accounts independently, open Inbox, Sent and custom folders. All inboxes has no folder tabs.
 - SamuelOS Mail: center “No email yet”, pull to refresh, plus only for temporary addresses, reorder folders with one sidebar scroll, remove heading and move creation to settings. Check empty, busy, error, retry and persistence.
 - Rotate both ways with keyboard open and closed. Check real tap targets after repeated rotations. Distinguish emulation from iPhone proof.
 - Independent chart, rolling 24-hour and lifetime toggles. Check missing history, transfers, prices and calculations. Daily snapshots alone cannot prove rolling results.

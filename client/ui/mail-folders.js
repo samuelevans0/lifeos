@@ -166,7 +166,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
             loadFolders(account);
           }
         }
-        row.setAttribute("aria-expanded", String(!open));
         paintAccounts();
         accountsList.querySelectorAll?.(".ml-account-row")[index]?.focus({ preventScroll: true });
       });
@@ -384,6 +383,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     if (foldersResult.status === "rejected") throw foldersResult.reason;
     folders = foldersResult.value.folders;
     paint();
+    paintAccounts();
   }
 
   refresh().catch((err) => console.error("folder sidebar failed to load:", err));

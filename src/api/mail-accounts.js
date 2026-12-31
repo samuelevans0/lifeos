@@ -194,7 +194,9 @@ export async function handleDisconnectMailAccount(request, env, accountId) {
 
 export async function handleConnectedInbox(request, env, url, accountId) {
   const folder = url.searchParams.get("folder") || "inbox";
-  if (folder !== "inbox" && folder !== "sent") throw new HttpError(400, "folder must be inbox or sent");
+  if (folder !== "inbox" && folder !== "sent" && !/^provider:[A-Za-z0-9_+=/-]{1,1024}$/.test(folder)) {
+    throw new HttpError(400, "invalid mail folder");
+  }
   const cursor = url.searchParams.get("cursor");
   if (cursor && cursor.length > 4000) throw new HttpError(400, "invalid cursor");
   return withConnectedAccount(env, accountId, (account, token) =>
@@ -262,7 +264,7 @@ export async function handleConnectedAttachment(request, env, url, accountId) {
 
 export async function handleConnectedFolders(request, env, accountId) {
   return withConnectedAccount(env, accountId, (account, token) =>
-    providerFolders(account, token).then((folders) => json({ folders })));
+    providerFolders(account, token, fetch, new URL(request.url).searchParams.has("browse")).then((folders) => json({ folders })));
 }
 
 export async function handleConnectedThreadAction(request, env, accountId) {
