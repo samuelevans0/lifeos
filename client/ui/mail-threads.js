@@ -273,7 +273,7 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread,
 
   function showEmpty() {
     const empty = document.createElement("p");
-    empty.className = "ml-note";
+    empty.className = "ml-note ml-empty-inbox";
     empty.textContent = "Nothing here.";
     list.append(empty);
   }

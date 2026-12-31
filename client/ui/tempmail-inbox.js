@@ -98,7 +98,7 @@ export function mountInboxPane(el, { fetchImpl = fetch, addressId = null, onOpen
     const frag = document.createDocumentFragment();
     if (messages.length === 0) {
       const empty = document.createElement("p");
-      empty.className = "tm-note";
+      empty.className = "tm-note ml-empty-inbox";
       empty.textContent = "Nothing here yet.";
       frag.append(empty);
     } else {
@@ -119,17 +119,9 @@ export function mountInboxPane(el, { fetchImpl = fetch, addressId = null, onOpen
   }
 
   // Last time's mail for this address goes up immediately; the fetch below
-  // reconciles it. Only an inbox that has genuinely never been opened this
-  // page load shows the loading line.
+  // reconciles it.
   const cached = lastMessages.get(addressId);
-  if (cached) {
-    paint(cached);
-  } else {
-    const loading = document.createElement("p");
-    loading.className = "tm-note";
-    loading.textContent = "Loading inbox…";
-    list.append(loading);
-  }
+  if (cached) paint(cached);
 
   refresh().catch((err) => {
     signature = null;

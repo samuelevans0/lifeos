@@ -74,7 +74,7 @@ export function mountFarmInbox(el, { fetchImpl, account, onOpen }) {
     controller = new AbortController();
     const { signal } = controller;
     more.hidden = true;
-    status.textContent = "Loading mail…";
+    if (after) status.textContent = "";
     try {
       const data = await request(fetchImpl, signal, after ? "?after=" + encodeURIComponent(after) : "");
       if (signal.aborted) return;
@@ -90,12 +90,14 @@ export function mountFarmInbox(el, { fetchImpl, account, onOpen }) {
         rows.append(row);
       }
       status.textContent = rows.childElementCount ? "" : "No messages";
+      status.classList.toggle("ml-empty-inbox", !rows.childElementCount);
       cursor = data.next;
       more.textContent = "Load more";
       more.hidden = !cursor;
     } catch {
       if (signal.aborted) return;
       status.textContent = "Couldn’t load mail.";
+      status.classList.remove("ml-empty-inbox");
       cursor = after;
       more.textContent = "Try again";
       more.hidden = false;

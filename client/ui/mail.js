@@ -1,6 +1,7 @@
 import { mailPreloader } from "./mail-preload.js";
 import { farmVisible, mountFarmInbox, mountFarmMessage, mountFarmCompose } from "./farm-mail.js";
 import { pullToRefresh } from "./pull-to-refresh.js";
+import { swipeClose } from "./swipe-close.js";
 import { appLink } from "./app-link.js";
 // The Mail overlay shell: a folder sidebar, a thread list for whichever
 // folder (or search) is selected, and one open thread or compose form at a
@@ -442,6 +443,7 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     mobileNav.setAttribute("aria-expanded", String(opening));
   });
   sidebarScrim.addEventListener("click", closeMobileSidebar);
+  swipeClose(sidebarEl, sidebarScrim, closeMobileSidebar);
   mobileQuery.addEventListener("change", applyViewportChrome);
 
   overlay.addEventListener("click", (event) => {

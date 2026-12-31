@@ -75,6 +75,14 @@ export function rowForThread(thread) {
   return { row, checkbox, avatar, avatarLabel, copy };
 }
 
+// One quiet line in the middle of an empty list. Loading says nothing: the old
+// rows stay up, or the list stays blank, until the mail is there.
+function setStatus(status, text, empty = false) {
+  status.textContent = text;
+  status.classList.toggle("ml-empty-inbox", empty);
+  status.classList.remove("ml-note-bad");
+}
+
 function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
   el.textContent = "";
   el.className = "ml-list-pane ml-connected-list";
@@ -84,7 +92,6 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
   const status = document.createElement("p");
   status.className = "ml-note";
   status.setAttribute("role", "status");
-  status.textContent = "Loading mail…";
   const retry = document.createElement("button");
   retry.type = "button";
   retry.className = "ml-btn ml-connected-retry";
@@ -244,10 +251,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
       selected.delete(key);
     }
     updateSelection();
-    if (!visible.size && !status.textContent) {
-      status.textContent = "No email yet";
-      status.classList.add("ml-empty-inbox");
-    }
+    if (!visible.size && !status.textContent && !loading) setStatus(status, "No email yet", true);
   }
   trash.addEventListener("click", () => {
     if (!selected.size || busy) return;
@@ -255,7 +259,7 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
     drop(chosen);
     onTrash(chosen);
   });
-  return { heading, status, retry, list, add, clear, drop, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
+  return { heading, status, retry, list, add, clear, drop, setLoading(value) { loading = value; }, hasSelection: () => selected.size > 0, setRefresh(fn) { refresh = fn; } };
 }
 
 function folderTabs(el, status, initial, select) {
@@ -301,7 +305,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
     if (!cached) return false;
     shell.clear();
     for (const thread of cached) shell.add(thread, onOpenThread);
-    status.textContent = "";
+    setStatus(status, "");
     return true;
   }
 
@@ -314,8 +318,8 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
     }
     more.disabled = true;
     retry.hidden = true;
-    status.classList.remove("ml-note-bad", "ml-empty-inbox");
-    if (!background || !list.childElementCount) status.textContent = "Loading mail…";
+    if (!background) setStatus(status, "");
+    shell.setLoading(true);
     try {
       const query = new URLSearchParams({ folder });
       if (cursor) query.set("cursor", cursor);
@@ -331,20 +335,19 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
       if (reset && !result.partial) saveCachedInbox(`${account.id}:${folder}`, rows);
       cursor = result.nextCursor || result.next_cursor || null;
       more.hidden = !cursor;
-      status.textContent = result.partial
-        ? "Some conversations couldn't load. Try again to refresh this folder."
-        : list.childElementCount ? "" : "No email yet";
-      status.classList.toggle("ml-empty-inbox", status.textContent === "No email yet");
+      if (result.partial) setStatus(status, "Some conversations couldn't load. Try again to refresh this folder.");
+      else if (list.childElementCount) setStatus(status, "");
+      else setStatus(status, "No email yet", true);
       retry.hidden = !result.partial;
     } catch (err) {
       if (!destroyed && currentRequest === requestId) {
-        status.classList.add("ml-note-bad");
-        status.textContent = err.status === 409
+        setStatus(status, err.status === 409
           ? `Couldn't load ${folder === "inbox" ? "Inbox" : folder === "sent" ? "Sent" : selected.name}. Sign in again from Settings.`
-          : `Couldn't load ${folder === "inbox" ? "Inbox" : folder === "sent" ? "Sent" : selected.name}. ${err.message}`;
+          : `Couldn't load ${folder === "inbox" ? "Inbox" : folder === "sent" ? "Sent" : selected.name}. ${err.message}`);
+        status.classList.add("ml-note-bad");
         retry.hidden = false;
       }
-    } finally { if (currentRequest === requestId) more.disabled = false; }
+    } finally { if (currentRequest === requestId) { more.disabled = false; shell.setLoading(false); } }
   }
   folderTabs(el, status, folder, next => {
     if (onFolder) return onFolder({ id: next, name: next === "sent" ? "Sent" : "Inbox" });
@@ -354,7 +357,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
   });
   more.addEventListener("click", () => load());
   retry.addEventListener("click", () => load(true));
-  shell.setRefresh(() => load(true));
+  shell.setRefresh(() => load(true, true));
   load(true, showCached());
   // A background refresh leaves a selection alone; one he asked for (`force`) runs.
   return { drop: shell.drop, refresh: ({ background = false, force = false } = {}) => background && !force && shell.hasSelection()
@@ -376,8 +379,8 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
     const cached = getCachedInbox(key) || [];
     const currentRequest = ++requestId;
     const requestedAt = Date.now();
-    if (!background && !cached.length) status.textContent = "Loading mail…";
-    status.classList.remove("ml-note-bad", "ml-empty-inbox");
+    if (!background) setStatus(status, "");
+    shell.setLoading(true);
     retry.hidden = true;
     try {
       const [accountsResult, addressesResult] = await Promise.all([
@@ -447,19 +450,18 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
       shell.clear();
       for (const thread of threads) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
       if (!failed && !partial) saveCachedInbox(key, threads);
-      status.textContent = failed
+      setStatus(status, failed
         ? `${failed} inbox${failed === 1 ? "" : "es"} could not be loaded${failedDetails.length ? `: ${failedDetails.join("; ")}` : ""}.`
         : partial ? "Some conversations couldn't load. Try again to refresh."
-        : threads.length ? "" : "No email yet";
-      status.classList.toggle("ml-empty-inbox", status.textContent === "No email yet");
+        : threads.length ? "" : "No email yet", !failed && !partial && !threads.length);
       retry.hidden = !failed && !partial;
     } catch (err) {
       if (!destroyed && currentRequest === requestId) {
+        setStatus(status, `Couldn't load all inboxes. ${err.message}`);
         status.classList.add("ml-note-bad");
-        status.textContent = `Couldn't load all inboxes. ${err.message}`;
         retry.hidden = false;
       }
-    }
+    } finally { if (currentRequest === requestId) shell.setLoading(false); }
   }
   retry.addEventListener("click", refresh);
   shell.setRefresh(refresh);

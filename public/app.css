@@ -3758,7 +3758,7 @@ input::placeholder, textarea::placeholder, .gym-input::placeholder { color:#a5ae
 
 .ml-sidebar, .ml-sidebar:has(.ml-account-list:empty) { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; }
 .ml-sidebar :is(.ml-folder-list,.ml-account-list,.ml-temp-list) { overflow: visible; max-height: none; }
-.ml-connected-list > .ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
+.ml-empty-inbox { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
 .ml-list-pane { overscroll-behavior-y: contain; }
 
 .life-friend { padding-block: .75rem; }
