@@ -1,3 +1,4 @@
+import { folderPaths } from "./mail-folder-tree.js";
 import { cachedDirectory, getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 // The thread list for whichever folder is selected. Each row: a selection
 // checkbox, the sender (plain, always readable) with the subject dimmer
@@ -92,11 +93,11 @@ async function showMoveMenu({ fetchImpl, anchorEl, container, onPick }) {
   const folders = saved.length ? saved : (await fetchJson(fetchImpl, "/api/mail/folders")).folders;
   const menu = document.createElement("div");
   menu.className = "ml-move-menu";
-  for (const folder of folders) {
+  for (const folder of folderPaths(folders)) {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "ml-move-menu-item";
-    item.textContent = folder.name;
+    item.textContent = folder.path;
     item.addEventListener("click", (event) => {
       event.stopPropagation();
       closeMoveMenu();

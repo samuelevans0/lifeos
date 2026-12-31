@@ -200,6 +200,7 @@ export function mountAddressDialog(panel, { fetchImpl, address, onSaved, onClose
     }
   });
 
-  if (!isEditing) localPart.focus();
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
   return { close };
 }

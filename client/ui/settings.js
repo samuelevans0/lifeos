@@ -1,3 +1,4 @@
+import { folderPaths } from "./mail-folder-tree.js";
 import { applyBadge, updateMailBadge } from "../core/badge.js";
 import { farmSwitch } from "./farm-mail.js";
 import { freezeRange } from "./freeze-range.js";
@@ -1113,7 +1114,7 @@ function buildMailFolderRow(folder, fetchImpl, refresh) {
   info.className = "settings-row-info";
   const name = document.createElement("span");
   name.className = "settings-row-name";
-  name.textContent = folder.name;
+  name.textContent = folder.path;
   info.append(name);
   row.append(info);
 
@@ -1168,7 +1169,11 @@ function buildMailSection(fetchImpl) {
   addButton.className = "ml-btn";
   addButton.textContent = "+";
   addButton.setAttribute("aria-label", "Create folder");
-  addForm.append(addInput, addButton);
+  const parent = document.createElement("select");
+  parent.className = "settings-select";
+  parent.setAttribute("aria-label", "Parent folder");
+  parent.append(new Option("Top level", ""));
+  addForm.append(parent, addInput, addButton);
 
   addForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1179,11 +1184,12 @@ function buildMailSection(fetchImpl) {
       const response = await fetchImpl( "/api/mail/folders", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, parentId: parent.value || null }),
       });
       if (!response.ok) throw new Error("Couldn’t create folder. Try again.");
       addInput.value = "";
       result.textContent = "Folder created";
+      await refreshFolders().catch(() => { result.textContent = "Folder created. Reopen Settings to refresh."; });
     } catch (err) {
       result.textContent = err.message;
     } finally {
@@ -1192,7 +1198,7 @@ function buildMailSection(fetchImpl) {
   });
   const result = document.createElement("p");
   result.setAttribute("role", "status");
-  wrap.append(addForm, result);
+
 
 
 
@@ -1246,7 +1252,13 @@ function buildMailSection(fetchImpl) {
     const res = await fetchImpl("/api/mail/folders");
     const { folders } = await res.json();
     folderList.textContent = "";
-    for (const folder of folders) folderList.append(buildMailFolderRow(folder, fetchImpl, refreshFolders));
+    const selected = parent.value;
+    parent.replaceChildren(new Option("Top level", ""));
+    for (const folder of folderPaths(folders)) {
+      parent.append(new Option(folder.path, folder.id));
+      folderList.append(buildMailFolderRow(folder, fetchImpl, refreshFolders));
+    }
+    parent.value = folders.some(f => f.id === selected) ? selected : "";
   }
 
   const accountHeading = document.createElement("p");
@@ -1325,7 +1337,7 @@ function buildMailSection(fetchImpl) {
 
   wrap.append(aiSendRow, aiSendHint, status,
     accountHeading, accountList, accountActions, accountStatus,
-    folderHeading, folderList);
+    folderHeading, addForm, result, folderList);
 
   getMailSettings(fetchImpl)
     .then((body) => {

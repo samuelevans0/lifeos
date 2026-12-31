@@ -30,8 +30,11 @@ export async function handleCreateFolder(request, env) {
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
   if (!name) return json({ error: "name is required" }, 400);
   const id = crypto.randomUUID();
-  await createFolder(env.DB, { id, name, sortOrder: 100, createdAt: Math.floor(Date.now() / 1000) });
-  return json({ id, name });
+  const parentId = body.parentId ?? null;
+  if (parentId !== null && typeof parentId !== "string") return json({ error: "Invalid parent folder" }, 400);
+  const created = await createFolder(env.DB, { id, name, parentId, sortOrder: 100, createdAt: Math.floor(Date.now() / 1000) });
+  if (!created) return json({ error: "Parent folder no longer exists" }, 409);
+  return json({ id, name, parentId });
 }
 
 export async function handleRenameFolder(request, env, url) {

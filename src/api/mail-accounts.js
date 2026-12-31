@@ -264,7 +264,7 @@ export async function handleConnectedAttachment(request, env, url, accountId) {
 
 export async function handleConnectedFolders(request, env, accountId) {
   return withConnectedAccount(env, accountId, (account, token) =>
-    providerFolders(account, token, fetch, new URL(request.url).searchParams.has("browse")).then((folders) => json({ folders })));
+    providerFolders(account, token, fetch, new URL(request.url).searchParams.has("browse"), true).then((folders) => json({ folders })));
 }
 
 export async function handleConnectedThreadAction(request, env, accountId) {

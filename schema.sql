@@ -186,6 +186,7 @@ CREATE TABLE mail_addresses (
 
 CREATE TABLE mail_folders (
   id          TEXT    PRIMARY KEY,
+  parent_id   TEXT    REFERENCES mail_folders(id) ON DELETE SET NULL,
   name        TEXT    NOT NULL,
   is_system   INTEGER NOT NULL DEFAULT 0,
   sort_order  INTEGER NOT NULL DEFAULT 0,

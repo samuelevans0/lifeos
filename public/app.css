@@ -2815,8 +2815,13 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .ml-address-expiry { color: var(--dim); font-size: var(--t-xs); white-space: nowrap; }
 .ml-address-expiry-urgent { color: var(--warn); }
 .ml-address-row .ml-burn { grid-column: 1 / -1; margin-top: 0.35rem; }
-.ml-address-new { color: var(--dim); }
-.ml-address-new svg { vertical-align: -0.15em; margin-right: 0.3rem; }
+.ml-temp-heading { align-items: center; }
+.ml-temp-heading .ml-sidebar-label { margin-block: 0; }
+.ml-temp-heading .ml-address-new { width: 2.75rem; height: 2.75rem; padding: 0; grid-template-columns: 1fr; place-items: center; }
+.ml-folder-branch { margin-inline-start: .75rem; border-inline-start: 1px solid var(--line); }
+.ml-folder-branch .ml-folder-branch .ml-folder-branch { margin-inline-start: .3rem; }
+.ml-folder-add select { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.ml-folder-branch[hidden] { display: none; }
 .ml-sidebar-note {
   margin: 0;
   padding: 0.2rem 0.6rem;

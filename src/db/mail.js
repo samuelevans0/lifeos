@@ -9,7 +9,7 @@ const inboxCondition = `(t.folder_id = 'inbox' OR (t.folder_id = 'sent' AND EXIS
 )))`;
 
 function rowToFolder(r) {
-  return { id: r.id, name: r.name, isSystem: !!r.is_system, sortOrder: r.sort_order, unreadCount: r.unread_total ?? 0 };
+  return { id: r.id, name: r.name, parentId: r.parent_id ?? null, isSystem: !!r.is_system, sortOrder: r.sort_order, unreadCount: r.unread_total ?? 0 };
 }
 
 export async function listFolders(db) {
@@ -30,9 +30,11 @@ export async function unreadInboxCount(db) {
   return Number(row?.unread_total) || 0;
 }
 
-export async function createFolder(db, { id, name, sortOrder, createdAt }) {
-  await db.prepare("INSERT INTO mail_folders (id, name, is_system, sort_order, created_at) VALUES (?, ?, 0, ?, ?)")
-    .bind(id, name, sortOrder, createdAt).run();
+export async function createFolder(db, { id, name, sortOrder, createdAt, parentId = null }) {
+  const result = await db.prepare(`INSERT INTO mail_folders (id, name, is_system, sort_order, created_at, parent_id)
+    SELECT ?, ?, 0, ?, ?, ? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM mail_folders WHERE id = ?)`)
+    .bind(id, name, sortOrder, createdAt, parentId, parentId, parentId).run();
+  return result.meta.changes > 0;
 }
 
 export async function renameFolder(db, id, name) {

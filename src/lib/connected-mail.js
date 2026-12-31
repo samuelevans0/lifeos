@@ -284,36 +284,33 @@ export async function getProviderAttachment(account, token, messageId, attachmen
   return data;
 }
 
-export async function providerFolders(account, token, fetchImpl = fetch, browse = false) {
+export async function providerFolders(account, token, fetchImpl = fetch, browse = false, hierarchy = false) {
   if (account.provider === "gmail") {
     const { labels } = await providerJson("https://gmail.googleapis.com/gmail/v1/users/me/labels", token, fetchImpl);
     const system = new Map([["STARRED", "Starred"], ["IMPORTANT", "Important"], ["DRAFT", "Drafts"], ["SPAM", "Spam"], ["TRASH", "Trash"]]);
     return labels.filter(l => l.type === "user" || (browse && system.has(l.id)))
       .map(({ id, name }) => ({ id, name: system.get(id) || name }));
   }
-  if (browse) {
-    const folders = [];
-    const pending = [{ path: "mailFolders", prefix: "" }];
-    for (const { path, prefix } of pending) {
-      let next = "https://graph.microsoft.com/v1.0/me/" + path + "?$select=id,displayName,childFolderCount&$top=100";
-      while (next) {
-        const url = new URL(next);
-        if (url.origin !== "https://graph.microsoft.com" || !url.pathname.startsWith("/v1.0/me/mailFolders")) {
-          throw new Error("invalid folder page");
-        }
-        const page = await providerJson(url.href, token, fetchImpl);
-        for (const { id, displayName, childFolderCount } of page.value) {
-          const name = prefix + displayName;
-          folders.push({ id, name });
-          if (childFolderCount) pending.push({ path: "mailFolders/" + encodeURIComponent(id) + "/childFolders", prefix: name + " / " });
-        }
-        next = page["@odata.nextLink"];
+  // Move validation must see the same descendants as the sidebar.
+  const folders = [];
+  const pending = [{ path: "mailFolders", prefix: "" }];
+  for (const { path, prefix, parentId = null } of pending) {
+    let next = "https://graph.microsoft.com/v1.0/me/" + path + "?$select=id,displayName,childFolderCount&$top=100";
+    while (next) {
+      const url = new URL(next);
+      if (url.origin !== "https://graph.microsoft.com" || !url.pathname.startsWith("/v1.0/me/mailFolders")) {
+        throw new Error("invalid folder page");
       }
+      const page = await providerJson(url.href, token, fetchImpl);
+      for (const { id, displayName, childFolderCount } of page.value) {
+        const name = prefix + displayName;
+        folders.push(hierarchy ? { id, name, parentId, label: displayName } : { id, name });
+        if (childFolderCount) pending.push({ path: "mailFolders/" + encodeURIComponent(id) + "/childFolders", parentId: id, prefix: name + " / " });
+      }
+      next = page["@odata.nextLink"];
     }
-    return folders;
   }
-  const { value } = await providerJson("https://graph.microsoft.com/v1.0/me/mailFolders?$select=id,displayName&$top=100", token, fetchImpl);
-  return value.map(({ id, displayName }) => ({ id, name: displayName }));
+  return folders;
 }
 
 export async function changeProviderThread(account, token, threadId, action, fetchImpl = fetch, folderId) {

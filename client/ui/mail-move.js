@@ -1,3 +1,4 @@
+import { folderPaths } from "./mail-folder-tree.js";
 import { cachedDirectory, saveDirectory } from "./mail-cache.js";
 // A destination belongs to one mailbox, even in the combined inbox.
 export function moveButton(fetchImpl, mailbox, move) {
@@ -33,10 +34,10 @@ export function moveButton(fetchImpl, mailbox, move) {
     function show(folders) {
       options.replaceChildren();
       status.textContent = folders.length ? "" : "No folders available.";
-      for (const folder of folders) {
+      for (const folder of folderPaths(folders)) {
         const item = document.createElement("button");
         item.className = "ml-btn";
-        item.textContent = folder.name;
+        item.textContent = folder.path;
         item.onclick = async () => {
           options.inert = true;
           try {

@@ -70,7 +70,7 @@ const DIRECTORY = "samuelos-mail-directory-v1";
 function directoryRows(key, rows) {
   return rows.filter(row => typeof row?.id === "string").map(row => key === "accounts"
     ? { id: row.id, provider: row.provider, email: row.email, status: row.status }
-    : { id: row.id, name: row.name, unreadCount: row.unreadCount });
+    : { id: row.id, name: row.name, unreadCount: row.unreadCount, parentId: row.parentId, label: row.label });
 }
 
 export function cachedDirectory(key) {

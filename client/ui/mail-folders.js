@@ -1,3 +1,4 @@
+import { folderTree } from "./mail-folder-tree.js";
 import { cachedDirectory, saveDirectory } from "./mail-cache.js";
 import { updateMailBadge } from "../core/badge.js";
 import { farmVisible, watchFarm } from "./farm-mail.js";
@@ -64,8 +65,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     if (searchInput.value.trim()) onSearch(searchInput.value.trim());
   });
 
-  const list = document.createElement("div");
-  list.className = "ml-folder-list";
   const accountsList = document.createElement("div");
   accountsList.className = "ml-account-list";
   const tempList = document.createElement("div");
@@ -86,6 +85,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   let destroyed = false;
   const expanded = new Set();
   const remote = new Map();
+  const branches = new Set();
 
   async function loadFolders(account) {
     const key = "browse:" + account.id;
@@ -108,18 +108,16 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     const native = account.provider === "samuelos";
     const panel = document.createElement("div");
     panel.className = "ml-account-folders";
-    const rows = [{ id: "inbox", name: "Inbox" }];
-    if (account.provider !== "farm") rows.push({ id: "sent", name: "Sent" });
     const state = remote.get(account.id);
-    for (const folder of state?.rows || []) {
-      if (account.provider === "outlook" && /^(inbox|sent items|sent)$/i.test(folder.name)) continue;
-      rows.push({ id: "provider:" + folder.id, name: folder.name });
+    const roots = folderTree(native ? folders : state?.rows || [], account.provider);
+    const pinned = [{ id: "inbox", name: "Inbox" }, { id: "sent", name: "Sent" }];
+    for (const pin of pinned) {
+      const index = roots.findIndex(node => native ? node.id === pin.id :
+        account.provider === "outlook" && (pin.id === "inbox" ? /^inbox$/i : /^sent( items)?$/i).test(node.label));
+      const original = index < 0 ? null : roots.splice(index, 1)[0];
+      panel.append(branch({ ...original, ...pin, label: pin.name, children: original?.children || [] }, account, true));
     }
-    for (const folder of rows) {
-      const item = native && folders.find(f => f.id === folder.id) || folder;
-      panel.append(renderRow(item, account));
-    }
-    if (native) panel.append(list);
+    appendFolders(panel, roots, account, "root");
     if (state?.failed) {
       const note = document.createElement("button");
       note.type = "button";
@@ -188,7 +186,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
           }
         }
         paintAccounts();
-        accountsList.querySelectorAll?.(".ml-account-toggle")[index]?.focus({ preventScroll: true });
+        accountsList.querySelectorAll?.(".ml-account-toggle:not(.ml-branch-toggle)")[index]?.focus({ preventScroll: true });
       });
       line.append(toggle);
       if (open) accountsList.append(accountFolders(account));
@@ -272,23 +270,18 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     tempList.textContent = "";
     const heading = document.createElement("p");
     heading.className = "ml-sidebar-label";
-    heading.textContent = "Temporary";
-    tempList.append(heading);
-    if (sorted.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "ml-sidebar-note";
-      empty.textContent = "No addresses yet.";
-      tempList.append(empty);
-    } else {
-      for (const address of sorted) tempList.append(addressRow(address, nowSec));
-    }
+    heading.textContent = "Temporary addresses";
+    const header = document.createElement("div");
+    header.className = "ml-account-line ml-temp-heading";
     const create = document.createElement("button");
     create.type = "button";
     create.className = "ml-folder-row ml-address-new";
     create.setAttribute("aria-label", "New address");
     create.replaceChildren(lineIcon("plus", 18));
     create.addEventListener("click", () => onCreateAddress());
-    tempList.append(create);
+    header.append(heading, create);
+    tempList.append(header);
+    for (const address of sorted) tempList.append(addressRow(address, nowSec));
   }
 
   function renderRow(folder, account) {
@@ -312,29 +305,75 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     return row;
   }
 
-  function paint() {
-    list.textContent = "";
-    const order = JSON.parse(localStorage.getItem("mail.folderOrder") || "[]");
-    const rank = id => order.includes(id) ? order.indexOf(id) : order.length;
-    const rows = folders.filter(item => !["inbox", "sent"].includes(item.id))
-      .sort((a,b) => rank(a.id) - rank(b.id));
-    rows.forEach((folder) => {
-      const line = document.createElement("div");
-      line.className = "ml-ordered-folder";
-      line.dataset.id = folder.id;
-      line.append(renderRow(folder));
-      list.append(line);
+  function branch(node, account, pinned = false) {
+    const native = account.provider === "samuelos";
+    const wrap = document.createElement("div");
+    wrap.className = native && !pinned ? "ml-ordered-folder" : "ml-fixed-folder";
+    wrap.dataset.id = node.id;
+    const line = document.createElement("div");
+    line.className = "ml-account-line";
+    wrap.append(line);
+    const folder = { id: native || pinned ? node.id : "provider:" + node.id,
+      name: node.name, unreadCount: node.unreadCount };
+    const row = renderRow(folder, native && !pinned ? null : account);
+    row.firstChild.textContent = node.label;
+    if (!node.group) line.append(row);
+    if (!node.children.length) return wrap;
+
+    const key = JSON.stringify([account.id, node.id]);
+    const children = document.createElement("div");
+    children.className = "ml-folder-branch";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "ml-account-toggle ml-branch-toggle";
+    toggle.setAttribute("aria-label", node.label + " subfolders");
+    function show(open) {
+      children.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open && !children.childElementCount) appendFolders(children, node.children, account, node.id);
+    }
+    toggle.addEventListener("pointerdown", event => event.stopPropagation());
+    toggle.addEventListener("click", () => {
+      if (branches.has(key)) branches.delete(key);
+      else branches.add(key);
+      show(branches.has(key));
     });
-    makeSortable(list, {
-      group: "mail-folders",
+    if (node.group) {
+      const label = document.createElement("button");
+      label.type = "button";
+      label.className = "ml-folder-row";
+      label.textContent = node.label;
+      label.onclick = () => toggle.click();
+      line.append(label);
+    }
+    line.append(toggle);
+    wrap.append(children);
+    show(branches.has(key));
+    return wrap;
+  }
+
+  function appendFolders(panel, rows, account, parent) {
+    if (!rows.length) return;
+    const list = document.createElement("div");
+    list.className = "ml-folder-list";
+    panel.append(list);
+    const native = account.provider === "samuelos";
+    const key = parent === "root" ? "mail.folderOrder" : "mail.folderOrder." + parent;
+    if (native) {
+      let order = [];
+      try { order = JSON.parse(localStorage.getItem(key) || "[]"); } catch { /* Use server order. */ }
+      const rank = id => order.includes(id) ? order.indexOf(id) : order.length;
+      rows.sort((a,b) => rank(a.id) - rank(b.id));
+    }
+    for (const node of rows) list.append(branch(node, account));
+    if (native) makeSortable(list, {
+      group: "mail-folders-" + parent,
       dragButtons: true,
-      onReorder: () => localStorage.setItem("mail.folderOrder",
+      onReorder: () => localStorage.setItem(key,
         JSON.stringify([...list.children].map(row => row.dataset.id))),
     });
   }
 
-  // Show saved mail before account discovery makes a network round trip.
-  if (folders.length) paint();
   paintAccounts();
   paintAddresses();
   onSelectAccount("all");
@@ -401,7 +440,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     folders = foldersResult.value.folders;
     saveDirectory("personal", folders);
     updateMailBadge(foldersResult.value);
-    paint();
     paintAccounts();
   }
 
@@ -412,7 +450,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     activeId = folder;
     activeAccountId = account;
     activeAddressId = address;
-    paint();
     paintAccounts();
     paintAddresses(true);
   }
