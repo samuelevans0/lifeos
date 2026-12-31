@@ -1,5 +1,9 @@
 # Build log
 
+## 2026-12-31 Saved mail first and swipe to Trash
+
+Production 2ac94d00, rollback b2bb3f22. Commits 2fcb2d8 and 86bacd5. Restore account and folder names and list previews before refresh. All inboxes now seeds Personal too. No list fade. A left swipe in the unified and individual inboxes uses the existing move-to-Trash path. 988 tests and launch checks passed. Run scripts/verify-mail-reopen.mjs and scripts/verify-mail-sidebar.mjs with PLAYWRIGHT_DIR set to the quality directory. Chromium phone emulation verified the paused-network reopen, fresh mail and both trash requests with fixtures. The reported jump to Finances did not reproduce here. Physical iPhone unverified.
+
 ## 2026-12-31 Email-only notifications
 
 b951b7c adds account switches for email push, unread email badges and to-do push in Settings and Mail settings. Migration applied to both D1 databases. Production morning and to-do alerts off, email push on and badge off. Without push, badge updates on Mail refresh. Connected Gmail contributes the new batch on push, not a synced total.
