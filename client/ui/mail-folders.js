@@ -1,3 +1,4 @@
+import { cachedDirectory, saveDirectory } from "./mail-cache.js";
 import { updateMailBadge } from "../core/badge.js";
 import { farmVisible, watchFarm } from "./farm-mail.js";
 // The Mail sidebar: accounts, temporary addresses, then folders -- each with
@@ -72,24 +73,30 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   el.append(searchForm, accountsList, tempList);
 
-  let folders = [];
+  let folders = cachedDirectory("personal");
   let addresses = [];
   let activeId = null;
   let activeAccountId = "all";
   let activeAddressId = null;
-  let accounts = [];
+  let accounts = cachedDirectory("accounts");
+  let nativeEmail = accounts.find(a => a.provider === "samuelos")?.email || "LifeOS mail";
   let farm = null;
   let farmUnavailable = false;
 
+  let destroyed = false;
   const expanded = new Set();
   const remote = new Map();
 
   async function loadFolders(account) {
-    const state = { loading: true, rows: remote.get(account.id)?.rows };
+    const key = "browse:" + account.id;
+    const state = { loading: true, rows: remote.get(account.id)?.rows ?? cachedDirectory(key) };
     remote.set(account.id, state);
     try {
       const result = await fetchJson(fetchImpl, "/api/mail/accounts/" + encodeURIComponent(account.id) + "/folders?browse=1");
+      if (destroyed) return;
+      if (!Array.isArray(result.folders)) throw new Error("Missing folders");
       state.rows = result.folders;
+      saveDirectory(key, state.rows);
     } catch {
       state.failed = true;
     }
@@ -327,6 +334,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   }
 
   // Show saved mail before account discovery makes a network round trip.
+  if (folders.length) paint();
   paintAccounts();
   paintAddresses();
   onSelectAccount("all");
@@ -360,20 +368,22 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     return addresses;
   }
 
-  let nativeEmail = "LifeOS mail";
+
   async function refreshAccounts() {
     const [native, connected] = await Promise.allSettled([
       fetchJson(fetchImpl, "/api/mail/addresses"),
       fetchJson(fetchImpl, "/api/mail/accounts"),
     ]);
-    if (native.status === "fulfilled") {
+    if (destroyed) return;
+    if (native.status === "fulfilled" && Array.isArray(native.value?.addresses)) {
       const nativeAddresses = native.value.addresses || [];
       nativeEmail = nativeAddresses.length === 1 ? nativeAddresses[0].email : `${nativeAddresses.length} addresses`;
     }
-    const connectedAccounts = connected.status === "fulfilled"
+    const connectedAccounts = connected.status === "fulfilled" && Array.isArray(connected.value?.accounts)
       ? connected.value.accounts || []
       : accounts.filter(account => account.provider !== "samuelos");
     accounts = [{ id: "samuelos", provider: "samuelos", email: nativeEmail }, ...connectedAccounts];
+    if (Array.isArray(native.value?.addresses) && Array.isArray(connected.value?.accounts)) saveDirectory("accounts", accounts);
     paintAccounts();
     if (native.status === "rejected" && connected.status === "rejected") {
       console.error("mail accounts failed to load:", native.reason, connected.reason);
@@ -385,8 +395,11 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       fetchJson(fetchImpl, "/api/mail/folders"),
       refreshAccounts(),
     ]);
+    if (destroyed) return;
     if (foldersResult.status === "rejected") throw foldersResult.reason;
+    if (!Array.isArray(foldersResult.value.folders)) return;
     folders = foldersResult.value.folders;
+    saveDirectory("personal", folders);
     updateMailBadge(foldersResult.value);
     paint();
     paintAccounts();
@@ -411,6 +424,6 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     setActiveAddress(id) { highlight(null, null, id); },
     refresh,
     refreshAddresses,
-    destroy: stopWatching,
+    destroy() { destroyed = true; stopWatching(); },
   };
 }

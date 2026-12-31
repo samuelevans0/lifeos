@@ -15,6 +15,9 @@ async function fetchJson(fetchImpl, path, init) {
     error.status = response.status;
     throw error;
   }
+  if (path === "/api/mail/accounts" && !Array.isArray(body?.accounts)) throw new Error("Missing accounts");
+  if ((path.includes("/inbox") || path.startsWith("/api/mail/threads?")) && !Array.isArray(body?.threads))
+    throw new Error("Missing conversations");
   return body;
 }
 
@@ -186,6 +189,41 @@ function inboxShell(el, titleText, fetchImpl, preload, onTrash) {
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
       elements.copy.addEventListener(type, cancelHold);
     }
+    // Claim horizontal motion before the browser handles history navigation.
+    // A quick scroll, a cancelled touch or a long press must never trash mail.
+    let start, distance = 0;
+    const resetSwipe = () => {
+      start = null;
+      distance = 0;
+      elements.row.style.removeProperty("--trash-distance");
+    };
+    elements.row.addEventListener("touchstart", event => {
+      resetSwipe();
+      if (event.touches.length === 1 && !busy && !selected.size) start = event.touches[0];
+    }, { passive: true });
+    elements.row.addEventListener("touchmove", event => {
+      if (!start) return;
+      if (event.touches.length !== 1 || held || !event.cancelable) return resetSwipe();
+      const finger = event.touches[0];
+      const dx = start.clientX - finger.clientX;
+      const dy = Math.abs(finger.clientY - start.clientY);
+      if (!distance && Math.max(Math.abs(dx), dy) < 7) return;
+      if (!distance && dx <= dy) return resetSwipe();
+      event.preventDefault();
+      cancelHold();
+      distance = Math.max(0, dx);
+      elements.row.style.setProperty("--trash-distance", distance + "px");
+    }, { passive: false });
+    elements.row.addEventListener("touchcancel", resetSwipe);
+    elements.row.addEventListener("touchend", event => {
+      if (!start || !distance) return;
+      event.preventDefault();
+      const commit = distance >= Math.max(80, elements.row.clientWidth * 0.32);
+      resetSwipe();
+      if (!commit || busy || selected.size || !el.isConnected || visible.get(key)?.row !== elements.row) return;
+      drop([thread]);
+      onTrash([thread]);
+    }, { passive: false });
     elements.copy.addEventListener("contextmenu", (event) => event.preventDefault());
     elements.copy.addEventListener("click", () => {
       if (held) { held = false; return; }
@@ -311,7 +349,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
     if (!cached) return false;
     shell.clear();
     for (const thread of cached) shell.add(thread, onOpenThread);
-    setStatus(status, "");
+    setStatus(status, cached.length ? "" : "No email yet", !cached.length);
     return true;
   }
 
@@ -337,6 +375,12 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
       const rows = withoutTrashed(result.threads.map((thread) => ({
         ...thread, native, accountId: native ? null : account.id, accountEmail: null,
       })), requestedAt);
+      if (reset && result.partial) {
+        const seen = new Set(rows.map(threadKey));
+        for (const thread of getCachedInbox(`${account.id}:${folder}`) || []) {
+          if (!seen.has(threadKey(thread))) rows.push(thread);
+        }
+      }
       for (const thread of rows) shell.add(thread, onOpenThread);
       if (reset && !result.partial) saveCachedInbox(`${account.id}:${folder}`, rows);
       cursor = result.nextCursor || result.next_cursor || null;
@@ -362,7 +406,7 @@ export function mountConnectedInbox(el, { fetchImpl = fetch, preload, account, f
     load(true, showCached());
   });
   more.addEventListener("click", () => load());
-  retry.addEventListener("click", () => load(true));
+  retry.addEventListener("click", () => load(true, true));
   shell.setRefresh(() => load(true, true));
   load(true, showCached());
   // A background refresh leaves a selection alone; one he asked for (`force`) runs.
@@ -409,6 +453,8 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
       const failedDetails = [];
       let failed = 0;
       if (sources[0].status === "fulfilled") {
+        if (!sources[0].value.partial) saveCachedInbox("samuelos:inbox",
+          withoutTrashed((sources[0].value.threads || []).map(thread => ({ ...thread, native: true })), requestedAt));
         for (const thread of sources[0].value.threads || []) {
           threads.push({ ...thread, native: true, accountEmail: nativeEmail });
         }
@@ -476,6 +522,7 @@ export function mountAllInboxes(el, { fetchImpl = fetch, preload, onOpenNative, 
   shell.setRefresh(refresh);
   const saved = getCachedInbox(key);
   for (const thread of saved || []) shell.add(thread, thread.native ? onOpenNative : onOpenConnected);
+  if (saved && !saved.length) setStatus(status, "No email yet", true);
   refresh({ background: !!saved });
   return { drop: shell.drop, refresh: (options = {}) => options.background && !options.force && shell.hasSelection()
     ? Promise.resolve() : refresh(options), destroy: () => { destroyed = true; requestId++; } };

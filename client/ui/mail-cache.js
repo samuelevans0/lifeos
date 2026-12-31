@@ -26,9 +26,9 @@ function preview(row) {
   };
 }
 
-function storedEntries() {
+function storedEntries(key = STORAGE_KEY) {
   try {
-    const parsed = JSON.parse(storage()?.getItem(STORAGE_KEY) || "null");
+    const parsed = JSON.parse(storage()?.getItem(key) || "null");
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch { return {}; }
 }
@@ -64,7 +64,31 @@ export function dropCachedThreads(threads) {
   }
 }
 
+// Keep sidebar metadata separate from previews. Only persist display fields,
+// never provider credentials or the contents of temporary mailboxes.
+const DIRECTORY = "samuelos-mail-directory-v1";
+function directoryRows(key, rows) {
+  return rows.filter(row => typeof row?.id === "string").map(row => key === "accounts"
+    ? { id: row.id, provider: row.provider, email: row.email, status: row.status }
+    : { id: row.id, name: row.name, unreadCount: row.unreadCount });
+}
+
+export function cachedDirectory(key) {
+  const entry = storedEntries(DIRECTORY)[key];
+  const age = Date.now() - entry?.savedAt;
+  if (!(age >= 0 && age <= MAX_AGE_MS) || !Array.isArray(entry.rows)) return [];
+  return directoryRows(key, entry.rows);
+}
+
+export function saveDirectory(key, rows) {
+  if (!Array.isArray(rows)) return;
+  const entries = storedEntries(DIRECTORY);
+  entries[key] = { savedAt: Date.now(), rows: directoryRows(key, rows) };
+  try { storage()?.setItem(DIRECTORY, JSON.stringify(entries)); } catch { /* Optional cache. */ }
+}
+
 export function clearCachedInboxes() {
+  try { storage()?.removeItem(DIRECTORY); } catch { /* Storage may be unavailable. */ }
   memory.clear();
   try { storage()?.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
 }

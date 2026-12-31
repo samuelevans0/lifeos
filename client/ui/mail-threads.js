@@ -1,3 +1,4 @@
+import { getCachedInbox, saveCachedInbox } from "./mail-cache.js";
 // The thread list for whichever folder is selected. Each row: a selection
 // checkbox, the sender (plain, always readable) with the subject dimmer
 // beside it, a relative time, and -- on hover -- quick actions (mark
@@ -614,37 +615,46 @@ export function mountThreadList(el, { fetchImpl = fetch, folderId, onOpenThread,
     return row;
   }
 
-  async function refresh() {
-    const requestedAt = Date.now();
-    const result = await fetchJson(fetchImpl, `/api/mail/threads?folder_id=${encodeURIComponent(folderId)}`);
-    const threads = folderId === "trash" ? result.threads
-      : withoutTrashed(result.threads.map((thread) => ({ ...thread, native: true })), requestedAt);
+  const cacheKey = "samuelos:" + folderId;
+  let generation = 0;
+  function paintThreads(threads) {
     list.textContent = "";
     openSwipeRow = null;
     selected.clear();
     paintToolbar();
-    if (threads.length === 0) {
-      showEmpty();
-      if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
-      return;
-    }
+    if (!threads.length) showEmpty();
     for (const thread of threads) list.append(renderRow(thread));
+  }
+
+  async function refresh() {
+    const request = ++generation;
+    const requestedAt = Date.now();
+    const result = await fetchJson(fetchImpl, `/api/mail/threads?folder_id=${encodeURIComponent(folderId)}`);
+    if (request !== generation) return;
+    const rows = result.threads.map(thread => ({ ...thread, native: true }));
+    const threads = folderId === "trash" ? rows : withoutTrashed(rows, requestedAt);
+    saveCachedInbox(cacheKey, threads);
+    paintThreads(threads);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("samuelos:mail-change"));
   }
 
-  list.append(waitingRows());
+  const saved = getCachedInbox(cacheKey);
+  if (saved) paintThreads(saved);
+  else list.append(waitingRows());
   refresh().catch((err) => {
     console.error("thread list failed to load:", err);
     const error = document.createElement("p");
     error.className = "ml-note ml-note-bad";
     error.textContent = "Couldn't load this folder.";
-    list.replaceChildren(error);
+    if (saved?.length) list.append(error);
+    else list.replaceChildren(error);
   });
 
   return {
     refresh,
     drop,
     destroy() {
+      generation++;
       list.removeEventListener("click", onClick);
       list.removeEventListener("change", onCheckChange);
       if (mobile) {

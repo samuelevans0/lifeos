@@ -1,3 +1,4 @@
+import { cachedDirectory, saveDirectory } from "./mail-cache.js";
 // A destination belongs to one mailbox, even in the combined inbox.
 export function moveButton(fetchImpl, mailbox, move) {
   const button = document.createElement("button");
@@ -28,10 +29,9 @@ export function moveButton(fetchImpl, mailbox, move) {
       status.textContent = "Select conversations from one account.";
       return;
     }
-    try {
-      const res = await fetchImpl(accountId ? "/api/mail/accounts/" + encodeURIComponent(accountId) + "/folders" : "/api/mail/folders");
-      if (!res.ok) throw new Error();
-      const { folders } = await res.json();
+    const key = accountId ? "move:" + accountId : "personal";
+    function show(folders) {
+      options.replaceChildren();
       status.textContent = folders.length ? "" : "No folders available.";
       for (const folder of folders) {
         const item = document.createElement("button");
@@ -49,6 +49,16 @@ export function moveButton(fetchImpl, mailbox, move) {
         };
         options.append(item);
       }
+    }
+    const saved = cachedDirectory(key);
+    if (saved.length) show(saved);
+    try {
+      const res = await fetchImpl(accountId ? "/api/mail/accounts/" + encodeURIComponent(accountId) + "/folders" : "/api/mail/folders");
+      if (!res.ok) throw new Error();
+      const { folders } = await res.json();
+      if (!dialog.open || !Array.isArray(folders)) return;
+      saveDirectory(key, folders);
+      if (!options.inert) show(folders);
     } catch {
       status.textContent = "Couldn’t load folders. Close and retry.";
     }

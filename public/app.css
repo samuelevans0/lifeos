@@ -3296,6 +3296,13 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
   }
   .ml-title { min-width: 0; overflow: hidden; font-size: var(--t-lg); text-overflow: ellipsis; white-space: nowrap; }
   .ml-connected-heading { display: none; }
+  .ml-connected-row { position: relative; overflow: hidden; touch-action: pan-y; }
+  .ml-connected-row > * { translate: calc(-1 * var(--trash-distance, 0px)) 0; }
+  .ml-connected-row::after {
+    content: "Trash"; position: absolute; inset: 0 0 0 auto; pointer-events: none;
+    width: var(--trash-distance, 0px); overflow: hidden; display: grid; place-items: center;
+    font-weight: 700; background: var(--bad); color: var(--bg);
+  }
   .ml-connected-row { grid-template-columns: 2.75rem minmax(0, 1fr); gap: 0.65rem; padding: 0.7rem 0.8rem; }
   .ml-connected-check { display: none; }
   .ml-connected-toolbar { overflow-x: auto; }
