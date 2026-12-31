@@ -68,7 +68,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   const tempList = document.createElement("div");
   tempList.className = "ml-temp-list";
 
-  el.append(searchForm, accountsList, tempList, list);
+  el.append(searchForm, accountsList, tempList);
 
   let folders = [];
   let addresses = [];
@@ -78,6 +78,48 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
   let accounts = [];
   let farm = null;
   let farmUnavailable = false;
+
+  const expanded = new Set();
+  const remote = new Map();
+
+  async function loadFolders(account) {
+    const state = { loading: true };
+    remote.set(account.id, state);
+    try {
+      const result = await fetchJson(fetchImpl, "/api/mail/accounts/" + encodeURIComponent(account.id) + "/folders?browse=1");
+      state.rows = result.folders;
+    } catch {
+      state.failed = true;
+    }
+    state.loading = false;
+    paintAccounts();
+  }
+
+  function accountFolders(account) {
+    const native = account.provider === "samuelos";
+    const panel = document.createElement("div");
+    panel.className = "ml-account-folders";
+    const rows = [{ id: "inbox", name: "Inbox" }];
+    if (account.provider !== "farm") rows.push({ id: "sent", name: "Sent" });
+    const state = remote.get(account.id);
+    for (const folder of state?.rows || []) {
+      if (account.provider === "outlook" && /^(inbox|sent items|sent)$/i.test(folder.name)) continue;
+      rows.push({ id: "provider:" + folder.id, name: folder.name });
+    }
+    for (const folder of rows) {
+      const item = native && folders.find(f => f.id === folder.id) || folder;
+      panel.append(renderRow(item, account));
+    }
+    if (native) panel.append(list);
+    if (state?.loading || state?.failed) {
+      const note = document.createElement(state.failed ? "button" : "p");
+      note.className = state.failed ? "ml-folder-row" : "ml-sidebar-note";
+      note.textContent = state.failed ? "Retry loading folders" : "Loading folders…";
+      if (state.failed) note.onclick = () => loadFolders(account);
+      panel.append(note);
+    }
+    return panel;
+  }
 
   function paintAccounts() {
     accountsList.textContent = "";
@@ -93,14 +135,17 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       onSelectAccount("all");
     });
     accountsList.append(all);
-    for (const account of accounts) {
+    const visible = farm ? [...accounts, farm] : accounts;
+    for (const [index, account] of visible.entries()) {
       const row = document.createElement("button");
       row.type = "button";
+      const open = expanded.has(account.id);
+      row.setAttribute("aria-expanded", String(open));
       row.className = activeAccountId === account.id ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
       row.classList.add("ml-account-row");
       const provider = document.createElement("span");
       provider.className = "ml-account-provider";
-      provider.textContent = account.provider === "samuelos" ? "LifeOS" : account.provider === "gmail" ? "Gmail" : "Outlook";
+      provider.textContent = account.provider === "samuelos" ? "Personal" : account.provider === "farm" ? "Farm" : account.provider === "gmail" ? "Gmail" : "Outlook";
       const email = document.createElement("span");
       email.className = "ml-account-email";
       email.textContent = account.email;
@@ -114,18 +159,21 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
         row.append(warning);
       }
       row.addEventListener("click", () => {
-        onSelectAccount(account);
+        if (open) expanded.delete(account.id);
+        else {
+          expanded.add(account.id);
+          if (["gmail", "outlook"].includes(account.provider) && !remote.get(account.id)?.loading) {
+            loadFolders(account);
+          }
+        }
+        row.setAttribute("aria-expanded", String(!open));
+        paintAccounts();
+        accountsList.querySelectorAll?.(".ml-account-row")[index]?.focus({ preventScroll: true });
       });
       accountsList.append(row);
+      if (open) accountsList.append(accountFolders(account));
     }
-    if (farm) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = activeAccountId === farm.id ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
-      row.textContent = farm.email;
-      row.addEventListener("click", () => { if (farm && farmVisible()) onSelectAccount(farm); });
-      accountsList.append(row);
-    } else if (farmUnavailable) {
+    if (farmUnavailable) {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "ml-folder-row";
@@ -223,10 +271,10 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
     tempList.append(create);
   }
 
-  function renderRow(folder) {
+  function renderRow(folder, account) {
     const row = document.createElement("button");
     row.type = "button";
-    row.className = folder.id === activeId ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
+    row.className = folder.id === activeId && (account?.id ?? null) === activeAccountId ? "ml-folder-row ml-folder-row-active" : "ml-folder-row";
     row.dataset.id = folder.id;
     const name = document.createElement("span");
     name.textContent = folder.name;
@@ -238,7 +286,8 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
       row.append(badge);
     }
     row.addEventListener("click", () => {
-      onSelect(folder.id);
+      if (account) onSelectAccount(account, folder);
+      else onSelect(folder.id);
     });
     return row;
   }
@@ -351,7 +400,7 @@ export function mountFolderSidebar(el, { fetchImpl = fetch, onSelect, onSearch, 
 
   return {
     setActive(id) { highlight(id, null, null); },
-    setActiveAccount(id) { highlight(null, id, null); },
+    setActiveAccount(id, folder = "inbox") { highlight(folder, id, null); },
     // Forced: the highlight moved, which the list signature cannot see.
     setActiveAddress(id) { highlight(null, null, id); },
     refresh,

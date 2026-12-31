@@ -312,13 +312,14 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
     setMobileScreen("list");
   }
 
-  function selectAccount(account) {
+  function selectAccount(account, folder = { id: "inbox", name: "Inbox" }) {
     if (!canLeave()) return false;
     if (account.provider === "farm" && !farmVisible()) return selectAccount("all");
-    sidebarHandle?.setActiveAccount(account === "all" ? "all" : account.id);
+    sidebarHandle?.setActiveAccount(account === "all" ? "all" : account.id, folder.id);
     activeAccount = account;
-    listTitle = account === "all" ? "All inboxes" : account.email;
-    currentSelection = () => selectAccount(account);
+    listTitle = account === "all" ? "All inboxes" : folder.id === "inbox" ? account.email : folder.name;
+    currentSelection = () => selectAccount(account, folder);
+    const onFolder = next => selectAccount(account, next);
     closeMobileSidebar();
     clearThread();
     clearCompose();
@@ -334,8 +335,8 @@ export function mountMail(el, { fetchImpl = fetch } = {}) {
         fetchImpl, preload, onOpenNative: (thread) => openThread(thread.id, thread), onOpenConnected: openConnectedThread, onTrash: trash,
       })
       : account.provider === "samuelos"
-        ? mountNativeInbox(listEl, { fetchImpl, preload, account, onTrash: trash, onOpenThread: (thread) => openThread(thread.id, thread) })
-        : mountConnectedInbox(listEl, { fetchImpl, preload, account, onTrash: trash, onOpenThread: openConnectedThread });
+        ? mountNativeInbox(listEl, { fetchImpl, preload, account, folder, onFolder, onTrash: trash, onOpenThread: (thread) => openThread(thread.id, thread) })
+        : mountConnectedInbox(listEl, { fetchImpl, preload, account, folder, onFolder, onTrash: trash, onOpenThread: openConnectedThread });
     setMobileScreen("list");
   }
 
