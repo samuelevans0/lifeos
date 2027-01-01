@@ -4237,3 +4237,5 @@ Approved: preserve Home, check every app against a public-release standard, keep
 ## 2026-12-23 Gemini registration fixed
 
 Real Gemini setup failed with "The Google redirect URL was rejected by the server". Cause: Gemini registers six callbacks (three relay hosts, `/r/` and `/a/`) and one refused address refuses the whole request. `trimRegistration` keeps only the production `/r/` one. Known open risk on Google's side: some setups end at "Cannot Complete Request" with no token call.
+
+2027-01-01 Learn shipped from 51cf248 as 24b5c312, rollback d482981c. Five owner-only trails, Step 0, 474 stops, video chapters, synced bullet notes, credential links and achievements. 1,011 tests passed. Preview and live launch checks passed, signed-in preview verified note sync between two browsers. Tested 320/390/760/1280 widths. Real-device playback unverified.
