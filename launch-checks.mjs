@@ -138,6 +138,7 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await tile.waitFor({ timeout: 10000 });
     await page.waitForTimeout(500);
     const first = await tile.elementHandle();
+    if (await tile.evaluate((e) => e.offsetWidth > e.parentElement.clientWidth * 0.75)) fail('a multi-habit takes the whole row instead of one tile');
     await tile.locator('.habit-part-count').fill('49');
     await tile.locator('.habit-part-count').press('Enter');
     await tile.getByRole('button', { name: 'Increase 3x3' }).click();

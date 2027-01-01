@@ -31,6 +31,9 @@ function buildRow(habit, model, refresh, menus) {
 
   if (habit.kind === "multi") {
     row.classList.add("habit-row-multi");
+    // One grid column like any other tile, and about two parts per grid row,
+    // so ordinary tiles stack beside it instead of stretching.
+    row.style.gridRow = `span ${Math.ceil((habit.parts.length + 1) / 2)}`;
     const lines = partLines(habit, async (partId, value) => {
       try {
         await model.setPart(habit.id, partId, model.today(), value);
@@ -178,7 +181,7 @@ function buildRow(habit, model, refresh, menus) {
     const kindInput = document.createElement("select");
     kindInput.className = "habits-rename-input";
     kindInput.setAttribute("aria-label", `Type for ${habit.name}`);
-    for (const [value, label] of [["check", "Checkbox"], ["quantity", "Count"], ["multi", "Several counts"]]) {
+    for (const [value, label] of [["check", "Checkbox"], ["quantity", "Count"], ["multi", "Multi-habit"]]) {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
@@ -461,7 +464,7 @@ function buildAddForm(model, refresh) {
   quantityOption.textContent = "Count";
   const multiOption = document.createElement("option");
   multiOption.value = "multi";
-  multiOption.textContent = "Several counts";
+  multiOption.textContent = "Multi-habit";
   kindSelect.append(checkOption, quantityOption, multiOption);
   kindField.append(kindSelect);
 

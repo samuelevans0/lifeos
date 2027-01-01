@@ -49,7 +49,7 @@ One person: Samuel, on his iPhone (installed PWA) and his laptop. Nobody else si
 | Unlock on a new or signed-out device | Login screen | launch-checks: form renders, 16px field on phone |
 | See today at a glance (tasks, habits, reminders) | Home cards | preview: signed-in home renders, no sideways scroll |
 | Tick off today's habits | Habits card | preview: the card mounts without its error line, and a click keeps its tile so the animation plays once |
-| Track several counts as one habit (50 3x3 and 6 4x4) | Habits card, type "Several counts" | preview: create, type a count, step, finish, archive; `tests/client/habit-parts.test.js` |
+| Track several counts as one habit (50 3x3 and 6 4x4) | Habits card, type "Multi-habit" (a one-column tile in line with the others, Samuel 2027-01-01) | preview: tile width, create, type a count, step, finish, archive; `tests/client/habit-parts.test.js` |
 | Add, edit, complete a task in a couple of taps | To-do card (the only task list since 2026-12-15) | preview: add a task, read it on a second device |
 | Get reminders and the morning debrief on time, in his timezone | Minute tick, Web Push | production: `/api/health` lastTickAt under 10 min and `deliveredOk` (warn); monitor heartbeat 15 min with `ok_field` (alerts off since 2026-12-13); debrief time compared in the saved IANA timezone (server tests) |
 | Receive personal and temporary mail | lifeos-mail-relay | Check both catch-alls, separate signatures, invalid mailboxes, size limits and retries after a lost response. Keep the previous route until delivery succeeds. |

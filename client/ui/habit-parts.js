@@ -52,17 +52,23 @@ export function partLines(habit, onSet) {
         type: "text", inputMode: "numeric", maxLength: 6, autocomplete: "off",
       });
       input.setAttribute("aria-label", `${part.name} today, goal ${part.target}`);
+      const fit = () => { input.style.width = `${Math.max(1, input.value.length) + 0.5}ch`; };
+      input.addEventListener("input", fit);
       input.addEventListener("focus", () => input.select());
       input.addEventListener("keydown", (event) => { if (event.key === "Enter") input.blur(); });
       input.addEventListener("change", () => {
         if (/^\d+$/.test(input.value.trim())) set(input.value);
         else show();
       });
-      show = () => { input.value = String(current); };
-      const stepper = node("div", "habit-part-stepper");
-      const goal = node("span", "habit-part-goal", { textContent: `/ ${part.target}` });
-      stepper.append(step("−", "Decrease", -1), input, goal, step("+", "Increase", 1));
-      line.append(name, stepper);
+      show = () => { input.value = String(current); fit(); };
+      // The name and the count are one label, so a tap on either one types.
+      const words = node("label", "habit-part-words");
+      const amount = node("span", "habit-part-amount");
+      amount.append(input, node("span", "", { textContent: `/${part.target}` }));
+      words.append(name, amount);
+      const steps = node("div", "habit-part-steps");
+      steps.append(step("−", "Decrease", -1), step("+", "Increase", 1));
+      line.append(words, steps);
     }
     list.append(line);
     draw();
