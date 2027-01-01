@@ -197,7 +197,7 @@ async function habitsView({ habits }) {
     today,
     overall,
     habits: list.map((h) => ({
-      id: h.id, name: h.name, kind: h.kind, target: h.target, unit: h.unit,
+      id: h.id, name: h.name, kind: h.kind, target: h.target, unit: h.unit, step: h.step,
       done: h.done, value: h.value, streak: h.streak, frozen: h.frozen,
     })),
   };

@@ -97,3 +97,39 @@ describe("multi habits", () => {
     expect(back.parts).toBeUndefined();
   });
 });
+
+describe("how much + adds", () => {
+  it("defaults to 1 for habits and parts saved without a step", async () => {
+    const { store, model, id, read } = await cubing();
+    const { body } = await store.get(id);
+    await store.put("habit", id, { ...body, parts: body.parts.map(({ step, ...part }) => part) });
+    expect((await read()).parts.map((part) => part.step)).toEqual([1, 1]);
+    const old = await model.add({ name: "Water", kind: "quantity", target: 5, step: "" }, DAY);
+    expect((await model.load(DAY)).habits.find((habit) => habit.id === old).step).toBe(1);
+  });
+
+  it("keeps a step per habit and per part, and changes it without touching today's count", async () => {
+    const { model, id, read, three } = await cubing();
+    await model.setPart(id, three, DAY, 12);
+    const parts = (await read()).parts.map((part, i) => ({ ...part, step: i ? "2" : "0.5" }));
+    await model.editHabit(id, { kind: "multi", parts }, DAY);
+    expect((await read()).parts.map((part) => [part.step, part.value])).toEqual([[0.5, 12], [2, 0]]);
+
+    const water = await model.add({ name: "Water", kind: "quantity", target: 5, step: "0.5" }, DAY);
+    const habit = async () => (await model.load(DAY)).habits.find((item) => item.id === water);
+    await model.setQuantity(water, DAY, 4.5);
+    expect(await habit()).toMatchObject({ step: 0.5, value: 4.5, done: false });
+    await model.editHabit(water, { kind: "quantity", step: "0.25" }, DAY);
+    expect(await habit()).toMatchObject({ step: 0.25, value: 4.5 });
+    await model.setQuantity(water, DAY, 5);
+    expect((await habit()).done).toBe(true);
+  });
+
+  it("logs fractions without floating point noise and never below zero", async () => {
+    const { model, id, read, three } = await cubing();
+    await model.setPart(id, three, DAY, 0.1 + 0.2);
+    expect(values(await read())).toEqual([0.3, 0]);
+    await model.setPart(id, three, DAY, -2);
+    expect(values(await read())).toEqual([0, 0]);
+  });
+});

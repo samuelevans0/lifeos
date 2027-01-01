@@ -289,7 +289,7 @@ Panel {
         foreground: root.fg; fontFamily: root.fontFamily; bordered: true
         fontSize: Style.font.caption
         enabled: (row.habit.value || 0) > 0
-        onClicked: root.act(["habit-set", row.habit.id, String((row.habit.value || 0) - 1)])
+        onClicked: root.act(["habit-set", row.habit.id, String((row.habit.value || 0) - (row.habit.step || 1))])
       }
       Plain {
         anchors.verticalCenter: parent.verticalCenter
@@ -304,7 +304,7 @@ Panel {
         tooltipText: "One more"
         foreground: root.fg; fontFamily: root.fontFamily; bordered: true
         fontSize: Style.font.caption
-        onClicked: root.act(["habit-set", row.habit.id, String((row.habit.value || 0) + 1)])
+        onClicked: root.act(["habit-set", row.habit.id, String((row.habit.value || 0) + (row.habit.step || 1))])
       }
       Plain {
         anchors.verticalCenter: parent.verticalCenter

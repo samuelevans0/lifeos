@@ -1,6 +1,6 @@
 import { progressSharing } from "./life.js";
 import { makeSortable } from "./dnd.js";
-import { partLines, partsEditor } from "./habit-parts.js";
+import { partLines, partsEditor, stepInput } from "./habit-parts.js";
 import { lineIcon } from "./line-icon.js";
 import { progressRing } from "./progress-ring.js";
 
@@ -16,8 +16,8 @@ import { progressRing } from "./progress-ring.js";
 
 // What a row is built around. Everything else (done, value, streak) is
 // repainted in place.
-function rowShape({ id, name, kind, target, unit, parts }) {
-  return JSON.stringify([id, name, kind, target, unit, parts?.map((part) => [part.id, part.name, part.target])]);
+function rowShape({ id, name, kind, target, unit, step, parts }) {
+  return JSON.stringify([id, name, kind, target, unit, step, parts?.map((part) => [part.id, part.name, part.target, part.step])]);
 }
 
 function buildRow(habit, model, refresh, menus) {
@@ -54,7 +54,7 @@ function buildRow(habit, model, refresh, menus) {
     minus.textContent = "−";
     minus.setAttribute("aria-label", `Decrease ${habit.name}`);
     minus.addEventListener("click", async () => {
-      await model.setQuantity(habit.id, model.today(), Math.max(0, habit.value - 1));
+      await model.setQuantity(habit.id, model.today(), Math.max(0, habit.value - habit.step));
       await refresh();
     });
 
@@ -72,7 +72,7 @@ function buildRow(habit, model, refresh, menus) {
     plus.textContent = "+";
     plus.setAttribute("aria-label", `Increase ${habit.name}`);
     plus.addEventListener("click", async () => {
-      await model.setQuantity(habit.id, model.today(), habit.value + 1);
+      await model.setQuantity(habit.id, model.today(), habit.value + habit.step);
       await refresh();
     });
 
@@ -210,6 +210,12 @@ function buildRow(habit, model, refresh, menus) {
     quantityRow.append(targetInput, unitInput);
     form.append(quantityRow);
 
+    const stepRow = document.createElement("label");
+    stepRow.className = "habits-step-field";
+    const stepEdit = stepInput("habits-rename-input", habit.step);
+    stepRow.append("Each + adds", stepEdit);
+    form.append(stepRow);
+
     const parts = partsEditor();
     parts.set(habit.parts || (habit.kind === "quantity" ? [{ name: habit.unit || habit.name, target: habit.target }] : []));
     form.append(parts.el);
@@ -221,7 +227,7 @@ function buildRow(habit, model, refresh, menus) {
 
     function syncKindFields() {
       const isQuantity = kindInput.value === "quantity";
-      quantityRow.hidden = !isQuantity;
+      quantityRow.hidden = stepRow.hidden = stepEdit.disabled = !isQuantity;
       targetInput.required = isQuantity;
       parts.el.hidden = parts.el.disabled = kindInput.value !== "multi";
     }
@@ -257,6 +263,7 @@ function buildRow(habit, model, refresh, menus) {
         if (kindInput.value === "quantity") {
           fields.target = targetInput.value;
           fields.unit = unitInput.value;
+          fields.step = stepEdit.value;
         }
         if (kindInput.value === "multi") fields.parts = parts.read();
         // model.today(), never new Date(): today is re-stamped against the
@@ -486,12 +493,20 @@ function buildAddForm(model, refresh) {
   unitField.append(unitInput);
   unitField.hidden = true;
 
+  const stepField = field("Each + adds");
+  const step = stepInput("habits-add-input", 1);
+  step.defaultValue = "1"; // what form.reset() goes back to
+  step.id = "habits-add-step";
+  stepField.firstChild.htmlFor = step.id;
+  stepField.append(step);
+
   const parts = partsEditor();
 
   function syncKindFields() {
     const isQuantity = kindSelect.value === "quantity";
     targetField.hidden = !isQuantity;
     unitField.hidden = !isQuantity;
+    stepField.hidden = step.disabled = !isQuantity;
     parts.el.hidden = parts.el.disabled = kindSelect.value !== "multi";
   }
   kindSelect.addEventListener("change", syncKindFields);
@@ -503,7 +518,7 @@ function buildAddForm(model, refresh) {
   submit.className = "habits-add-submit";
   submit.textContent = "Add";
 
-  form.append(nameField, kindField, targetField, unitField, parts.el, submit);
+  form.append(nameField, kindField, targetField, unitField, stepField, parts.el, submit);
 
   toggleButton.addEventListener("click", () => {
     form.hidden = !form.hidden;
@@ -523,6 +538,7 @@ function buildAddForm(model, refresh) {
           kind: kindSelect.value,
           target: Number(targetInput.value),
           unit: unitInput.value.trim() || null,
+          step: step.value,
           parts: parts.read(),
         },
         model.today(),

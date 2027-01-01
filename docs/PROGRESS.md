@@ -1,5 +1,9 @@
 # Build log
 
+## 2027-01-01 Choose how much each + adds
+
+Live a55f2d5f, rollback d43a903f. Count habits and each count in a Multi-habit have an "Each + adds" field in the add and edit forms (`step`, blank = 1, decimals allowed, used by − too). Counts may be fractional, goals stay whole. Samuel's call: each Multi-habit row looks like a count habit, − on the left, name over count in the middle, + on the right. An open ⋯ menu no longer sits under the next tile on desktop. 1001 tests and both launch checks passed. Checked in Chromium at 1240, 390 and 320 px, not on a real iPhone. The laptop widget source uses the step too, but is untested and not installed.
+
 ## 2027-01-01 Multi-habits sit in line
 
 Live f1ecc2ad, rollback bee58103 (same code, deployed by GitHub). For the previous design redeploy commit b0f17a6. Commits e7f6e70 and 30671a5. Samuel's call: "Several counts" is now called "Multi-habit" and is an ordinary one-column tile. Each part is a row with its name and count on the left and − + on the right. It spans enough grid rows for ordinary tiles to stack beside it. The launch check fails if the tile goes wide again. 998 tests passed. Checked in Chromium at 1240, 390 and 320 px, not on a real iPhone.

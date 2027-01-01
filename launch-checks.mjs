@@ -132,6 +132,7 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await form.locator('select').selectOption('multi');
     await form.locator('.habit-parts-name').nth(0).fill('3x3');
     await form.locator('.habit-parts-goal').nth(0).fill('50');
+    await form.locator('.habit-parts-step').nth(0).fill('0.5');
     await form.locator('.habit-parts-name').nth(1).fill('4x4');
     await form.locator('button[type=submit]').click();
     const tile = habits.locator('.habit-row-multi').filter({ hasText: multi });
@@ -139,9 +140,12 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await page.waitForTimeout(500);
     const first = await tile.elementHandle();
     if (await tile.evaluate((e) => e.offsetWidth > e.parentElement.clientWidth * 0.75)) fail('a multi-habit takes the whole row instead of one tile');
-    await tile.locator('.habit-part-count').fill('49');
+    await tile.locator('.habit-part-count').fill('49.5');
     await tile.locator('.habit-part-count').press('Enter');
+    const line = await tile.locator('.habit-part').first().evaluate((e) => [...e.children].map((c) => c.textContent[0]).join(''));
+    if (line !== '−3+') fail('a multi-habit line is not minus, name, plus');
     await tile.getByRole('button', { name: 'Increase 3x3' }).click();
+    if (await tile.locator('.habit-part-count').inputValue() !== '50') fail('+ did not add the chosen amount');
     await tile.locator('input.check').click();
     await habits.locator('.habit-row-done').filter({ hasText: multi }).waitFor({ timeout: 10000 });
     if (!(await first.evaluate((e) => e.isConnected))) fail('a habit click rebuilt its tile, so its animation plays twice');

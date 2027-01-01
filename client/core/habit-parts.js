@@ -10,12 +10,23 @@ export const MAX_PARTS = 12;
 
 const whole = (value) => Math.max(0, Math.trunc(Number(value)) || 0);
 
+// A count may be a fraction (half a litre). Two decimals also keeps 0.1 + 0.2
+// from being logged as 0.30000000000000004.
+export const amount = (value) => {
+  const rounded = Math.round(Number(value) * 100) / 100;
+  return Number.isFinite(rounded) ? Math.max(0, rounded) : 0;
+};
+
+// How much one press of + or - moves a count. Blank or nonsense means 1.
+export const cleanStep = (value) => amount(value) || 1;
+
 export function cleanParts(parts) {
   return (Array.isArray(parts) ? parts : [])
     .map((part) => ({
       id: part.id || crypto.randomUUID(),
       name: String(part.name ?? "").trim(),
       target: Math.max(1, whole(part.target)),
+      step: cleanStep(part.step),
     }))
     .filter((part) => part.name)
     .slice(0, MAX_PARTS);
@@ -26,14 +37,14 @@ export function cleanParts(parts) {
 export function partCounts(habit, entry) {
   const full = !entry?.counts && isComplete(habit, entry);
   return Object.fromEntries((habit.parts || []).map((part) =>
-    [part.id, full ? part.target : whole(entry?.counts?.[part.id])]));
+    [part.id, full ? part.target : amount(entry?.counts?.[part.id])]));
 }
 
 export function partsEntry(parts, counts) {
-  const done = parts.length > 0 && parts.every((part) => whole(counts[part.id]) >= part.target);
+  const done = parts.length > 0 && parts.every((part) => amount(counts[part.id]) >= part.target);
   return {
     value: done ? 1 : 0,
     metTarget: done,
-    counts: Object.fromEntries(parts.map((part) => [part.id, whole(counts[part.id])])),
+    counts: Object.fromEntries(parts.map((part) => [part.id, amount(counts[part.id])])),
   };
 }

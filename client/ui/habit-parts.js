@@ -1,4 +1,4 @@
-import { MAX_PARTS } from "../core/habit-parts.js";
+import { amount, MAX_PARTS } from "../core/habit-parts.js";
 
 function node(tag, className, props = {}) {
   const el = document.createElement(tag);
@@ -6,7 +6,13 @@ function node(tag, className, props = {}) {
   return Object.assign(el, props);
 }
 
-// One line per part on the tile. A goal of 1 is a checkbox; anything larger
+// The "each + adds" field, shared by count habits and parts.
+export function stepInput(className, value = 1) {
+  return node("input", className, { type: "number", min: "0.01", max: "999999", step: "any", inputMode: "decimal", value });
+}
+
+// One line per part on the tile, laid out like a count habit: - on the left,
+// the name and count in the middle, + on the right. A goal of 1 is a checkbox; anything larger
 // is a stepper whose number can be typed, since nobody taps + fifty times.
 // onSet(partId, value) saves and refreshes. Returns { el, paint(parts) }.
 export function partLines(habit, onSet) {
@@ -19,7 +25,7 @@ export function partLines(habit, onSet) {
     let show;
 
     async function set(next) {
-      current = Math.max(0, Math.trunc(Number(next)) || 0);
+      current = amount(next);
       draw();
       saving += 1;
       try {
@@ -49,7 +55,7 @@ export function partLines(habit, onSet) {
         return button;
       };
       const input = node("input", "habit-part-count", {
-        type: "text", inputMode: "numeric", maxLength: 6, autocomplete: "off",
+        type: "text", inputMode: "decimal", maxLength: 9, autocomplete: "off",
       });
       input.setAttribute("aria-label", `${part.name} today, goal ${part.target}`);
       const fit = () => { input.style.width = `${Math.max(1, input.value.length) + 0.5}ch`; };
@@ -57,18 +63,17 @@ export function partLines(habit, onSet) {
       input.addEventListener("focus", () => input.select());
       input.addEventListener("keydown", (event) => { if (event.key === "Enter") input.blur(); });
       input.addEventListener("change", () => {
-        if (/^\d+$/.test(input.value.trim())) set(input.value);
+        const typed = input.value.trim().replace(",", ".");
+        if (/^(\d+\.?\d*|\.\d+)$/.test(typed)) set(typed);
         else show();
       });
       show = () => { input.value = String(current); fit(); };
       // The name and the count are one label, so a tap on either one types.
       const words = node("label", "habit-part-words");
-      const amount = node("span", "habit-part-amount");
-      amount.append(input, node("span", "", { textContent: `/${part.target}` }));
-      words.append(name, amount);
-      const steps = node("div", "habit-part-steps");
-      steps.append(step("−", "Decrease", -1), step("+", "Increase", 1));
-      line.append(words, steps);
+      const total = node("span", "habit-part-amount");
+      total.append(input, node("span", "", { textContent: `/${part.target}` }));
+      words.append(name, total);
+      line.append(step("−", "Decrease", -part.step), words, step("+", "Increase", part.step));
     }
     list.append(line);
     draw();
@@ -84,7 +89,7 @@ export function partLines(habit, onSet) {
   return { el: list, paint: (parts) => painters.forEach((paint, i) => paint(parts[i].value)) };
 }
 
-// The create/edit list: a name and a goal per line. A fresh blank line
+// The create/edit list: a name per line, then its goal and step once named. A fresh blank line
 // appears as soon as the last one is used, and blank lines are ignored.
 export function partsEditor() {
   const el = node("fieldset", "habit-parts-editor");
@@ -108,7 +113,13 @@ export function partsEditor() {
       type: "number", min: "1", max: "999999", step: "1", inputMode: "numeric",
       value: part.target ?? "", placeholder: first ? "20" : "1",
     });
-    goal.setAttribute("aria-label", "Daily goal");
+    const step = stepInput("habits-add-input habit-parts-step", part.step);
+    const amounts = node("div", "habit-parts-amounts");
+    for (const [text, input] of [["Goal", goal], ["Each + adds", step]]) {
+      const label = node("label", "habits-step-field", { textContent: text });
+      label.append(input);
+      amounts.append(label);
+    }
     const remove = node("button", "habit-parts-remove", { type: "button", textContent: "×" });
     remove.setAttribute("aria-label", "Remove this part");
     remove.addEventListener("click", () => {
@@ -117,7 +128,7 @@ export function partsEditor() {
       nameOf(rows().at(-1)).focus();
     });
     name.addEventListener("input", grow);
-    row.append(name, goal, remove);
+    row.append(name, remove, amounts);
     lines.append(row);
   }
 
@@ -132,6 +143,7 @@ export function partsEditor() {
       id: row.dataset.partId || undefined,
       name: nameOf(row).value.trim(),
       target: goalOf(row).value,
+      step: row.querySelector(".habit-parts-step").value,
     }))
     .filter((part) => part.name);
 
