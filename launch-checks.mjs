@@ -162,6 +162,15 @@ export default async ({ page, context, url, view, fail, warn }) => {
   await page.locator('.ln-paths a[href="#/learn/coding"]').click();
   await page.locator('[data-course="gh-intro-github"] [data-lesson="create-a-branch"]').waitFor();
   if (await page.locator(".ln-paths a").count() !== 5) fail("Missing Learn path");
+  if (view === "phone") {
+    const covered = await page.evaluate(() => document.elementFromPoint(2, innerHeight - 4)?.closest(".learn-panel") != null);
+    if (!covered) fail("Home is visible below Learn");
+    const home = page.locator('.tile[data-app="home"]');
+    await home.press("Alt+ArrowRight");
+    if (await home.evaluate(el => el.previousElementSibling?.dataset.app) !== "learn") fail("Home did not move in the phone dock");
+    await home.press("Alt+ArrowLeft");
+    if (await home.evaluate(el => el.previousElementSibling !== null)) fail("Home did not return to the first position");
+  }
   await page.locator('.ln-header a[href="#/learn/trophies"]').click();
   await page.locator('.ln-proof').first().waitFor();
   await page.locator('.tile[data-app="home"]').click();

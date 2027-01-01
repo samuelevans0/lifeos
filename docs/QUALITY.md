@@ -276,3 +276,7 @@ On phone and desktop, Mail settings and general Settings show separate switches 
 - Only the owner sees Learn. Check direct links, all five paths, later courses, required and optional steps, and names while locked. Learning order is advisory.
 - Test starting and undoing lessons, project stops, Continue, a chapter embed and its external fallback, achievements and HTTPS credential links. Provider playback and credentials are external.
 - On narrow and wide screens type, split, indent and paste bullets, then navigate immediately. Exercise failed reads, pending edits, independent device progress, conflicts, and export/restore. Learn uses the authenticated records sync and existing nightly D1 backup. Offline edits need to sync before that backup can include them.
+
+### Phone dock
+- Long press and drag any app, including Home. A drop must not navigate. Check cancellation, ordinary taps, Alt+Left/Right, account-local persistence, hidden apps, and rotation back from the original desktop order.
+- Learn paints the entire phone viewport behind the dock. The footer remains above the dock. Check the bottom corners for Home content.

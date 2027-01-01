@@ -63,9 +63,10 @@ export function phoneDock(tiles) {
     suppress = false;
     const button = e.target.closest(".tile");
     if (!button) return;
+    button.setPointerCapture(e.pointerId);
     drag = { button, id: e.pointerId, x: e.clientX, y: e.clientY, before: [...tiles.children] };
     drag.timer = setTimeout(() => {
-      if (!tiles.hasPointerCapture(e.pointerId) && !button.hasPointerCapture(e.pointerId) && !tiles.isConnected) return;
+      if (!tiles.isConnected || !button.hasPointerCapture(e.pointerId)) return finish(false);
       // Capture on the stationary parent so moving a button cannot interrupt the gesture.
       tiles.setPointerCapture(e.pointerId);
       drag.active = suppress = true;
@@ -88,7 +89,7 @@ export function phoneDock(tiles) {
   });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
     tiles.addEventListener(type, e => {
-      if (drag?.id === e.pointerId && (type !== "lostpointercapture" || e.target === tiles)) finish(type === "pointerup");
+      if (drag?.id === e.pointerId && (type !== "lostpointercapture" || !drag.active || e.target === tiles)) finish(type === "pointerup");
     });
   }
   tiles.addEventListener("click", e => {
