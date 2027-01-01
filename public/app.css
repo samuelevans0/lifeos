@@ -3725,7 +3725,8 @@ textarea.tm-input { resize: vertical; line-height: 1.5; }
 .habit-completed .check,.todo-check:checked,.ml-connected-row-selected .ml-connected-avatar { animation:habit-hit .36s ease-out; }
 .habit-row { transition:scale .18s ease, background-color .18s ease; }
 .habit-row:not(.dragging):active { scale:.97; }
-.habit-row:not(.dragging):active .check { animation:habit-press .26s ease-out; }
+/* Touch only: with a mouse this ran just before the completion animation, so one click pulsed twice. */
+@media (hover: none) { .habit-row:not(.dragging):active .check { animation:habit-press .26s ease-out; } }
 @keyframes habit-press { 45% { scale:1.13; } }
 .dragging { transition:none; }
 .ml-connected-row { transition:background-color .2s ease; }

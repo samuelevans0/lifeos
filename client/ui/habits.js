@@ -13,11 +13,17 @@ import { progressRing } from "./progress-ring.js";
 // only, never `innerHTML`.
 // ---------------------------------------------------------------------------
 
+// What a row is built around. Everything else (done, value, streak) is
+// repainted in place.
+function rowShape({ id, name, kind, target, unit }) {
+  return JSON.stringify([id, name, kind, target, unit]);
+}
+
 function buildRow(habit, model, refresh, menus) {
   const row = document.createElement("li");
   row.className = "habit-row";
-  row.classList.toggle("habit-row-done", habit.done);
   row.dataset.id = habit.id;
+  let paintControl;
 
   const control = document.createElement("div");
   control.className = "habit-control";
@@ -39,9 +45,11 @@ function buildRow(habit, model, refresh, menus) {
 
     const value = document.createElement("span");
     value.className = "habit-qty";
-    value.textContent = habit.unit
-      ? `${habit.value}/${habit.target} ${habit.unit}`
-      : `${habit.value}/${habit.target}`;
+    paintControl = () => {
+      value.textContent = habit.unit
+        ? `${habit.value}/${habit.target} ${habit.unit}`
+        : `${habit.value}/${habit.target}`;
+    };
 
     const plus = document.createElement("button");
     plus.type = "button";
@@ -59,15 +67,25 @@ function buildRow(habit, model, refresh, menus) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "habit-checkbox check";
-    checkbox.checked = habit.done;
     checkbox.setAttribute("aria-label", habit.name);
-    // Disabled while it saves, so a double tap cannot tick and untick.
+    // Ignored while it saves, so a double tap cannot tick and untick. Not
+    // `disabled`: that drops the hover style and fades it back in afterwards.
+    let saving = false;
+    paintControl = () => { if (!saving) checkbox.checked = habit.done; };
+    checkbox.addEventListener("click", (event) => { if (saving) event.preventDefault(); });
     checkbox.addEventListener("change", async () => {
-      checkbox.disabled = true;
+      saving = true;
       row.classList.toggle("habit-row-done", checkbox.checked);
-      await model.toggle(habit.id, model.today());
-      await refresh(checkbox.checked ? habit.id : null);
+      row.classList.toggle("habit-completed", checkbox.checked);
+      try {
+        await model.toggle(habit.id, model.today());
+      } finally {
+        saving = false;
+        await refresh();
+      }
     });
+    // A later press must not replay the completion animation.
+    row.addEventListener("pointerdown", () => row.classList.remove("habit-completed"));
     control.append(checkbox);
 
     // The whole tile is the button. More than 5px of movement was a drag or
@@ -116,6 +134,15 @@ function buildRow(habit, model, refresh, menus) {
     streak.dataset.level = streakLevel(habit.streak);
 
     info.append(nameRow, streak);
+  }
+
+  function paint() {
+    row.classList.toggle("habit-row-done", habit.done);
+    paintControl();
+    const streak = info.querySelector(".habit-streak"); // absent while editing
+    if (!streak) return;
+    streak.textContent = streakText(habit.streak) || "0 day streak";
+    streak.dataset.level = streakLevel(habit.streak);
   }
 
   // Edit form. The type is editable as well as the name, goal and unit, so a
@@ -215,6 +242,7 @@ function buildRow(habit, model, refresh, menus) {
         // same one definition.
         await model.editHabit(habit.id, fields, model.today());
         await refresh();
+        if (form.isConnected) renderInfo(); // saved with nothing changed
       } finally {
         save.disabled = false;
       }
@@ -225,6 +253,7 @@ function buildRow(habit, model, refresh, menus) {
   }
 
   renderInfo();
+  paint();
 
   // Archive control: the CRITICAL gap the final whole-branch review closed
   // (item 3 there) -- archive() existed on the model with no call site
@@ -357,7 +386,15 @@ function buildRow(habit, model, refresh, menus) {
 
   row.append(control, info, menuWrap);
 
-  return row;
+  const shape = rowShape(habit);
+  return {
+    el: row,
+    fits: (next) => rowShape(next) === shape,
+    update(next) {
+      Object.assign(habit, next);
+      paint();
+    },
+  };
 }
 
 function buildAddForm(model, refresh) {
@@ -516,7 +553,8 @@ export async function mountHabits(el, model) {
   const share = progressSharing(peers);
   const menus = { close: null };
   let shownDay;
-  async function refresh(completedId) {
+  let rows = [];
+  async function refresh() {
     await model.readDayStart();
     const today = model.today();
     const state = await model.load(today);
@@ -530,14 +568,22 @@ export async function mountHabits(el, model) {
     caption.textContent = frozen ? `${state.overall} Day Streak` : streakText(state.overall) || "0 day streak";
     caption.dataset.level = streakLevel(state.overall);
     menus.close?.();
+    // Same habits in the same order: keep the tiles. A replaced tile under a
+    // mouse pointer replays its hover animation on every click.
+    if (rows.length > 0 && rows.length === state.habits.length && list.children.length === rows.length
+      && rows.every((row, i) => list.children[i] === row.el && row.fits(state.habits[i]))) {
+      rows.forEach((row, i) => row.update(state.habits[i]));
+      return;
+    }
+    rows = [];
     list.textContent = "";
     if (state.habits.length === 0) {
       list.append(empty);
     } else {
       for (const habit of state.habits) {
         const row = buildRow(habit, model, refresh, menus);
-        if (habit.done && habit.id === completedId) row.classList.add("habit-completed");
-        list.append(row);
+        rows.push(row);
+        list.append(row.el);
       }
 
       // Wired on the CONTAINER, once, rather than on every row -- the same
