@@ -1,3 +1,4 @@
+import { mountLearn } from "./ui/learn.js";
 import { account, bindAccount, owner, ownerName, visible, life, key as prefKey } from "./core/account.js";
 import { trainingFeatures, updateTrainingVisibility } from "./core/training-features.js";
 // App entry: boot, unlock, route (per the plan's directory map). Task 12
@@ -217,6 +218,7 @@ const CARDS = [
 
 // Secondary destinations share the parent app's active tab.
 const DOCK = [
+  { id: "learn", label: "Learn", enabled: true },
   { id: "mail", label: "Mail", enabled: true },
   { id: "gym", label: "Gym", enabled: true },
   { id: "finances", label: "Finances", enabled: true },
@@ -497,6 +499,14 @@ function closeMail() {
 // the task brief) and every later hashchange, so a direct link, the dock
 // tile, and the in-screen close button all funnel through one decision
 // instead of three independently-maintained ones.
+let learn;
+function closeLearn() {
+  if (!learn) return;
+  learn.destroy();
+  learn = null;
+  setOverlayOpen(false);
+}
+
 function syncOverlaysWithHash() {
   if (!shellHandle) return;
   if (mailOpen && location.hash !== "#/mail" && mailUnmount?.canLeave && !mailUnmount.canLeave()) {
@@ -508,6 +518,17 @@ function syncOverlaysWithHash() {
   // tile and an in-screen close button must all funnel through the same place.
   // Phase 4 hangs two more things off that same decision: the dock's active
   // tile, and the body scroll lock (via each open/close function).
+  if (/^#\/learn(?:\/|$)/.test(location.hash) && visible("learn")) {
+    closeSettings(); closeGym(); closeWishlist(); closeMail(); closeFinances();
+    if (!learn) {
+      setOverlayOpen(true);
+      learn = mountLearn(getStore());
+    }
+    learn.navigate();
+    shellHandle.setActiveApp("learn");
+    return;
+  }
+  closeLearn();
   const target = location.hash.match(/^#\/(?:settings\/)?(gym|mail|finances|wishlist)$/)?.[1];
   if ((target && !visible(target)) || (location.hash === "#/gym" && !Object.values(trainingFeatures()).some(Boolean))) {
     location.hash = "#/";
@@ -568,6 +589,7 @@ function onNavigate(id) {
     if (!document.body.classList.contains("app-open")) root.querySelector(".grid")?.scrollTo({ top: 0 });
     location.hash = "#/";
   }
+  if (id === "learn") location.hash = "#/learn";
   if (id === "settings") location.hash = "#/settings";
   if (id === "mail") location.hash = "#/mail";
   if (id === "gym") location.hash = "#/gym";
@@ -655,7 +677,7 @@ function wireSync(store, shell) {
     // PWA install, a new browser, cleared site data), the cards paint from
     // an empty store, the pull writes every row, and without this nothing
     // re-reads until the app is reopened.
-    onApplied: refreshCards,
+    onApplied: () => { learn?.refresh(); return refreshCards(); },
   });
 
   // Every local add/edit/delete now nudges the same cycle onWake() below
@@ -819,6 +841,7 @@ function enterShell(offline) {
 }
 
 function mountLoginScreen() {
+  closeLearn();
   shellHandle = null;
   shellOffline = false;
   todoHandle?.destroy();

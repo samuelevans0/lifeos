@@ -27,8 +27,8 @@ function field(label) {
 }
 export function accountSettings(section) {
   const box = section("Features");
-  for (const [id,title] of [["habits","Habits"],["todo","To-do"],["gym","Workouts"],["finances","Finances"],["wishlist","Wishlist"],["mail","Mail"]]) {
-    if (!owner && id === "mail") continue;
+  for (const [id,title] of [["habits","Habits"],["todo","To-do"],["gym","Workouts"],["finances","Finances"],["wishlist","Wishlist"],["mail","Mail"],["learn","Learn"]]) {
+    if (!owner && (id === "mail" || id === "learn")) continue;
     const label = node("label","settings-toggle-row");
     const toggle = node("input","settings-checkbox check");
     toggle.type = "checkbox";

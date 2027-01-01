@@ -94,9 +94,9 @@ export function createLearnModel(store, now = () => Date.now()) {
       await store.put(COURSE_TYPE, courseRecord(courseId), { ...body, steps });
     },
 
-    async setEarned(courseId, earned) {
+    async setEarned(courseId, earned, url = "") {
       const body = (await store.get(courseRecord(courseId)))?.body || {};
-      await store.put(COURSE_TYPE, courseRecord(courseId), { ...body, earnedAt: earned ? now() : null });
+      await store.put(COURSE_TYPE, courseRecord(courseId), { ...body, earnedAt: earned ? body.earnedAt || now() : null, url: earned ? url : "" });
     },
 
     async note(courseId, lessonId) {
@@ -111,7 +111,6 @@ export function createLearnModel(store, now = () => Date.now()) {
         if (stored) await store.remove(id);
         return;
       }
-      if (stored && JSON.stringify(stored.body?.items) === JSON.stringify(clean)) return;
       await store.put(NOTE_TYPE, id, { items: clean });
     },
   };

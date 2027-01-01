@@ -6,7 +6,7 @@ export const ownerName = meta("life-owner-name", "Samuel");
 export const account = /^[a-z][a-z0-9_-]{2,29}$/.test(stored || "") ? stored : ownerAccount;
 export const owner = account === ownerAccount;
 export const key = name => owner ? name : "life." + account + "." + name;
-export const visible = id => (owner || id !== "mail") && globalThis.localStorage?.getItem(key("feature." + id)) !== "off";
+export const visible = id => (owner || (id !== "mail" && id !== "learn")) && globalThis.localStorage?.getItem(key("feature." + id)) !== "off";
 
 export function selectAccount(id) {
   localStorage.setItem("life.account", id);
