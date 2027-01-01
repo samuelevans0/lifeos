@@ -115,7 +115,7 @@ function trophies(body, progress, change) {
       if (input.value && !/^https:\/\//i.test(input.value)) input.setCustomValidity("Use an HTTPS link.");
       if (input.reportValidity()) change(m => m.setEarned(c.id, true, input.value));
     }));
-    if (earned) detail.append(action("Undo earned", () => change(m => m.setEarned(c.id, false), false), "ln-out"));
+    if (earned) detail.append(action("Undo earned", () => change(m => m.setEarned(c.id, false)), "ln-out"));
     body.append(detail);
   }
   body.append(heading("Achievements"));

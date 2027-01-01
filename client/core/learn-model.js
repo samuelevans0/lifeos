@@ -110,12 +110,12 @@ export function createLearnModel(store, now = () => Date.now()) {
       return cleanBullets((await store.get(noteRecord(courseId, lessonId)))?.body?.items);
     },
 
-    async saveNote(courseId, lessonId, items) {
+    async saveNote(courseId, lessonId, items, retry = false) {
       const id = noteRecord(courseId, lessonId);
       const clean = cleanBullets(items);
       const stored = await store.get(id);
       if (!clean.length) {
-        if (stored) await store.remove(id);
+        if (stored || retry) await store.remove(id);
         return;
       }
       await store.put(NOTE_TYPE, id, { items: clean });
