@@ -1,6 +1,6 @@
 import { progressSharing } from "./life.js";
 import { makeSortable } from "./dnd.js";
-import { partLines, partsEditor, stepInput } from "./habit-parts.js";
+import { liveCount, partLines, partsEditor, stepInput } from "./habit-parts.js";
 import { lineIcon } from "./line-icon.js";
 import { progressRing } from "./progress-ring.js";
 
@@ -25,6 +25,7 @@ function buildRow(habit, model, refresh, menus) {
   row.className = "habit-row";
   row.dataset.id = habit.id;
   let paintControl;
+  const showDone = (done) => row.classList.toggle("habit-row-done", done);
 
   const control = document.createElement("div");
   control.className = "habit-control";
@@ -34,12 +35,10 @@ function buildRow(habit, model, refresh, menus) {
     // One grid column like any other tile, and about two parts per grid row,
     // so ordinary tiles stack beside it instead of stretching.
     row.style.gridRow = `span ${Math.ceil((habit.parts.length + 1) / 2)}`;
-    const lines = partLines(habit, async (partId, value) => {
-      try {
-        await model.setPart(habit.id, partId, model.today(), value);
-      } finally {
-        await refresh();
-      }
+    const lines = partLines(habit, {
+      save: (partId, value) => model.setPart(habit.id, partId, model.today(), value),
+      settled: refresh,
+      onDone: showDone,
     });
     paintControl = () => lines.paint(habit.parts);
     control.append(lines.el);
@@ -53,17 +52,22 @@ function buildRow(habit, model, refresh, menus) {
     minus.className = "habit-step";
     minus.textContent = "−";
     minus.setAttribute("aria-label", `Decrease ${habit.name}`);
-    minus.addEventListener("click", async () => {
-      await model.setQuantity(habit.id, model.today(), Math.max(0, habit.value - habit.step));
-      await refresh();
-    });
+    minus.addEventListener("click", () => count.set(count.value - habit.step));
 
     const value = document.createElement("span");
     value.className = "habit-qty";
+    const count = liveCount(habit.value, {
+      draw(now) {
+        value.textContent = `${now}/${habit.target}${habit.unit ? ` ${habit.unit}` : ""}`;
+        showDone(now >= habit.target);
+      },
+      save: (now) => model.setQuantity(habit.id, model.today(), now),
+      settled: refresh,
+    });
     paintControl = () => {
-      value.textContent = habit.unit
-        ? `${habit.value}/${habit.target} ${habit.unit}`
-        : `${habit.value}/${habit.target}`;
+      count.paint(habit.value);
+      // A past goal change can leave today's verdict unlike the plain sum.
+      if (!count.saving) showDone(habit.done);
     };
 
     const plus = document.createElement("button");
@@ -71,10 +75,7 @@ function buildRow(habit, model, refresh, menus) {
     plus.className = "habit-step";
     plus.textContent = "+";
     plus.setAttribute("aria-label", `Increase ${habit.name}`);
-    plus.addEventListener("click", async () => {
-      await model.setQuantity(habit.id, model.today(), habit.value + habit.step);
-      await refresh();
-    });
+    plus.addEventListener("click", () => count.set(count.value + habit.step));
 
     stepper.append(minus, value, plus);
     control.append(stepper);
@@ -86,11 +87,15 @@ function buildRow(habit, model, refresh, menus) {
     // Ignored while it saves, so a double tap cannot tick and untick. Not
     // `disabled`: that drops the hover style and fades it back in afterwards.
     let saving = false;
-    paintControl = () => { if (!saving) checkbox.checked = habit.done; };
+    paintControl = () => {
+      if (saving) return;
+      checkbox.checked = habit.done;
+      showDone(habit.done);
+    };
     checkbox.addEventListener("click", (event) => { if (saving) event.preventDefault(); });
     checkbox.addEventListener("change", async () => {
       saving = true;
-      row.classList.toggle("habit-row-done", checkbox.checked);
+      showDone(checkbox.checked);
       row.classList.toggle("habit-completed", checkbox.checked);
       try {
         await model.toggle(habit.id, model.today());
@@ -152,7 +157,6 @@ function buildRow(habit, model, refresh, menus) {
   }
 
   function paint() {
-    row.classList.toggle("habit-row-done", habit.done);
     paintControl();
     const streak = info.querySelector(".habit-streak"); // absent while editing
     if (!streak) return;
@@ -603,10 +607,15 @@ export async function mountHabits(el, model) {
   const menus = { close: null };
   let shownDay;
   let rows = [];
+  let latest = 0;
   async function refresh() {
+    const turn = ++latest;
     await model.readDayStart();
     const today = model.today();
     const state = await model.load(today);
+    // A newer refresh has started: this one may predate the last save, and
+    // painting it would flash the old number.
+    if (turn !== latest) return;
     shownDay = today;
     const day = dayProgress(state.habits);
     share({ day: today, done: day.done, total: day.total, streak: state.overall, habits: state.habits.map(({name,done,streak,frozen}) => ({name,done,streak,frozen})) });

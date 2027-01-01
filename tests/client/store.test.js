@@ -36,6 +36,16 @@ describe("store: local reads/writes", () => {
     expect(habits.map((r) => r.id)).toEqual(["h1"]);
   });
 
+  it("lists asked for together share a read, but never miss an earlier write", async () => {
+    const { store } = await freshStore();
+    const before = store.list("habit");
+    const write = store.put("habit", "h1", { name: "Water" });
+    const after = store.list("habit");
+    await write;
+    expect(await before).toEqual([]);
+    expect((await after).map((row) => row.id)).toEqual(["h1"]);
+  });
+
   it("tombstoned records are excluded from get() and list()", async () => {
     const { store } = await freshStore();
     await store.put("task", "t1", { title: "a" });

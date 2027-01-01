@@ -1,9 +1,10 @@
 // Habits made of several counts ("multi"): one habit, one entry a day, one
 // number per part. See client/core/habit-parts.js for the entry format.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { openDb } from "../../client/core/idb.js";
 import { createStore } from "../../client/core/store.js";
 import { createHabitsModel, HabitValidationError } from "../../client/core/habits-model.js";
+import { liveCount } from "../../client/ui/habit-parts.js";
 
 const DAY = "2026-08-02";
 const YESTERDAY = "2026-08-01";
@@ -131,5 +132,38 @@ describe("how much + adds", () => {
     expect(values(await read())).toEqual([0.3, 0]);
     await model.setPart(id, three, DAY, -2);
     expect(values(await read())).toEqual([0, 0]);
+  });
+});
+
+describe("pressing + on a count", () => {
+  function counter(save) {
+    const shown = [];
+    const settled = vi.fn();
+    return { shown, settled, count: liveCount(2, { draw: (value) => shown.push(value), save, settled }) };
+  }
+
+  it("shows every press before anything is saved, and loses none", async () => {
+    const saved = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const { shown, settled, count } = counter(async (value) => { saved.push(value); await gate; });
+    const first = count.set(count.value + 1);
+    count.set(count.value + 1);
+    count.set(count.value + 1);
+    expect(shown).toEqual([3, 4, 5]);
+    count.paint(2); // a sync landing mid-save must not flash the old number
+    expect(count.value).toBe(5);
+    release();
+    await first;
+    expect(saved).toEqual([3, 5]);
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to the stored number when saving fails", async () => {
+    const { settled, count } = counter(async () => { throw new Error("full"); });
+    await expect(count.set(3)).rejects.toThrow("full");
+    expect(settled).toHaveBeenCalledTimes(1);
+    count.paint(2);
+    expect(count.value).toBe(2);
   });
 });

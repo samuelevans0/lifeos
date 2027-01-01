@@ -1,5 +1,9 @@
 # Build log
 
+## 2027-01-01 Habit counts change the moment + is pressed
+
+Live 07de0bbc, rollback f8196d5a. A count habit's number waited for the save and then a full card reload, which copied every stored record out about six times. Presses during that wait were lost. `liveCount` (`client/ui/habit-parts.js`) now shows each press at once and saves the newest number behind it, for count habits and Multi-habits. Lists asked for together share one IndexedDB read (`client/core/store.js`). With 6000 records and a 4x slower CPU in Chromium: about 700 ms before, next frame after; five quick presses counted as one before, five after. 1004 tests and both launch checks passed. Real iPhone not tried.
+
 ## 2027-01-01 Choose how much each + adds
 
 Live a55f2d5f, rollback d43a903f. Count habits and each count in a Multi-habit have an "Each + adds" field in the add and edit forms (`step`, blank = 1, decimals allowed, used by − too). Counts may be fractional, goals stay whole. Samuel's call: each Multi-habit row looks like a count habit, − on the left, name over count in the middle, + on the right. An open ⋯ menu no longer sits under the next tile on desktop. 1001 tests and both launch checks passed. Checked in Chromium at 1240, 390 and 320 px, not on a real iPhone. The laptop widget source uses the step too, but is untested and not installed.

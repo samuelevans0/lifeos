@@ -25,9 +25,21 @@ export function createStore({ db, deviceId, now = () => Date.now(), onQueue = ()
     onQueue();
   }
 
+  // Lists asked for together share one read of the records: a card that needs
+  // three types would otherwise copy every record out three times. A write
+  // ends the sharing, so a list never misses a write made before it.
+  let reading = null;
+  function readRecords() {
+    if (!reading) {
+      reading = idb.all(db, "records");
+      queueMicrotask(() => { reading = null; });
+    }
+    return reading;
+  }
+
   return {
     async list(type) {
-      const rows = await idb.all(db, "records");
+      const rows = await readRecords();
       return rows.filter((r) => r.type === type && !r.deleted);
     },
 
@@ -38,6 +50,7 @@ export function createStore({ db, deviceId, now = () => Date.now(), onQueue = ()
 
     async put(type, id, body) {
       const record = { id, type, body, updated_at: now(), device_id: deviceId, deleted: 0 };
+      reading = null;
       await idb.put(db, "records", record);
       await queue(record);
       return record;

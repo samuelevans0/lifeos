@@ -202,9 +202,7 @@ export function createHabitsModel(store) {
 
     async setQuantity(id, today, value) {
       const clamped = amount(value);
-      const { habits } = await readAll();
-      const habit = habits.find((h) => h.id === id);
-      const target = Math.max(1, Number(habit?.target) || 1);
+      const target = Math.max(1, Number((await store.get(id))?.body.target) || 1);
       // Stamp the verdict now, so changing the target later cannot rewrite
       // this day. See isComplete in client/core/streak.js.
       await store.put("habit_entry", entryId(id, today), {
@@ -214,10 +212,10 @@ export function createHabitsModel(store) {
 
     setPart(id, partId, today, value) {
       return inTurn(async () => {
-        const { habits, entries } = await readAll();
-        const habit = habits.find((h) => h.id === id);
-        if (!habit?.parts?.some((part) => part.id === partId)) return;
-        await putParts(habit, today, { ...partCounts(habit, findEntry(entries, id, today)), [partId]: value });
+        const [row, entry] = await Promise.all([store.get(id), store.get(entryId(id, today))]);
+        if (!row?.body.parts?.some((part) => part.id === partId)) return;
+        const habit = toRecord(row);
+        await putParts(habit, today, { ...partCounts(habit, entry?.body), [partId]: value });
       });
     },
 

@@ -11,47 +11,78 @@ export function stepInput(className, value = 1) {
   return node("input", className, { type: "number", min: "0.01", max: "999999", step: "any", inputMode: "decimal", value });
 }
 
+// A count that shows each press at once and saves behind it. Presses made
+// during a save add to the number on screen, and only the newest is saved.
+// settled() runs once nothing is left to save, also after a failed save, so
+// the stored number comes back.
+export function liveCount(start, { draw, save, settled }) {
+  let current = start;
+  let saving = false;
+  return {
+    get value() { return current; },
+    get saving() { return saving; },
+    async set(next) {
+      current = amount(next);
+      draw(current);
+      if (saving) return;
+      saving = true;
+      try {
+        let saved;
+        while (saved !== current) {
+          saved = current;
+          await save(saved);
+        }
+      } finally {
+        saving = false;
+        await settled();
+      }
+    },
+    // From the store. Mid-save, what is on screen is newer.
+    paint(value) {
+      if (saving) return;
+      current = value;
+      draw(current);
+    },
+  };
+}
+
 // One line per part on the tile, laid out like a count habit: - on the left,
 // the name and count in the middle, + on the right. A goal of 1 is a checkbox; anything larger
 // is a stepper whose number can be typed, since nobody taps + fifty times.
-// onSet(partId, value) saves and refreshes. Returns { el, paint(parts) }.
-export function partLines(habit, onSet) {
+// save(partId, value) stores a count, settled() refreshes the card, and
+// onDone(done) hears whether every part is at its goal. Returns
+// { el, paint(parts) }.
+export function partLines(habit, { save, settled, onDone }) {
   const list = node("ul", "habit-parts");
+  const counts = [];
+  const tellDone = () => onDone(counts.every((count, i) => count.value >= habit.parts[i].target));
   const painters = habit.parts.map((part) => {
     const line = node("li", "habit-part");
     const name = node("span", "habit-part-name", { textContent: part.name });
-    let current = part.value;
-    let saving = 0;
     let show;
-
-    async function set(next) {
-      current = amount(next);
-      draw();
-      saving += 1;
-      try {
-        await onSet(part.id, current);
-      } finally {
-        saving -= 1;
-      }
-    }
-
-    function draw() {
-      line.classList.toggle("habit-part-done", current >= part.target);
-      show();
-    }
+    const count = liveCount(part.value, {
+      draw(value) {
+        line.classList.toggle("habit-part-done", value >= part.target);
+        show();
+        if (counts.length === habit.parts.length) tellDone();
+      },
+      save: (value) => save(part.id, value),
+      settled,
+    });
+    counts.push(count);
 
     if (part.target === 1) {
       const label = node("label", "habit-part-tick");
       const box = node("input", "check", { type: "checkbox" });
-      box.addEventListener("change", () => set(box.checked ? 1 : 0));
-      show = () => { box.checked = current >= 1; };
+      box.addEventListener("change", () => count.set(box.checked ? 1 : 0));
+      show = () => { box.checked = count.value >= 1; };
       label.append(name, box);
       line.append(label);
     } else {
       const step = (text, label, by) => {
         const button = node("button", "habit-step", { type: "button", textContent: text });
         button.setAttribute("aria-label", `${label} ${part.name}`);
-        button.addEventListener("click", () => set(current + by));
+        button.addEventListener("click", () => count.set(count.value + by));
         return button;
       };
       const input = node("input", "habit-part-count", {
@@ -64,10 +95,10 @@ export function partLines(habit, onSet) {
       input.addEventListener("keydown", (event) => { if (event.key === "Enter") input.blur(); });
       input.addEventListener("change", () => {
         const typed = input.value.trim().replace(",", ".");
-        if (/^(\d+\.?\d*|\.\d+)$/.test(typed)) set(typed);
+        if (/^(\d+\.?\d*|\.\d+)$/.test(typed)) count.set(typed);
         else show();
       });
-      show = () => { input.value = String(current); fit(); };
+      show = () => { input.value = String(count.value); fit(); };
       // The name and the count are one label, so a tap on either one types.
       const words = node("label", "habit-part-words");
       const total = node("span", "habit-part-amount");
@@ -76,14 +107,11 @@ export function partLines(habit, onSet) {
       line.append(step("−", "Decrease", -part.step), words, step("+", "Increase", part.step));
     }
     list.append(line);
-    draw();
+    count.paint(part.value);
 
     return (value) => {
-      // Mid-save or mid-typing, what is on screen is newer than the store.
-      if (saving > 1 || line.querySelector("input[type=text]:focus")) return;
-      if (value === current) return;
-      current = value;
-      draw();
+      // Mid-typing, what is on screen is newer than the store.
+      if (!line.querySelector("input[type=text]:focus")) count.paint(value);
     };
   });
   return { el: list, paint: (parts) => painters.forEach((paint, i) => paint(parts[i].value)) };
