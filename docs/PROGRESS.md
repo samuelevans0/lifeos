@@ -2,7 +2,7 @@
 
 ## 2027-01-01 Multi-habits sit in line
 
-Commit e7f6e70 plus the one with this entry. Samuel's call: "Several counts" is now called "Multi-habit" and is an ordinary one-column tile. Each part is a row with its name and count on the left and − + on the right. It spans enough grid rows for ordinary tiles to stack beside it. The launch check fails if the tile goes wide again. 998 tests passed. Checked in Chromium at 1240, 390 and 320 px, not on a real iPhone.
+Live f1ecc2ad, rollback bee58103 (same code, deployed by GitHub). For the previous design redeploy commit b0f17a6. Commits e7f6e70 and 30671a5. Samuel's call: "Several counts" is now called "Multi-habit" and is an ordinary one-column tile. Each part is a row with its name and count on the left and − + on the right. It spans enough grid rows for ordinary tiles to stack beside it. The launch check fails if the tile goes wide again. 998 tests passed. Checked in Chromium at 1240, 390 and 320 px, not on a real iPhone.
 
 ## 2027-01-01 Habits with several counts, one animation per click
 
