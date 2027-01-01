@@ -144,9 +144,6 @@ export default async ({ page, context, url, view, fail, warn }) => {
     await tile.locator('input.check').click();
     await habits.locator('.habit-row-done').filter({ hasText: multi }).waitFor({ timeout: 10000 });
     if (!(await first.evaluate((e) => e.isConnected))) fail('a habit click rebuilt its tile, so its animation plays twice');
-    await tile.getByRole('button', { name: `Actions for ${multi}` }).click();
-    await page.getByRole('button', { name: `Archive ${multi}` }).click();
-    await tile.waitFor({ state: 'detached', timeout: 10000 });
   } catch (e) { fail(`a habit with several counts did not work (${e.message.split('\n')[0]})`); }
   // One task list, under Habits on every width (2026-12-15).
   const order = await page.evaluate(() => [...document.querySelectorAll('.card[data-card]')]
@@ -231,6 +228,15 @@ export default async ({ page, context, url, view, fail, warn }) => {
     }
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+
+  // Kept until here so the 200% text pass measures it too. Archiving asks twice.
+  try {
+    const tile = habits.locator('.habit-row-multi').filter({ hasText: multi });
+    await tile.getByRole('button', { name: `Actions for ${multi}` }).click();
+    await page.getByRole('button', { name: `Archive ${multi}` }).click();
+    await page.getByRole('button', { name: `Confirm archiving ${multi}` }).click();
+    await tile.waitFor({ state: 'detached', timeout: 10000 });
+  } catch (e) { fail(`could not archive a habit (${e.message.split('\n')[0]})`); }
   if (view !== 'desktop') return;
 
   // An Apple Pay purchase, sent twice at once, shows up once in Finances.

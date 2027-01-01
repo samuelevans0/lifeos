@@ -358,11 +358,12 @@ body.app-open .grid { overflow: hidden; }
 .habit-row-multi .habit-control { grid-column: 1 / -1; grid-row: 2; }
 .habit-row-multi:has(form) .habit-control { display: none; }
 .habit-parts { list-style: none; padding: 0; width: 100%; display: grid; gap: 0 1.5rem; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); }
-.habit-part { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; min-height: 2.75rem; }
+.habit-part { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; min-height: 2.75rem; }
 .habit-part-tick { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; min-height: 2.75rem; cursor: pointer; }
-.habit-part-name { min-width: 0; font-size: var(--t-md); line-height: 1.25; overflow-wrap: anywhere; }
+.habit-part-name { flex: 1 1 6rem; min-width: 0; font-size: var(--t-md); line-height: 1.25; overflow-wrap: anywhere; }
 .habit-part-done .habit-part-name, .habit-part-done .habit-part-goal { color: var(--dim); }
-.habit-part-stepper { flex: none; display: flex; align-items: center; gap: 0.375rem; }
+/* Wraps only when large text leaves no room for it on one line. */
+.habit-part-stepper { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; margin-left: auto; gap: 0.375rem; }
 .habit-part-count {
   width: 3.25rem; min-height: 2.25rem; padding: 0 0.25rem;
   text-align: right; font: inherit; font-size: var(--t-md); font-variant-numeric: tabular-nums;
