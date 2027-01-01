@@ -28,6 +28,10 @@ Avoid bright fitness-app energy, decorative dashboards, generic metric cards, ex
 - Use the established SamuelOS visual language consistently.
 - Keep personal data local-first and understandable.
 
+## Learn design choice
+
+Samuel chose **Trail** on 2027-01-01 over Summit and Line map: a winding path per topic, named lessons visible even when locked, Step 0 opening each course, and bullet notes beside the embedded video. Images are in AIbrain: `Projects/Attachments/LifeOS Learn/concepts.png` (all three concepts) and `trail-and-notes.png` (chosen direction).
+
 ## Accessibility & Inclusion
 
 The product supports keyboard and touch use, clear focus states, readable contrast, and phone-sized controls. Motion is never required to understand a state change.
