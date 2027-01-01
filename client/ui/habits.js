@@ -32,8 +32,11 @@ function buildRow(habit, model, refresh, menus) {
   if (habit.kind === "multi") {
     row.classList.add("habit-row-multi");
     const lines = partLines(habit, async (partId, value) => {
-      await model.setPart(habit.id, partId, model.today(), value);
-      await refresh();
+      try {
+        await model.setPart(habit.id, partId, model.today(), value);
+      } finally {
+        await refresh();
+      }
     });
     paintControl = () => lines.paint(habit.parts);
     control.append(lines.el);

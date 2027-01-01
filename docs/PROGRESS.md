@@ -1,5 +1,9 @@
 # Build log
 
+## 2027-01-01 Habits with several counts, one animation per click
+
+Commits 417a0f7, 6998001 and 4c1f252. Each click used to rebuild every habit tile, so with a mouse the new tile replayed its hover animation. Tiles now repaint in place. New habit type "Several counts" (`kind: "multi"`, `client/core/habit-parts.js`): one line per part with its own goal, done when all reach it. The day's entry still carries value 0/1, so older clients and the laptop widget show one checkbox. The MCP habit tool cannot create this type yet.
+
 ## 2026-12-31 Quiet empty mailboxes
 
 60d0304 and bd1c95a shipped as 427a9609, rollback da8b7409. A confirmed empty mailbox reopens with its centred message immediately and refreshes without spinning. Static placeholders only before the first result. verify-mail-sidebar.mjs checks phone and desktop through the first new arrival. 990 tests and both launch checks passed.
