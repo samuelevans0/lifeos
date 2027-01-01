@@ -1,5 +1,9 @@
 # Build log
 
+## 2027-01-01 Multi-habits sit in line
+
+Commit e7f6e70 plus the one with this entry. Samuel's call: "Several counts" is now called "Multi-habit" and is an ordinary one-column tile. Each part is a row with its name and count on the left and − + on the right. It spans enough grid rows for ordinary tiles to stack beside it. The launch check fails if the tile goes wide again. 998 tests passed. Checked in Chromium at 1240, 390 and 320 px, not on a real iPhone.
+
 ## 2027-01-01 Habits with several counts, one animation per click
 
 Live 5cf8f2ce, rollback 471fa4e4. Commits 417a0f7, 6998001, 4c1f252, d380d83 and 56c68e9. Each click used to rebuild every habit tile, so with a mouse the new tile replayed its hover animation. Tiles now repaint in place. New habit type "Several counts" (`kind: "multi"`, `client/core/habit-parts.js`): one line per part with its own goal, done when all reach it. The day's entry still carries value 0/1, so older clients and the laptop widget show one checkbox. The MCP habit tool cannot create this type yet.
