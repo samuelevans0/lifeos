@@ -29,7 +29,7 @@ const VERSION = 1;
 // to enumerate the known types explicitly. A future task introducing a new
 // record type must add it here too, or that type silently falls outside
 // both export and the replace-mode wipe.
-const BACKUP_TYPES = ["task", "project", "habit", "habit_entry", "habit_pause", "settings"];
+const BACKUP_TYPES = ["task", "project", "habit", "habit_entry", "habit_pause", "settings", "learn_course", "learn_lesson", "learn_note"];
 
 // Spec 8 dropped end-to-end encryption -- this file is a readable copy of
 // everything. The UI must say so in these words rather than leave the owner

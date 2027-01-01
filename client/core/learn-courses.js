@@ -13,8 +13,8 @@
 export const PATHS = [
   { id: "coding", title: "Coding", courses: [
     { id: "gh-intro-github", title: "Introduction to GitHub", provider: "GitHub Skills", url: "https://github.com/skills/introduction-to-github", reward: "skill", get: "Your first pull request", steps: [
-      {"text": "Have a GitHub account", "url": "https://github.com/signup"},
-      {"text": "Copy the exercise to your account", "url": "https://github.com/skills/introduction-to-github"},
+      {"id": "have-a-github-account", "text": "Have a GitHub account", "url": "https://github.com/signup"},
+      {"id": "copy-the-exercise-to-your-ac", "text": "Copy the exercise to your account", "url": "https://github.com/skills/introduction-to-github"},
     ], lessons: [
       {"id": "create-a-branch", "title": "Create a branch", "url": "https://github.com/skills/introduction-to-github/blob/main/.github/steps/1-create-a-branch.md", "kind": "lab"},
       {"id": "commit-a-file", "title": "Commit a file", "url": "https://github.com/skills/introduction-to-github/blob/main/.github/steps/2-commit-a-file.md", "kind": "lab"},
@@ -22,8 +22,8 @@ export const PATHS = [
       {"id": "merge-your-pull-request", "title": "Merge your pull request", "url": "https://github.com/skills/introduction-to-github/blob/main/.github/steps/4-merge-your-pull-request.md", "kind": "lab"},
     ] },
     { id: "gh-intro-git", title: "Introduction to Git", provider: "GitHub Skills", url: "https://github.com/skills/introduction-to-git", reward: "skill", get: "Git basics", steps: [
-      {"text": "Have a GitHub account", "url": "https://github.com/signup"},
-      {"text": "Copy the exercise to your account", "url": "https://github.com/skills/introduction-to-git"},
+      {"id": "have-a-github-account", "text": "Have a GitHub account", "url": "https://github.com/signup"},
+      {"id": "copy-the-exercise-to-your-ac", "text": "Copy the exercise to your account", "url": "https://github.com/skills/introduction-to-git"},
     ], lessons: [
       {"id": "introduction-to-git-version-control", "title": "Introduction to Git Version Control", "url": "https://github.com/skills/introduction-to-git/blob/main/.github/steps/1-step.md", "kind": "lab"},
       {"id": "creating-your-first-repository", "title": "Creating Your First Repository", "url": "https://github.com/skills/introduction-to-git/blob/main/.github/steps/2-step.md", "kind": "lab"},
@@ -33,8 +33,8 @@ export const PATHS = [
       {"id": "introduction-to-collaboration", "title": "Introduction to Collaboration", "url": "https://github.com/skills/introduction-to-git/blob/main/.github/steps/6-step.md", "kind": "lab"},
     ] },
     { id: "gh-pages", title: "GitHub Pages", provider: "GitHub Skills", url: "https://github.com/skills/github-pages", reward: "skill", get: "A live web page", steps: [
-      {"text": "Have a GitHub account", "url": "https://github.com/signup"},
-      {"text": "Copy the exercise to your account", "url": "https://github.com/skills/github-pages"},
+      {"id": "have-a-github-account", "text": "Have a GitHub account", "url": "https://github.com/signup"},
+      {"id": "copy-the-exercise-to-your-ac", "text": "Copy the exercise to your account", "url": "https://github.com/skills/github-pages"},
     ], lessons: [
       {"id": "enable-github-pages", "title": "Enable GitHub Pages", "url": "https://github.com/skills/github-pages/blob/main/.github/steps/1-step.md", "kind": "lab"},
       {"id": "customize-your-homepage", "title": "Customize your homepage", "url": "https://github.com/skills/github-pages/blob/main/.github/steps/2-step.md", "kind": "lab"},
@@ -42,17 +42,17 @@ export const PATHS = [
       {"id": "create-a-blog-post", "title": "Create a blog post", "url": "https://github.com/skills/github-pages/blob/main/.github/steps/4-step.md", "kind": "lab"},
     ] },
     { id: "gh-merge-conflicts", title: "Resolve Merge Conflicts", provider: "GitHub Skills", url: "https://github.com/skills/resolve-merge-conflicts", reward: "skill", get: "Merge conflict practice", steps: [
-      {"text": "Have a GitHub account", "url": "https://github.com/signup"},
-      {"text": "Copy the exercise to your account", "url": "https://github.com/skills/resolve-merge-conflicts"},
+      {"id": "have-a-github-account", "text": "Have a GitHub account", "url": "https://github.com/signup"},
+      {"id": "copy-the-exercise-to-your-ac", "text": "Copy the exercise to your account", "url": "https://github.com/skills/resolve-merge-conflicts"},
     ], lessons: [
       {"id": "learn-about-merge-conflicts", "title": "Learn about merge conflicts", "url": "https://github.com/skills/resolve-merge-conflicts/blob/main/.github/steps/1-step.md", "kind": "lab"},
       {"id": "resolve-a-merge-conflict", "title": "Resolve a merge conflict", "url": "https://github.com/skills/resolve-merge-conflicts/blob/main/.github/steps/2-step.md", "kind": "lab"},
       {"id": "merge-your-pull-request", "title": "Merge your pull request", "url": "https://github.com/skills/resolve-merge-conflicts/blob/main/.github/steps/3-step.md", "kind": "lab"},
     ] },
     { id: "github-foundations", title: "GitHub Foundations", provider: "GitHub / Microsoft Learn", url: "https://learn.microsoft.com/en-us/credentials/certifications/github-foundations/", reward: "certificate", get: "GitHub Foundations certificate", steps: [
-      {"text": "Make a Microsoft Learn profile with the legal name on your ID", "url": "https://learn.microsoft.com/en-us/credentials/certifications/github-foundations/"},
-      {"text": "Check the exam price, age and parent-consent rules", "url": "https://learn.microsoft.com/en-us/credentials/certifications/github-foundations/"},
-      {"text": "Verify as a student and ask for the exam voucher", "url": "https://education.github.com/experiences/foundations_certificate", "optional": true},
+      {"id": "make-a-microsoft-learn-profi", "text": "Make a Microsoft Learn profile with the legal name on your ID", "url": "https://learn.microsoft.com/en-us/credentials/certifications/github-foundations/"},
+      {"id": "check-the-exam-price-age-and", "text": "Check the exam price, age and parent-consent rules", "url": "https://learn.microsoft.com/en-us/credentials/certifications/github-foundations/"},
+      {"id": "verify-as-a-student-and-ask", "text": "Verify as a student and ask for the exam voucher", "url": "https://education.github.com/experiences/foundations_certificate", "optional": true},
     ], lessons: [
       {"id": "introduction-to-git", "title": "Introduction to Git", "url": "https://learn.microsoft.com/en-us/training/modules/intro-to-git/"},
       {"id": "introduction-to-github", "title": "Introduction to GitHub", "url": "https://learn.microsoft.com/en-us/training/modules/introduction-to-github/"},
@@ -103,10 +103,10 @@ export const PATHS = [
       {"id": "next-steps-after-this-course", "title": "Next steps after this course", "url": "https://www.youtube.com/watch?v=EerdGm-ehJQ&t=80049s", "minutes": 2},
     ] },
     { id: "cs50x", title: "CS50x: Computer Science", provider: "Harvard / CS50", url: "https://cs50.harvard.edu/x/", reward: "certificate", get: "Harvard CS50x certificate", due: "2027-06-30", steps: [
-      {"text": "Make an edX account", "url": "https://courses.edx.org/register"},
-      {"text": "Authorize submit50 with your GitHub account", "url": "https://submit.cs50.io"},
-      {"text": "Open your CS50 codespace", "url": "https://cs50.dev"},
-      {"text": "Check that your progress page loads", "url": "https://cs50.me/cs50x"},
+      {"id": "make-an-edx-account", "text": "Make an edX account", "url": "https://courses.edx.org/register"},
+      {"id": "authorize-submit50-with-your", "text": "Authorize submit50 with your GitHub account", "url": "https://submit.cs50.io"},
+      {"id": "open-your-cs50-codespace", "text": "Open your CS50 codespace", "url": "https://cs50.dev"},
+      {"id": "check-that-your-progress-pag", "text": "Check that your progress page loads", "url": "https://cs50.me/cs50x"},
     ], lessons: [
       {"id": "week-0-scratch", "title": "Week 0: Scratch", "url": "https://cs50.harvard.edu/x/weeks/0/"},
       {"id": "week-1-c", "title": "Week 1: C", "url": "https://cs50.harvard.edu/x/weeks/1/"},
@@ -125,8 +125,8 @@ export const PATHS = [
   ] },
   { id: "ai", title: "AI", courses: [
     { id: "claude-ai-fluency", title: "AI Fluency", provider: "Claude Academy (Anthropic)", url: "https://academy.claude.com/courses/ai-fluency-framework-foundations", reward: "badge", get: "AI Fluency badge", steps: [
-      {"text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/ai-fluency-framework-foundations"},
-      {"text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
+      {"id": "open-the-course-page-the-les", "text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/ai-fluency-framework-foundations"},
+      {"id": "sign-in-with-a-claude-accoun", "text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
     ], lessons: [
       {"id": "introduction-to-ai-fluency", "title": "Introduction to AI Fluency", "url": "https://academy.claude.com/courses/ai-fluency-framework-foundations/introduction-to-ai-fluency"},
       {"id": "why-do-we-need-ai-fluency", "title": "Why do we need AI Fluency?", "url": "https://academy.claude.com/courses/ai-fluency-framework-foundations/why-do-we-need-ai-fluency"},
@@ -170,9 +170,9 @@ export const PATHS = [
       {"id": "summary", "title": "Summary", "url": "https://www.youtube.com/watch?v=EWvNQjAaOHw&t=7590s", "minutes": 5, "video": "EWvNQjAaOHw", "start": 7590},
     ] },
     { id: "google-ai-professional", title: "Google AI Professional", provider: "Google (on Coursera)", url: "https://grow.google/ai-professional", reward: "certificate", get: "Google AI Professional Certificate", steps: [
-      {"text": "Check the price: $49 a month, with financial aid available", "url": "https://grow.google/ai-professional"},
-      {"text": "Check the age rules, and ask a parent if you are under 18", "url": "https://grow.google/ai-professional"},
-      {"text": "Make a Coursera account and enroll", "url": "https://www.coursera.org/google-certificates/google-ai"},
+      {"id": "check-the-price-49-a-month-w", "text": "Check the price: $49 a month, with financial aid available", "url": "https://grow.google/ai-professional"},
+      {"id": "check-the-age-rules-and-ask", "text": "Check the age rules, and ask a parent if you are under 18", "url": "https://grow.google/ai-professional"},
+      {"id": "make-a-coursera-account-and", "text": "Make a Coursera account and enroll", "url": "https://www.coursera.org/google-certificates/google-ai"},
     ], lessons: [
       {"id": "ai-fundamentals", "title": "AI Fundamentals", "url": "https://www.coursera.org/google-learn/google-ai-fundamentals?specialization=google-ai", "minutes": 180},
       {"id": "ai-for-brainstorming-and-planning", "title": "AI for Brainstorming and Planning", "url": "https://www.coursera.org/google-learn/google-ai-for-brainstorming-and-planning?specialization=google-ai", "minutes": 60},
@@ -211,9 +211,9 @@ export const PATHS = [
       {"id": "grand-summary", "title": "grand summary", "url": "https://www.youtube.com/watch?v=7xTGNNLPyMI&t=12106s", "minutes": 10, "video": "7xTGNNLPyMI", "start": 12106},
     ] },
     { id: "claude-code-101", title: "Claude Code 101", provider: "Claude Academy (Anthropic)", url: "https://academy.claude.com/courses/claude-code-101", reward: "badge", get: "Claude Code 101 badge", steps: [
-      {"text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/claude-code-101"},
-      {"text": "Have Claude Code ready for practice"},
-      {"text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
+      {"id": "open-the-course-page-the-les", "text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/claude-code-101"},
+      {"id": "have-claude-code-ready-for-p", "text": "Have Claude Code ready for practice"},
+      {"id": "sign-in-with-a-claude-accoun", "text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
     ], lessons: [
       {"id": "what-is-claude-code", "title": "What is Claude Code?", "url": "https://academy.claude.com/courses/claude-code-101/what-is-claude-code"},
       {"id": "how-claude-code-works", "title": "How Claude Code works", "url": "https://academy.claude.com/courses/claude-code-101/how-claude-code-works"},
@@ -230,7 +230,7 @@ export const PATHS = [
       {"id": "course-quiz", "title": "Course quiz", "url": "https://academy.claude.com/courses/claude-code-101/course-quiz", "kind": "exam"},
     ] },
     { id: "aihero-email", title: "AI Skills for Real Engineers", provider: "Matt Pocock / AI Hero", url: "https://www.aihero.dev/skills/subscribe", reward: "skill", get: "A full AI coding workflow", steps: [
-      {"text": "Sign up with your name and email. Lesson 1 arrives at once.", "url": "https://www.aihero.dev/skills/subscribe"},
+      {"id": "sign-up-with-your-name-and-e", "text": "Sign up with your name and email. Lesson 1 arrives at once.", "url": "https://www.aihero.dev/skills/subscribe"},
     ], lessons: [
       {"id": "choose-your-workflow-path", "title": "Choose your workflow path", "url": "https://www.aihero.dev/skills/subscribe"},
       {"id": "clarify-the-work-with-grill-with-docs", "title": "Clarify the work with /grill-with-docs", "url": "https://www.aihero.dev/skills/subscribe"},
@@ -241,9 +241,9 @@ export const PATHS = [
       {"id": "put-the-full-workflow-together", "title": "Put the full workflow together", "url": "https://www.aihero.dev/skills/subscribe"},
     ] },
     { id: "claude-code-in-action", title: "Claude Code in Action", provider: "Claude Academy (Anthropic)", url: "https://academy.claude.com/courses/claude-code-in-action", reward: "badge", get: "Claude Code in Action badge", steps: [
-      {"text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/claude-code-in-action"},
-      {"text": "Have Claude Code ready for practice"},
-      {"text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
+      {"id": "open-the-course-page-the-les", "text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/claude-code-in-action"},
+      {"id": "have-claude-code-ready-for-p", "text": "Have Claude Code ready for practice"},
+      {"id": "sign-in-with-a-claude-accoun", "text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
     ], lessons: [
       {"id": "steering-long-sessions", "title": "Steering long sessions", "url": "https://academy.claude.com/courses/claude-code-in-action/steering-long-sessions", "minutes": 6},
       {"id": "writing-a-claude-md-that-claude-actually-follows", "title": "Writing a CLAUDE.md that Claude actually follows", "url": "https://academy.claude.com/courses/claude-code-in-action/a-claude-md-that-follows", "minutes": 7},
@@ -257,9 +257,9 @@ export const PATHS = [
       {"id": "course-quiz", "title": "Course quiz", "url": "https://academy.claude.com/courses/claude-code-in-action/course-quiz", "kind": "exam", "minutes": 3},
     ] },
     { id: "claude-mcp-intro", title: "Intro to MCP", provider: "Claude Academy (Anthropic)", url: "https://academy.claude.com/courses/introduction-to-model-context-protocol", reward: "badge", get: "Intro to MCP badge", steps: [
-      {"text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol"},
-      {"text": "Have Claude Code ready for practice"},
-      {"text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
+      {"id": "open-the-course-page-the-les", "text": "Open the course page. The lessons are free to read without an account.", "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol"},
+      {"id": "have-claude-code-ready-for-p", "text": "Have Claude Code ready for practice"},
+      {"id": "sign-in-with-a-claude-accoun", "text": "Sign in with a Claude account to save progress and earn the badge (18 or older)", "optional": true},
     ], lessons: [
       {"id": "introducing-mcp", "title": "Introducing MCP", "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol/introducing-mcp"},
       {"id": "mcp-clients", "title": "MCP clients", "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol/mcp-clients"},
@@ -343,7 +343,7 @@ export const PATHS = [
       {"id": "conclusion-and-next-steps", "title": "Conclusion and next steps", "url": "https://web.dev/learn/css/conclusion"},
     ] },
     { id: "kevin-powell-responsive", title: "Conquering Responsive Layouts", provider: "Kevin Powell", url: "https://courses.kevinpowell.co/conquering-responsive-layouts", reward: "skill", get: "Layouts that fit any screen", steps: [
-      {"text": "Sign up with your email. Lessons arrive over 21 days.", "url": "https://courses.kevinpowell.co/conquering-responsive-layouts"},
+      {"id": "sign-up-with-your-email-less", "text": "Sign up with your email. Lessons arrive over 21 days.", "url": "https://courses.kevinpowell.co/conquering-responsive-layouts"},
     ], lessons: [
       {"id": "week-1-working-with-responsive-units", "title": "Week 1: Working with responsive units", "url": "https://courses.kevinpowell.co/conquering-responsive-layouts"},
       {"id": "week-2-getting-flexbox-to-do-the-work-for-you", "title": "Week 2: Getting flexbox to do the work for you", "url": "https://courses.kevinpowell.co/conquering-responsive-layouts"},
@@ -453,7 +453,7 @@ export const PATHS = [
       {"id": "final-thoughts", "title": "Final thoughts", "url": "https://www.youtube.com/watch?v=mDeAJUsdWm8&t=2313s", "minutes": 2, "video": "mDeAJUsdWm8", "start": 2313},
     ] },
     { id: "google-analytics-cert", title: "Google Analytics Certification", provider: "Google Skillshop", url: "https://skillshop.docebosaas.com/learn/courses/14810/google-analytics-certification", reward: "certificate", get: "Google Analytics certificate", steps: [
-      {"text": "Sign in to Skillshop with your Google account", "url": "https://skillshop.docebosaas.com/learn/courses/14810/google-analytics-certification"},
+      {"id": "sign-in-to-skillshop-with-yo", "text": "Sign in to Skillshop with your Google account", "url": "https://skillshop.docebosaas.com/learn/courses/14810/google-analytics-certification"},
     ], lessons: [
       {"id": "101-get-started-using-google-analytics-ga", "title": "101: Get started using Google Analytics (GA)", "url": "https://skillshop.docebosaas.com/learn/courses/8108/get-started-using-google-analytics"},
       {"id": "102-manage-ga-data-and-learn-to-read-reports", "title": "102: Manage GA data and learn to read reports", "url": "https://skillshop.docebosaas.com/learn/courses/7538/Use%20Google%20Analytics%20for%20Your%20Business"},
@@ -462,8 +462,8 @@ export const PATHS = [
       {"id": "google-analytics-certification-exam", "title": "Google Analytics Certification exam", "url": "https://skillshop.docebosaas.com/learn/courses/14810/google-analytics-certification", "kind": "exam"},
     ] },
     { id: "ahrefs-certification", title: "Ahrefs Certification", provider: "Ahrefs Academy", url: "https://ahrefs.com/certification", reward: "certificate", get: "Ahrefs certificate", steps: [
-      {"text": "Make an Ahrefs account (13 to 17 needs a parent’s permission)", "url": "https://ahrefs.com/terms"},
-      {"text": "Know the exam: 1 hour, 75% to pass, 3 attempts", "url": "https://ahrefs.com/certification"},
+      {"id": "make-an-ahrefs-account-13-to", "text": "Make an Ahrefs account (13 to 17 needs a parent’s permission)", "url": "https://ahrefs.com/terms"},
+      {"id": "know-the-exam-1-hour-75-to-p", "text": "Know the exam: 1 hour, 75% to pass, 3 attempts", "url": "https://ahrefs.com/certification"},
     ], lessons: [
       {"id": "ahrefs-crawler-overview", "title": "Overview", "url": "https://ahrefs.com/academy/how-to-use-ahrefs/ahrefs-crawler/overview", "minutes": 5, "group": "Ahrefs crawler"},
       {"id": "ahrefs-crawler-crawl-budget", "title": "Crawl budget", "url": "https://ahrefs.com/academy/how-to-use-ahrefs/ahrefs-crawler/crawl-budget", "minutes": 5, "group": "Ahrefs crawler"},
@@ -533,8 +533,8 @@ export const PATHS = [
   ] },
   { id: "security", title: "Security", courses: [
     { id: "ibm-cyber-fundamentals", title: "Cybersecurity Fundamentals", provider: "IBM SkillsBuild", url: "https://skillsbuild.org/college-students/course-catalog/cybersecurity-fundamentals", reward: "badge", get: "IBM cybersecurity badge", steps: [
-      {"text": "Make an IBM SkillsBuild account as a high school student", "url": "https://skillsbuild.org/high-school"},
-      {"text": "Know the goal: 80% or more on the final assessment"},
+      {"id": "make-an-ibm-skillsbuild-acco", "text": "Make an IBM SkillsBuild account as a high school student", "url": "https://skillsbuild.org/high-school"},
+      {"id": "know-the-goal-80-or-more-on", "text": "Know the goal: 80% or more on the final assessment"},
     ], lessons: [
       {"id": "introduction-to-cybersecurity", "title": "Introduction to Cybersecurity", "url": "https://cyber-fundamentals.course.lynxeducate.com/", "minutes": 60},
       {"id": "cybersecurity-on-the-offense", "title": "Cybersecurity: On the Offense", "url": "https://cyber-fundamentals.course.lynxeducate.com/", "minutes": 180},
@@ -543,9 +543,9 @@ export const PATHS = [
       {"id": "end-of-course-assessment-80-to-pass", "title": "End-of-course assessment (80% to pass)", "url": "https://www.credly.com/org/ibm-skillsbuild/badge/cybersecurity-fundamentals", "kind": "exam"},
     ] },
     { id: "portswigger-server-side", title: "Server-side vulnerabilities", provider: "PortSwigger Web Security Academy", url: "https://portswigger.net/web-security/learning-paths/server-side-vulnerabilities-apprentice", reward: "skill", get: "Hands-on hacking lab skills", steps: [
-      {"text": "Make a free PortSwigger account", "url": "https://portswigger.net/users/register"},
-      {"text": "Install Burp Suite Community Edition", "url": "https://portswigger.net/burp/communitydownload"},
-      {"text": "Attack only the Academy’s own practice labs"},
+      {"id": "make-a-free-portswigger-acco", "text": "Make a free PortSwigger account", "url": "https://portswigger.net/users/register"},
+      {"id": "install-burp-suite-community", "text": "Install Burp Suite Community Edition", "url": "https://portswigger.net/burp/communitydownload"},
+      {"id": "attack-only-the-academy-s-ow", "text": "Attack only the Academy’s own practice labs"},
     ], lessons: [
       {"id": "meet-the-web-security-academy", "title": "Meet the Web Security Academy", "url": "https://www.youtube.com/watch?v=GdMTzcn5F0c", "minutes": 12, "video": "GdMTzcn5F0c"},
       {"id": "path-traversal-video-guide-path-traversal", "title": "Video guide: Path traversal", "url": "https://www.youtube.com/watch?v=6z49dU1HVgI", "minutes": 23, "group": "Path traversal", "video": "6z49dU1HVgI"},
