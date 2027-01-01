@@ -1,5 +1,6 @@
 import { progressSharing } from "./life.js";
 import { makeSortable } from "./dnd.js";
+import { partLines, partsEditor } from "./habit-parts.js";
 import { lineIcon } from "./line-icon.js";
 import { progressRing } from "./progress-ring.js";
 
@@ -15,8 +16,8 @@ import { progressRing } from "./progress-ring.js";
 
 // What a row is built around. Everything else (done, value, streak) is
 // repainted in place.
-function rowShape({ id, name, kind, target, unit }) {
-  return JSON.stringify([id, name, kind, target, unit]);
+function rowShape({ id, name, kind, target, unit, parts }) {
+  return JSON.stringify([id, name, kind, target, unit, parts?.map((part) => [part.id, part.name, part.target])]);
 }
 
 function buildRow(habit, model, refresh, menus) {
@@ -28,7 +29,15 @@ function buildRow(habit, model, refresh, menus) {
   const control = document.createElement("div");
   control.className = "habit-control";
 
-  if (habit.kind === "quantity") {
+  if (habit.kind === "multi") {
+    row.classList.add("habit-row-multi");
+    const lines = partLines(habit, async (partId, value) => {
+      await model.setPart(habit.id, partId, model.today(), value);
+      await refresh();
+    });
+    paintControl = () => lines.paint(habit.parts);
+    control.append(lines.el);
+  } else if (habit.kind === "quantity") {
     row.classList.add("habit-row-quantity");
     const stepper = document.createElement("div");
     stepper.className = "habit-stepper";
@@ -166,7 +175,7 @@ function buildRow(habit, model, refresh, menus) {
     const kindInput = document.createElement("select");
     kindInput.className = "habits-rename-input";
     kindInput.setAttribute("aria-label", `Type for ${habit.name}`);
-    for (const [value, label] of [["check", "Checkbox"], ["quantity", "Count"]]) {
+    for (const [value, label] of [["check", "Checkbox"], ["quantity", "Count"], ["multi", "Several counts"]]) {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
@@ -195,6 +204,10 @@ function buildRow(habit, model, refresh, menus) {
     quantityRow.append(targetInput, unitInput);
     form.append(quantityRow);
 
+    const parts = partsEditor();
+    parts.set(habit.parts || (habit.kind === "quantity" ? [{ name: habit.unit || habit.name, target: habit.target }] : []));
+    form.append(parts.el);
+
     const note = document.createElement("p");
     note.className = "habits-edit-note";
     note.textContent = "Past days keep the result they already earned.";
@@ -204,6 +217,7 @@ function buildRow(habit, model, refresh, menus) {
       const isQuantity = kindInput.value === "quantity";
       quantityRow.hidden = !isQuantity;
       targetInput.required = isQuantity;
+      parts.el.hidden = parts.el.disabled = kindInput.value !== "multi";
     }
     kindInput.addEventListener("change", syncKindFields);
     syncKindFields();
@@ -229,6 +243,7 @@ function buildRow(habit, model, refresh, menus) {
       event.preventDefault();
       const trimmed = input.value.trim();
       if (!trimmed) return;
+      if (kindInput.value === "multi" && !parts.valid()) return;
       save.disabled = true;
       try {
         const fields = { name: trimmed };
@@ -237,6 +252,7 @@ function buildRow(habit, model, refresh, menus) {
           fields.target = targetInput.value;
           fields.unit = unitInput.value;
         }
+        if (kindInput.value === "multi") fields.parts = parts.read();
         // model.today(), never new Date(): today is re-stamped against the
         // new goal and every other civil date in this card comes from the
         // same one definition.
@@ -439,8 +455,11 @@ function buildAddForm(model, refresh) {
   checkOption.textContent = "Checkbox";
   const quantityOption = document.createElement("option");
   quantityOption.value = "quantity";
-  quantityOption.textContent = "Quantity";
-  kindSelect.append(checkOption, quantityOption);
+  quantityOption.textContent = "Count";
+  const multiOption = document.createElement("option");
+  multiOption.value = "multi";
+  multiOption.textContent = "Several counts";
+  kindSelect.append(checkOption, quantityOption, multiOption);
   kindField.append(kindSelect);
 
   const targetField = field("Target");
@@ -461,18 +480,24 @@ function buildAddForm(model, refresh) {
   unitField.append(unitInput);
   unitField.hidden = true;
 
-  kindSelect.addEventListener("change", () => {
+  const parts = partsEditor();
+
+  function syncKindFields() {
     const isQuantity = kindSelect.value === "quantity";
     targetField.hidden = !isQuantity;
     unitField.hidden = !isQuantity;
-  });
+    parts.el.hidden = parts.el.disabled = kindSelect.value !== "multi";
+  }
+  kindSelect.addEventListener("change", syncKindFields);
+  parts.set();
+  syncKindFields();
 
   const submit = document.createElement("button");
   submit.type = "submit";
   submit.className = "habits-add-submit";
   submit.textContent = "Add";
 
-  form.append(nameField, kindField, targetField, unitField, submit);
+  form.append(nameField, kindField, targetField, unitField, parts.el, submit);
 
   toggleButton.addEventListener("click", () => {
     form.hidden = !form.hidden;
@@ -483,6 +508,7 @@ function buildAddForm(model, refresh) {
     event.preventDefault();
     const name = nameInput.value.trim();
     if (!name) return;
+    if (kindSelect.value === "multi" && !parts.valid()) return;
     submit.disabled = true;
     try {
       await model.add(
@@ -491,12 +517,13 @@ function buildAddForm(model, refresh) {
           kind: kindSelect.value,
           target: Number(targetInput.value),
           unit: unitInput.value.trim() || null,
+          parts: parts.read(),
         },
         model.today(),
       );
       form.reset();
-      targetField.hidden = true;
-      unitField.hidden = true;
+      parts.set();
+      syncKindFields();
       form.hidden = true;
       await refresh();
     } finally {

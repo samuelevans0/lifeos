@@ -1,0 +1,99 @@
+// Habits made of several counts ("multi"): one habit, one entry a day, one
+// number per part. See client/core/habit-parts.js for the entry format.
+import { describe, it, expect } from "vitest";
+import { openDb } from "../../client/core/idb.js";
+import { createStore } from "../../client/core/store.js";
+import { createHabitsModel, HabitValidationError } from "../../client/core/habits-model.js";
+
+const DAY = "2026-08-02";
+const YESTERDAY = "2026-08-01";
+let dbCounter = 0;
+
+async function cubing(today = DAY) {
+  const store = createStore({ db: await openDb(`test-parts-${dbCounter++}`), deviceId: "dev-a" });
+  const model = createHabitsModel(store);
+  const id = await model.add({
+    name: "Cubing", kind: "multi", parts: [{ name: "3x3", target: "50" }, { name: " 4x4 ", target: 6 }, { name: " " }],
+  }, today);
+  const read = async (day = DAY) => (await model.load(day)).habits.find((habit) => habit.id === id);
+  const [three, four] = (await read(today)).parts.map((part) => part.id);
+  const entry = async (day = DAY) => (await store.get(`entry:${id}:${day}`))?.body;
+  return { store, model, id, read, entry, three, four };
+}
+const values = (habit) => habit.parts.map((part) => part.value);
+
+describe("multi habits", () => {
+  it("keeps named parts with their goals and drops blank lines", async () => {
+    const { read } = await cubing();
+    const habit = await read();
+    expect(habit.parts.map(({ name, target, value }) => [name, target, value])).toEqual([["3x3", 50, 0], ["4x4", 6, 0]]);
+    expect(habit.done).toBe(false);
+  });
+
+  it("refuses a multi habit with nothing to count", async () => {
+    const { model, id } = await cubing();
+    await expect(model.add({ name: "Empty", kind: "multi", parts: [{ name: "" }] }, DAY)).rejects.toThrow(HabitValidationError);
+    await expect(model.editHabit(id, { kind: "multi", parts: [] }, DAY)).rejects.toThrow(HabitValidationError);
+  });
+
+  it("is done only when every part reaches its goal, and undone when one drops back", async () => {
+    const { model, id, read, entry, three, four } = await cubing();
+    await model.setPart(id, three, DAY, 50);
+    expect((await read()).done).toBe(false);
+    await model.setPart(id, four, DAY, 7);
+    expect(await read()).toMatchObject({ done: true, streak: 1 });
+    expect(await entry()).toMatchObject({ value: 1, metTarget: true });
+    await model.setPart(id, four, DAY, 5);
+    expect(await read()).toMatchObject({ done: false });
+    expect(await entry()).toMatchObject({ value: 0, metTarget: false });
+  });
+
+  it("keeps both of two counts changed at the same moment", async () => {
+    const { model, id, read, three, four } = await cubing();
+    await Promise.all([model.setPart(id, three, DAY, 12), model.setPart(id, four, DAY, 3)]);
+    expect(values(await read())).toEqual([12, 3]);
+  });
+
+  it("fills and clears every part when toggled as a whole", async () => {
+    const { model, id, read } = await cubing();
+    await model.toggle(id, DAY);
+    expect(values(await read())).toEqual([50, 6]);
+    await model.toggle(id, DAY);
+    expect(values(await read())).toEqual([0, 0]);
+  });
+
+  it("reads a day ticked by an older client as full", async () => {
+    const { store, id, read } = await cubing();
+    await store.put("habit_entry", `entry:${id}:${DAY}`, { habitId: id, date: DAY, value: 1, metTarget: true });
+    expect(await read()).toMatchObject({ done: true });
+    expect(values(await read())).toEqual([50, 6]);
+  });
+
+  it("keeps today's counts and past streak days when parts change", async () => {
+    const { model, id, read, entry, three, four } = await cubing(YESTERDAY);
+    await model.toggle(id, YESTERDAY);
+    await model.toggle(id, DAY);
+    await model.editHabit(id, {
+      name: "Cubing", kind: "multi",
+      parts: [{ id: three, name: "3x3", target: 50 }, { id: four, name: "4x4", target: 6 }, { name: "5x5", target: 2 }],
+    }, DAY);
+    const habit = await read();
+    expect(values(habit)).toEqual([50, 6, 0]);
+    expect(habit).toMatchObject({ done: false, streak: 1 });
+    expect(await entry(YESTERDAY)).toMatchObject({ metTarget: true, counts: { [three]: 50, [four]: 6 } });
+  });
+
+  it("turns a finished checkbox into a finished multi habit, and back", async () => {
+    const { model } = await cubing();
+    const id = await model.add({ name: "Exercise", kind: "check" }, DAY);
+    const read = async () => (await model.load(DAY)).habits.find((habit) => habit.id === id);
+    await model.toggle(id, DAY);
+    await model.editHabit(id, { kind: "multi", parts: [{ name: "Squats", target: 20 }] }, DAY);
+    expect(await read()).toMatchObject({ kind: "multi", done: true });
+    expect(values(await read())).toEqual([20]);
+    await model.editHabit(id, { kind: "check" }, DAY);
+    const back = await read();
+    expect(back).toMatchObject({ kind: "check", done: true });
+    expect(back.parts).toBeUndefined();
+  });
+});

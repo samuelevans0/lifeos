@@ -21,6 +21,7 @@
 // completed during a pause show green everywhere else on the card (the
 // streak number, the checkbox) while the grid alone painted that day
 // amber, three parts of one card disagreeing about the same day.
+import { cleanParts, partCounts, partsEntry } from "./habit-parts.js";
 import { computeStreaks, isComplete, isPaused } from "./streak.js";
 import { orderBetween, renormalize, OrderPrecisionError } from "./order.js";
 import { isValidTime } from "../../shared/time.js";
@@ -34,6 +35,10 @@ export class HabitValidationError extends Error {}
 
 
 const GRID_DAYS = 30;
+function cleanKind(kind) {
+  return kind === "quantity" || kind === "multi" ? kind : "check";
+}
+
 function entryId(habitId, date) {
   return `entry:${habitId}:${date}`;
 }
@@ -67,6 +72,21 @@ export function createHabitsModel(store) {
       entries: entryRows.map(toRecord),
       pauses: pauseRows.map(toRecord),
     };
+  }
+
+  // Counts are read, changed and written back, so those writes queue: two
+  // quick taps on different parts must not overwrite each other.
+  let writing = Promise.resolve();
+  function inTurn(job) {
+    const result = writing.then(job);
+    writing = result.catch(() => {});
+    return result;
+  }
+
+  async function putParts(habit, today, counts) {
+    await store.put("habit_entry", entryId(habit.id, today), {
+      habitId: habit.id, date: today, ...partsEntry(habit.parts || [], counts),
+    });
   }
 
   return {
@@ -124,6 +144,7 @@ export function createHabitsModel(store) {
             else status = isPaused(pauses, habit.id, date) ? "paused" : "miss";
             history.push({ date, status });
           }
+          const counts = habit.kind === "multi" ? partCounts(habit, entry) : null;
 
           return {
             id: habit.id,
@@ -131,6 +152,7 @@ export function createHabitsModel(store) {
             kind: habit.kind,
             target: habit.target,
             unit: habit.unit || null,
+            ...(counts && { parts: (habit.parts || []).map((part) => ({ ...part, value: counts[part.id] })) }),
             order: habit.order,
             streak: perHabit[habit.id] || 0,
             done: isComplete(habit, entry),
@@ -168,6 +190,11 @@ export function createHabitsModel(store) {
       if (!habit) return;
       const entry = findEntry(entries, id, today);
       const done = isComplete(habit, entry);
+      if (habit.kind === "multi") {
+        const parts = habit.parts || [];
+        await putParts(habit, today, Object.fromEntries(parts.map((part) => [part.id, done ? 0 : part.target])));
+        return;
+      }
       const value = done ? 0 : habit.kind === "quantity" ? Math.max(1, Math.trunc(Number(habit.target)) || 1) : 1;
       await store.put("habit_entry", entryId(id, today), { habitId: id, date: today, value });
     },
@@ -184,6 +211,15 @@ export function createHabitsModel(store) {
       });
     },
 
+    setPart(id, partId, today, value) {
+      return inTurn(async () => {
+        const { habits, entries } = await readAll();
+        const habit = habits.find((h) => h.id === id);
+        if (!habit?.parts?.some((part) => part.id === partId)) return;
+        await putParts(habit, today, { ...partCounts(habit, findEntry(entries, id, today)), [partId]: value });
+      });
+    },
+
     // Edit a quantity habit's goal and unit after creation. Past days keep
     // the verdict they were given (streak.js's isComplete reads the stamp),
     // so raising a goal never costs an earned streak. TODAY is re-stamped,
@@ -195,23 +231,38 @@ export function createHabitsModel(store) {
       const prior = { ...row.body };
       const body = { ...row.body };
       if (fields.name !== undefined) body.name = String(fields.name).trim();
-      if (fields.kind !== undefined) body.kind = fields.kind === "quantity" ? "quantity" : "check";
+      if (fields.kind !== undefined) body.kind = cleanKind(fields.kind);
       if (body.kind === "quantity" && fields.unit !== undefined) body.unit = String(fields.unit).trim();
       if (body.kind === "quantity" && fields.target !== undefined) {
         body.target = Math.max(1, Math.trunc(Number(fields.target)) || 1);
       }
       if (body.kind === "quantity" && !body.target) body.target = 1;
-      if (body.kind === "check") {
+      if (body.kind !== "quantity") {
         body.target = 1;
         body.unit = null;
+      }
+      if (body.kind === "multi") {
+        if (fields.parts !== undefined) body.parts = cleanParts(fields.parts);
+        if (!body.parts?.length) throw new HabitValidationError("Add at least one thing to count.");
+      } else {
+        delete body.parts;
       }
       await store.put("habit", id, body);
 
       const kindChanged = prior.kind !== body.kind;
-      if ((kindChanged || body.kind === "quantity") && today) {
+      if ((kindChanged || body.kind !== "check") && today) {
         const { entries } = await readAll();
         for (const entry of entries.filter((candidate) => candidate.habitId === id)) {
           const value = Number(entry.value) || 0;
+          if (entry.date === today && body.kind === "multi") {
+            // Parts already counted today keep their number and a new part
+            // starts at 0. A habit finished before it had parts stays finished.
+            const counts = prior.kind === "multi"
+              ? partCounts(prior, entry)
+              : partCounts(body, { metTarget: isComplete(prior, entry) });
+            await store.put("habit_entry", entry.id, { habitId: id, date: today, ...partsEntry(body.parts, counts) });
+            continue;
+          }
           const metTarget = entry.date === today
             ? (body.kind === "quantity" ? value >= body.target : value >= 1)
             : isComplete(prior, entry);
@@ -219,6 +270,7 @@ export function createHabitsModel(store) {
           // past entry through today's deterministic key.
           await store.put("habit_entry", entry.id, {
             habitId: id, date: entry.date, value, metTarget,
+            ...(entry.counts && entry.date !== today && { counts: entry.counts }),
           });
         }
       }
@@ -227,10 +279,12 @@ export function createHabitsModel(store) {
     // createdOn is stamped from the caller's `today` -- never `new Date()`
     // -- so "a new habit cannot retroactively break an existing streak"
     // (client/core/streak.js's createdOn floor) is testable at all.
-    async add({ name, kind, target, unit }, today) {
+    async add({ name, kind, target, unit, parts }, today) {
+      const normalizedKind = cleanKind(kind);
+      const normalizedParts = normalizedKind === "multi" ? cleanParts(parts) : null;
+      if (normalizedParts && !normalizedParts.length) throw new HabitValidationError("Add at least one thing to count.");
       const { habits } = await readAll();
       const order = habits.reduce((max, h) => Math.max(max, h.order), -1) + 1;
-      const normalizedKind = kind === "quantity" ? "quantity" : "check";
       // streak.js documents target >= 1 as an assumption it relies on for
       // quantity habits and names habit creation as the place that
       // enforces it -- clamp rather than let a target: 0 habit exist.
@@ -242,7 +296,8 @@ export function createHabitsModel(store) {
         name: String(name || "").trim(),
         kind: normalizedKind,
         target: normalizedTarget,
-        unit: unit || null,
+        unit: normalizedParts ? null : unit || null,
+        ...(normalizedParts && { parts: normalizedParts }),
         order,
         createdOn: today,
         archived: false,
