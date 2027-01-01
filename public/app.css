@@ -4153,7 +4153,7 @@ input.check::after { transition:clip-path .14s var(--ease); }
   --learn-width: 43rem;
   --pad: max(1.1rem, (100% - var(--learn-width)) / 2);
   position:fixed; inset:0 0 auto var(--rail); z-index:32;
-  height:calc(var(--screen-height, 100dvh) - var(--bar));
+  height:var(--screen-height, 100dvh); padding-bottom:var(--bar);
   background:var(--bg); color:var(--ink); display:flex; flex-direction:column;
   padding-top:env(safe-area-inset-top); overflow-wrap:anywhere;
 }
@@ -4262,3 +4262,8 @@ input.check::after { transition:clip-path .14s var(--ease); }
 .learn-note-marker { flex:none; width:6px; height:6px; border-radius:50%; margin:.6rem .25rem 0; background:currentColor; }
 :is(.learn-note-level-1,.learn-note-level-3) .learn-note-marker { background:none; border:1px solid currentColor; }
 :is(.learn-note-level-2,.learn-note-level-3) .learn-note-marker { border-radius:1px; }
+
+@media (max-width:860px) {
+  .dock .tile { touch-action:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+  .dock .tile.dock-lift { position:relative; z-index:1; transform:translateY(-8px) scale(1.08); background:var(--field); color:var(--accent); box-shadow:0 4px 14px #0008; }
+}

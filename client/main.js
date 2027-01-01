@@ -793,6 +793,7 @@ function enterShell(offline) {
   shownDay = currentToday();
   todoHandle?.destroy();
   todoHandle = null;
+  shellHandle?.destroy();
   shellHandle = mountShell(offline);
 
   // Registered once for the page's whole lifetime, not once per enterShell()
@@ -841,6 +842,7 @@ function enterShell(offline) {
 }
 
 function mountLoginScreen() {
+  shellHandle?.destroy();
   closeLearn();
   shellHandle = null;
   shellOffline = false;

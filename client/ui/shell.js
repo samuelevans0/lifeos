@@ -1,3 +1,4 @@
+import { phoneDock } from "./phone-dock.js";
 import { key as prefKey } from "../core/account.js";
 import { appLink } from "./app-link.js";
 import { lineIcon } from "./line-icon.js";
@@ -181,10 +182,12 @@ export function renderShell({
   bar.append(brand, tiles, caption);
   shell.append(grid, bar);
   root.append(shell);
+  const destroy = phoneDock(tiles);
 
   return {
     // The app stays open for days; client/main.js keeps this line current.
     setNow,
+    destroy,
 
     // client/main.js's wireSync() calls this from createSync's onStatus
     // callback, always through syncStatusLabel() first so this file never
