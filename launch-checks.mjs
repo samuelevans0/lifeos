@@ -156,7 +156,15 @@ export default async ({ page, context, url, view, fail, warn }) => {
     .map((c) => c.dataset.card).join(','));
   if (order !== 'habits,todo') fail(`home cards are ${order}, expected habits,todo`);
   const tabs = await page.locator(".dock .tile").evaluateAll(nodes => nodes.map(n => n.dataset.app));
-  if (tabs.join(",") !== "home,mail,gym,finances") fail("Unexpected app destinations: " + tabs.join(","));
+  if (tabs.join(",") !== "home,learn,mail,gym,finances") fail("Unexpected app destinations: " + tabs.join(","));
+  // Preview only. All of these checks leave the vault untouched.
+  await page.locator('.tile[data-app="learn"]').click();
+  await page.locator('.ln-paths a[href="#/learn/coding"]').click();
+  await page.locator('[data-course="gh-intro-github"] [data-lesson="create-a-branch"]').waitFor();
+  if (await page.locator(".ln-paths a").count() !== 5) fail("Missing Learn path");
+  await page.locator('.ln-header a[href="#/learn/trophies"]').click();
+  await page.locator('.ln-proof').first().waitFor();
+  await page.locator('.tile[data-app="home"]').click();
   for (const [parent, child] of [["finances", "wishlist"], ["mail", "tempmail"]]) {
     await page.locator(`.tile[data-app="${parent}"]`).click();
     if (child === "tempmail") {

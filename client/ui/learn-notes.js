@@ -59,7 +59,9 @@ export async function mountNotes(container, model, course, lesson) {
 
   const draft = readDraft(key);
   let items = draft?.items || base;
-  let conflict = draft && !loadFailed && !same(base, draft.base) && !same(base, items) ? base : null;
+  let attempted = draft?.attempted ?? null;
+  let conflict = draft && !loadFailed && !same(base, draft.base) && !same(base, items) &&
+    !same(base, attempted) ? base : null;
   base = draft?.base || base;
   let dirty = Boolean(draft);
   let destroyed = false;
@@ -146,10 +148,14 @@ export async function mountNotes(container, model, course, lesson) {
     if (!conflict) timer = setTimeout(flush, SAVE_DELAY);
   }
 
+  function preserveDraft() {
+    writeDraft(key, { base, items: cleanBullets(items), attempted });
+  }
+
   function edited() {
     revision++;
     dirty = true;
-    writeDraft(key, { base, items: cleanBullets(items) });
+    preserveDraft();
     show(conflict ? "This note changed on another device." : "Saving…");
     saveSoon();
   }
@@ -161,6 +167,7 @@ export async function mountNotes(container, model, course, lesson) {
     items = remote.length ? remote.map((item) => ({ ...item })) : [{ text: "", level: 0 }];
     dirty = false;
     conflict = null;
+    attempted = null;
     clearTimeout(timer);
     writeDraft(key, null);
     render();
@@ -177,6 +184,7 @@ export async function mountNotes(container, model, course, lesson) {
     }
     base = remote;
     conflict = null;
+    attempted = null;
     edited();
     flush();
   }
@@ -187,25 +195,34 @@ export async function mountNotes(container, model, course, lesson) {
       const snapshot = cleanBullets(items);
       try {
         const stored = await load();
-        if (!same(stored, base) && !same(stored, snapshot)) {
+        if (!same(stored, base) && !same(stored, snapshot) && !same(stored, attempted)) {
           conflict = stored;
           show("This note changed on another device.");
           return;
         }
         if (atRevision !== revision) continue;
-        if (!same(stored, snapshot)) await model.saveNote(course.id, lesson.id, snapshot);
+        if (attempted || !same(stored, snapshot)) {
+          // A write can update the local record before its outbox entry fails.
+          // Preserve the attempted snapshot so retry can queue it again.
+          base = stored;
+          const isRetry = attempted !== null;
+          attempted = snapshot;
+          preserveDraft();
+          await model.saveNote(course.id, lesson.id, snapshot, isRetry);
+        }
       } catch {
         show("Couldn’t save this note.", true);
         return;
       }
 
       base = snapshot;
+      attempted = null;
       if (atRevision === revision) {
         dirty = false;
         writeDraft(key, null);
         show(snapshot.length ? "Saved on this device" : "");
       } else {
-        writeDraft(key, { base, items: cleanBullets(items) });
+        preserveDraft();
       }
     }
   }
@@ -228,13 +245,13 @@ export async function mountNotes(container, model, course, lesson) {
       const remote = await load();
       if (destroyed || composing || saving || version !== readVersion || priorBase !== base) return;
       if (dirty) {
-        if (same(remote, base)) {
+        if (same(remote, base) || same(remote, attempted)) {
           if (conflict) {
             conflict = null;
             show("Saving…");
             saveSoon();
           }
-        } else if (atRevision === revision && same(remote, cleanBullets(items))) {
+        } else if (!attempted && atRevision === revision && same(remote, cleanBullets(items))) {
           base = remote;
           dirty = false;
           conflict = null;

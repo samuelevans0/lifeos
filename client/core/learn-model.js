@@ -73,9 +73,18 @@ export function createLearnModel(store, now = () => Date.now()) {
       const [lessons, courses, notes] = await Promise.all([
         store.list(LESSON_TYPE), store.list(COURSE_TYPE), store.list(NOTE_TYPE),
       ]);
+      // Each prerequisite syncs independently so two devices can check different steps.
+      const states = new Map();
+      for (const row of courses) {
+        const [, id, step] = row.id.split(":");
+        const state = states.get(id) || { steps: {} };
+        if (step) state.steps[step] = row.body.doneAt;
+        else Object.assign(state, { earnedAt: row.body.earnedAt, url: row.body.url });
+        states.set(id, state);
+      }
       return {
         done: new Map(lessons.filter((r) => r.body?.doneAt).map((r) => [r.id.slice("learn:".length), r.body.doneAt])),
-        courses: new Map(courses.map((r) => [r.id.slice("learn-course:".length), r.body || {}])),
+        courses: states,
         notes: notes.filter((r) => r.body?.items?.length).length,
       };
     },
@@ -87,11 +96,9 @@ export function createLearnModel(store, now = () => Date.now()) {
     },
 
     async setStep(courseId, stepId, done) {
-      const body = (await store.get(courseRecord(courseId)))?.body || {};
-      const steps = { ...body.steps };
-      if (done) steps[stepId] = now();
-      else delete steps[stepId];
-      await store.put(COURSE_TYPE, courseRecord(courseId), { ...body, steps });
+      const id = courseRecord(courseId) + ":" + stepId;
+      if (done) await store.put(COURSE_TYPE, id, { doneAt: now() });
+      else if (await store.get(id)) await store.remove(id);
     },
 
     async setEarned(courseId, earned, url = "") {

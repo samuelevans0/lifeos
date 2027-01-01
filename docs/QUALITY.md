@@ -271,3 +271,8 @@ Design modes evidence: compared all motion declarations and keyframes to d763288
 
 ### Email notifications
 On phone and desktop, Mail settings and general Settings show separate switches for email push, unread email badges and to-do push. Disabling to-do alerts keeps the minute heartbeat and skips missed alerts. Morning debrief stays independent. Only unread Inbox mail drives the icon. With push off the badge refreshes in Mail. Verify device permission separately from account preferences.
+
+### Learn
+- Only the owner sees Learn. Check direct links, all five paths, later courses, required and optional steps, and names while locked. Learning order is advisory.
+- Test starting and undoing lessons, project stops, Continue, a chapter embed and its external fallback, achievements and HTTPS credential links. Provider playback and credentials are external.
+- On narrow and wide screens type, split, indent and paste bullets, then navigate immediately. Exercise failed reads, pending edits, independent device progress, conflicts, and export/restore. Learn uses the authenticated records sync and existing nightly D1 backup. Offline edits need to sync before that backup can include them.

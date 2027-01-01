@@ -160,25 +160,26 @@ describe("Learn progress and notes", () => {
     const otherDevice = await freshLearn("device-b");
     const items = [{ text: "Restore this note", level: 0 }];
     const rewardUrl = "https://example.test/learning/credential";
-    for (const step of firstCourse.steps) await model.setStep(firstCourse.id, step.id, true);
+    await Promise.all(firstCourse.steps.map(step => model.setStep(firstCourse.id, step.id, true)));
+    expect(isOpen(firstCourse, await model.progress())).toBe(true);
     await model.setEarned(firstCourse.id, true, rewardUrl);
     await model.setDone(firstCourse.id, firstLesson.id, true);
     await model.saveNote(firstCourse.id, firstLesson.id, items);
     const progress = await model.progress();
 
     const backup = parseBackup(await exportBackup(store));
-    expect(backup.records.map((record) => record.type).sort()).toEqual([COURSE_TYPE, LESSON_TYPE, NOTE_TYPE]);
-    expect(backup.records.find((record) => record.type === COURSE_TYPE).body.url).toBe(rewardUrl);
+    expect(backup.records.map((record) => record.type).sort()).toEqual([COURSE_TYPE, COURSE_TYPE, COURSE_TYPE, LESSON_TYPE, NOTE_TYPE]);
+    expect(backup.records.find((record) => record.type === COURSE_TYPE && record.body.earnedAt).body.url).toBe(rewardUrl);
     await importBackup(otherDevice.store, backup, { mode: "replace" });
     expect(await otherDevice.model.progress()).toEqual(progress);
     expect(await otherDevice.model.note(firstCourse.id, firstLesson.id)).toEqual(items);
 
     const wire = await store.outbox();
-    expect(wire).toHaveLength(3);
+    expect(wire).toHaveLength(5);
     for (const row of wire) expect(validateRow(row)).toBe(true);
     const synced = await freshLearn("device-c");
     await synced.model.setDone(firstCourse.id, secondLesson.id, true);
-    expect(await synced.store.applyRemote(wire)).toBe(3);
+    expect(await synced.store.applyRemote(wire)).toBe(5);
     const syncedProgress = await synced.model.progress();
     expect(syncedProgress.courses).toEqual(progress.courses);
     expect(isDone(firstCourse, firstLesson, syncedProgress)).toBe(true);
