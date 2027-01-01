@@ -4259,3 +4259,6 @@ input.check::after { transition:clip-path .14s var(--ease); }
   .ln-media:has(.ln-chapters[open]) .ln-out { grid-row:4; }
   .ln-media:has(.ln-video) .ln-chapters[open] { grid-column:1/-1; }
 }
+.learn-note-marker { flex:none; width:6px; height:6px; border-radius:50%; margin:.6rem .25rem 0; background:currentColor; }
+:is(.learn-note-level-1,.learn-note-level-3) .learn-note-marker { background:none; border:1px solid currentColor; }
+:is(.learn-note-level-2,.learn-note-level-3) .learn-note-marker { border-radius:1px; }

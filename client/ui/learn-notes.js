@@ -2,7 +2,6 @@ import { key as accountKey } from "../core/account.js";
 import { bulletsFromText, cleanBullets, lessonKey, MAX_LEVEL } from "../core/learn-model.js";
 
 const SAVE_DELAY = 350;
-const markers = ["•", "◦", "▪", "▫"];
 const drafts = new Map();
 const closing = new Map();
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -121,7 +120,7 @@ export async function mountNotes(container, model, course, lesson) {
     active = Math.min(active, items.length - 1);
     const rows = items.map(({ text, level }, index) => {
       const row = element("li", `learn-note-row learn-note-level-${level}`);
-      const marker = element("span", "learn-note-marker", markers[level]);
+      const marker = element("span", "learn-note-marker");
       marker.setAttribute("aria-hidden", "true");
       const input = element("textarea", "learn-note-input");
       input.rows = 1;
