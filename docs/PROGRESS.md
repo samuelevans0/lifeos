@@ -2,7 +2,7 @@
 
 ## 2027-01-01 Habits with several counts, one animation per click
 
-Commits 417a0f7, 6998001 and 4c1f252. Each click used to rebuild every habit tile, so with a mouse the new tile replayed its hover animation. Tiles now repaint in place. New habit type "Several counts" (`kind: "multi"`, `client/core/habit-parts.js`): one line per part with its own goal, done when all reach it. The day's entry still carries value 0/1, so older clients and the laptop widget show one checkbox. The MCP habit tool cannot create this type yet.
+Live 5cf8f2ce, rollback 471fa4e4. Commits 417a0f7, 6998001, 4c1f252, d380d83 and 56c68e9. Each click used to rebuild every habit tile, so with a mouse the new tile replayed its hover animation. Tiles now repaint in place. New habit type "Several counts" (`kind: "multi"`, `client/core/habit-parts.js`): one line per part with its own goal, done when all reach it. The day's entry still carries value 0/1, so older clients and the laptop widget show one checkbox. The MCP habit tool cannot create this type yet.
 
 ## 2026-12-31 Quiet empty mailboxes
 
